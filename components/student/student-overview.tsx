@@ -41,6 +41,7 @@ import {
   XCircle,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 
 interface RecentMistake {
   id: string
@@ -59,16 +60,16 @@ interface UpcomingHw {
 }
 
 const SKILLS = [
-  { key: "reading", label: "Reading", color: "#c1bffd", icon: BookOpen },
-  { key: "listening", label: "Listening", color: "#ffcc3e", icon: Headphones },
-  { key: "writing", label: "Writing", color: "#a7e237", icon: PenTool },
-  { key: "speaking", label: "Speaking", color: "#9fcffb", icon: Mic },
+  { key: "reading", color: "#c1bffd", icon: BookOpen },
+  { key: "listening", color: "#ffcc3e", icon: Headphones },
+  { key: "writing", color: "#a7e237", icon: PenTool },
+  { key: "speaking", color: "#9fcffb", icon: Mic },
 ] as const
 
 const HW_PIE_COLORS: Record<string, string> = {
-  Completed: "#34d399",
-  "In progress": "#fbbf24",
-  Pending: "#cbd5e1",
+  completed: "#34d399",
+  inProgress: "#fbbf24",
+  pending: "#cbd5e1",
 }
 
 const MOCK_BAND_PROGRESS = [
@@ -81,16 +82,16 @@ const MOCK_BAND_PROGRESS = [
 ]
 
 const MOCK_SKILL_BANDS = [
-  { name: "Reading", band: 7.5, color: "#c1bffd" },
-  { name: "Listening", band: 7.0, color: "#ffcc3e" },
-  { name: "Writing", band: 6.5, color: "#a7e237" },
-  { name: "Speaking", band: 7.0, color: "#9fcffb" },
+  { key: "reading", band: 7.5, color: "#c1bffd" },
+  { key: "listening", band: 7.0, color: "#ffcc3e" },
+  { key: "writing", band: 6.5, color: "#a7e237" },
+  { key: "speaking", band: 7.0, color: "#9fcffb" },
 ]
 
 const MOCK_HW_STATUS = [
-  { name: "Completed", value: 14 },
-  { name: "In progress", value: 2 },
-  { name: "Pending", value: 3 },
+  { key: "completed", value: 14 },
+  { key: "inProgress", value: 2 },
+  { key: "pending", value: 3 },
 ]
 
 const MOCK_UPCOMING: UpcomingHw[] = [
@@ -140,7 +141,7 @@ interface StudentOverviewProps {
   /** Optional override of the band‑progression series. */
   bandProgress?: Array<{ label: string; band: number }>
   /** Optional override of the per‑skill bands. */
-  skillBands?: Array<{ name: string; band: number; color: string }>
+  skillBands?: Array<{ key: string; band: number; color: string }>
 }
 
 export function StudentOverview({
@@ -148,6 +149,7 @@ export function StudentOverview({
   bandProgress = MOCK_BAND_PROGRESS,
   skillBands = MOCK_SKILL_BANDS,
 }: StudentOverviewProps) {
+  const { t } = useI18n()
   const currentBand = bandProgress[bandProgress.length - 1]?.band ?? null
   const previousBand = bandProgress[bandProgress.length - 2]?.band ?? null
   const delta =
@@ -155,22 +157,40 @@ export function StudentOverview({
       ? Math.round((currentBand - previousBand) * 10) / 10
       : 0
 
+  const hwStatusLabel = (key: string) =>
+    key === "completed"
+      ? t("student.overview.completed")
+      : key === "inProgress"
+        ? t("student.overview.inProgress")
+        : t("student.overview.pending")
+
   const homeworkPie = useMemo(
     () =>
       MOCK_HW_STATUS.map((d) => ({
         ...d,
-        color: HW_PIE_COLORS[d.name] ?? "#cbd5e1",
+        name: hwStatusLabel(d.key),
+        color: HW_PIE_COLORS[d.key] ?? "#cbd5e1",
       })).filter((d) => d.value > 0),
-    [],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [t],
+  )
+
+  const localizedSkillBands = useMemo(
+    () =>
+      skillBands.map((s) => ({
+        ...s,
+        name: t(`student.overview.${s.key}`),
+      })),
+    [skillBands, t],
   )
 
   const totalHw = MOCK_HW_STATUS.reduce((a, b) => a + b.value, 0)
-  const completedHw = MOCK_HW_STATUS.find((d) => d.name === "Completed")?.value ?? 0
+  const completedHw = MOCK_HW_STATUS.find((d) => d.key === "completed")?.value ?? 0
   const completionPct = totalHw ? Math.round((completedHw / totalHw) * 100) : 0
   const accuracyPct = currentBand != null
     ? Math.round((currentBand / 9) * 100)
     : null
-  const pending = MOCK_HW_STATUS.find((d) => d.name === "Pending")?.value ?? 0
+  const pending = MOCK_HW_STATUS.find((d) => d.key === "pending")?.value ?? 0
   const studyStreak = 12
 
   return (
@@ -179,43 +199,43 @@ export function StudentOverview({
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4">
         <Kpi
           icon={Award}
-          label="Current band"
+          label={t("student.overview.currentBand")}
           value={currentBand != null ? currentBand.toFixed(1) : "—"}
           sub={
             delta === 0
-              ? "no change this month"
-              : delta > 0
-                ? `+${delta} from last month`
-                : `${delta} from last month`
+              ? t("student.overview.noChange")
+              : t("student.overview.fromLastMonth", {
+                  delta: delta > 0 ? `+${delta}` : String(delta),
+                })
           }
           accent="bg-violet-50 text-violet-700"
         />
         <Kpi
           icon={Target}
-          label="Accuracy"
+          label={t("student.overview.accuracy")}
           value={accuracyPct != null ? `${accuracyPct}%` : "—"}
-          sub="across graded work"
+          sub={t("student.overview.acrossGraded")}
           accent="bg-emerald-50 text-emerald-700"
         />
         <Kpi
           icon={ClipboardList}
-          label="Homework done"
+          label={t("student.overview.hwDone")}
           value={`${completedHw}/${totalHw}`}
-          sub={`${completionPct}% completion rate`}
+          sub={t("student.overview.completionRate", { pct: completionPct })}
           accent="bg-sky-50 text-sky-700"
         />
         <Kpi
           icon={Clock}
-          label="Pending tasks"
+          label={t("student.overview.pendingTasks")}
           value={pending}
-          sub={pending === 0 ? "all caught up" : "open assignments"}
+          sub={pending === 0 ? t("student.overview.allCaughtUp") : t("student.overview.openAssignments")}
           accent={pending > 0 ? "bg-amber-50 text-amber-700" : "bg-slate-100 text-slate-700"}
         />
         <Kpi
           icon={Flame}
-          label="Study streak"
+          label={t("student.overview.studyStreak")}
           value={`${studyStreak}d`}
-          sub="keep it going"
+          sub={t("student.overview.keepGoing")}
           accent="bg-rose-50 text-rose-700"
         />
       </div>
@@ -228,12 +248,12 @@ export function StudentOverview({
               <div>
                 <CardTitle className="flex items-center gap-2">
                   <ClipboardList className="h-5 w-5 text-sky-600" />
-                  Homework status
+                  {t("student.overview.hwStatus")}
                 </CardTitle>
-                <CardDescription>{totalHw} assignments tracked</CardDescription>
+                <CardDescription>{t("student.overview.assignmentsTracked", { n: totalHw })}</CardDescription>
               </div>
               <Badge variant="secondary" className="bg-sky-50 text-sky-700 text-xs">
-                {completionPct}% done
+                {t("student.overview.pctDone", { pct: completionPct })}
               </Badge>
             </div>
           </CardHeader>
@@ -242,7 +262,7 @@ export function StudentOverview({
               <div className="relative h-[180px]">
                 {homeworkPie.length === 0 ? (
                   <div className="flex h-full items-center justify-center text-xs text-slate-400">
-                    Nothing yet
+                    {t("student.overview.nothingYet")}
                   </div>
                 ) : (
                   <ResponsiveContainer width="100%" height="100%">
@@ -271,7 +291,7 @@ export function StudentOverview({
                 )}
                 <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
                   <p className="text-[10px] uppercase tracking-wider text-slate-400">
-                    Completed
+                    {t("student.overview.completed")}
                   </p>
                   <p className="text-base font-bold tabular-nums text-slate-900">
                     {completionPct}%
@@ -281,7 +301,7 @@ export function StudentOverview({
               <div className="space-y-2">
                 {homeworkPie.map((d) => (
                   <LegendRow
-                    key={d.name}
+                    key={d.key}
                     color={d.color}
                     label={d.name}
                     value={String(d.value)}
@@ -290,7 +310,7 @@ export function StudentOverview({
                 <div className="my-2 h-px bg-slate-100" />
                 <LegendRow
                   color="#0f172a"
-                  label="Total"
+                  label={t("common.total")}
                   value={String(totalHw)}
                   bold
                 />
@@ -305,18 +325,20 @@ export function StudentOverview({
               <div>
                 <CardTitle className="flex items-center gap-2">
                   <TrendingUp className="h-5 w-5 text-emerald-600" />
-                  Skill breakdown
+                  {t("student.overview.skillBreakdown")}
                 </CardTitle>
-                <CardDescription>Band by section</CardDescription>
+                <CardDescription>{t("student.overview.bandBySection")}</CardDescription>
               </div>
               <Badge variant="secondary" className="bg-emerald-50 text-emerald-700 text-xs">
-                {currentBand != null ? `${currentBand.toFixed(1)} avg` : "—"}
+                {currentBand != null
+                  ? t("student.overview.avgBand", { n: currentBand.toFixed(1) })
+                  : "—"}
               </Badge>
             </div>
           </CardHeader>
           <CardContent>
             <ResponsiveContainer width="100%" height={220}>
-              <BarChart data={skillBands} barSize={40} margin={{ top: 10, right: 8, left: -10, bottom: 0 }}>
+              <BarChart data={localizedSkillBands} barSize={40} margin={{ top: 10, right: 8, left: -10, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
                 <XAxis dataKey="name" stroke="#94a3b8" fontSize={11} tickLine={false} axisLine={false} />
                 <YAxis
@@ -334,21 +356,21 @@ export function StudentOverview({
                     border: "1px solid #e2e8f0",
                     boxShadow: "0 4px 14px rgba(0,0,0,0.06)",
                   }}
-                  formatter={(value: number) => [value.toFixed(1), "Band"]}
+                  formatter={(value: number) => [value.toFixed(1), t("common.band")]}
                 />
                 <Bar dataKey="band" radius={[8, 8, 0, 0]}>
-                  {skillBands.map((entry) => (
-                    <Cell key={entry.name} fill={entry.color} />
+                  {localizedSkillBands.map((entry) => (
+                    <Cell key={entry.key} fill={entry.color} />
                   ))}
                 </Bar>
               </BarChart>
             </ResponsiveContainer>
             <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {skillBands.map((s) => {
-                const Icon = SKILLS.find((sk) => sk.label === s.name)?.icon ?? Sparkles
+              {localizedSkillBands.map((s) => {
+                const Icon = SKILLS.find((sk) => sk.key === s.key)?.icon ?? Sparkles
                 return (
                   <div
-                    key={s.name}
+                    key={s.key}
                     className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
                   >
                     <span className="inline-flex items-center gap-1.5 text-xs text-slate-600">
@@ -379,10 +401,13 @@ export function StudentOverview({
               <div>
                 <CardTitle className="flex items-center gap-2">
                   <LineChartIcon className="h-5 w-5 text-slate-700" />
-                  Band progress
+                  {t("student.overview.bandProgress")}
                 </CardTitle>
                 <CardDescription>
-                  {studentName.split(" ")[0]} · last {bandProgress.length} months
+                  {t("student.overview.lastMonths", {
+                    name: studentName.split(" ")[0],
+                    n: bandProgress.length,
+                  })}
                 </CardDescription>
               </div>
               <Badge
@@ -396,7 +421,9 @@ export function StudentOverview({
                       : "bg-slate-100 text-slate-700",
                 )}
               >
-                {delta > 0 ? "+" : ""}{delta} band
+                {t("student.overview.bandDelta", {
+                  delta: `${delta > 0 ? "+" : ""}${delta}`,
+                })}
               </Badge>
             </div>
           </CardHeader>
@@ -420,7 +447,7 @@ export function StudentOverview({
                     border: "1px solid #e2e8f0",
                     boxShadow: "0 4px 14px rgba(0,0,0,0.06)",
                   }}
-                  formatter={(value: number) => [value.toFixed(1), "Band"]}
+                  formatter={(value: number) => [value.toFixed(1), t("common.band")]}
                 />
                 <Line
                   type="monotone"
@@ -439,13 +466,13 @@ export function StudentOverview({
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <CalendarClock className="h-5 w-5 text-amber-600" />
-              Upcoming
+              {t("student.overview.upcoming")}
             </CardTitle>
-            <CardDescription>Next homework deadlines</CardDescription>
+            <CardDescription>{t("student.overview.upcomingHint")}</CardDescription>
           </CardHeader>
           <CardContent className="pt-0">
             {MOCK_UPCOMING.length === 0 ? (
-              <p className="text-sm text-slate-500">No upcoming deadlines.</p>
+              <p className="text-sm text-slate-500">{t("student.overview.noUpcoming")}</p>
             ) : (
               <ul className="divide-y divide-slate-100">
                 {MOCK_UPCOMING.map((h) => (
@@ -457,8 +484,8 @@ export function StudentOverview({
                       <p className="truncate text-sm font-medium text-slate-900">
                         {h.title}
                       </p>
-                      <p className="truncate text-xs capitalize text-slate-500">
-                        {h.subject}
+                      <p className="truncate text-xs text-slate-500">
+                        {t(`homework.subject.${h.subject}`)}
                       </p>
                     </div>
                     <div className="shrink-0 text-right">
@@ -473,10 +500,10 @@ export function StudentOverview({
                         )}
                       >
                         {h.dueInDays === 0
-                          ? "today"
+                          ? t("student.overview.todayLower")
                           : h.dueInDays === 1
-                            ? "tomorrow"
-                            : `in ${h.dueInDays}d`}
+                            ? t("student.overview.tomorrowLower")
+                            : t("student.overview.dueInDays", { n: h.dueInDays })}
                       </p>
                     </div>
                   </li>
@@ -494,14 +521,14 @@ export function StudentOverview({
             <div>
               <CardTitle className="flex items-center gap-2">
                 <XCircle className="h-5 w-5 text-rose-600" />
-                Recent mistakes
+                {t("student.overview.recentMistakes")}
               </CardTitle>
               <CardDescription>
-                Revisit these to push your band higher
+                {t("student.overview.recentMistakesHint")}
               </CardDescription>
             </div>
             <Badge variant="secondary" className="bg-rose-50 text-rose-700 text-xs">
-              {MOCK_RECENT_MISTAKES.length} to review
+              {t("student.overview.toReview", { n: MOCK_RECENT_MISTAKES.length })}
             </Badge>
           </div>
         </CardHeader>
@@ -509,7 +536,7 @@ export function StudentOverview({
           {MOCK_RECENT_MISTAKES.length === 0 ? (
             <div className="flex items-center gap-2 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-700">
               <CheckCircle2 className="h-4 w-4" />
-              No recent mistakes — strong work!
+              {t("student.overview.noMistakes")}
             </div>
           ) : (
             <ul className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -524,22 +551,22 @@ export function StudentOverview({
                     </p>
                     <span className="text-[11px] text-slate-400">
                       {m.daysAgo === 0
-                        ? "today"
+                        ? t("student.overview.todayLower")
                         : m.daysAgo === 1
-                          ? "1d ago"
-                          : `${m.daysAgo}d ago`}
+                          ? t("student.overview.dayAgo")
+                          : t("student.overview.daysAgo", { n: m.daysAgo })}
                     </span>
                   </div>
                   <p className="mt-1 text-sm text-slate-900">{m.question}</p>
                   <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
                     <span className="inline-flex items-center gap-1 text-rose-700">
                       <XCircle className="h-3 w-3" />
-                      Your answer:{" "}
+                      {t("student.overview.yourAnswer")}:{" "}
                       <span className="font-semibold">{m.yourAnswer}</span>
                     </span>
                     <span className="inline-flex items-center gap-1 text-emerald-700">
                       <CheckCircle2 className="h-3 w-3" />
-                      Correct:{" "}
+                      {t("student.overview.correct")}:{" "}
                       <span className="font-semibold">{m.correct}</span>
                     </span>
                   </div>

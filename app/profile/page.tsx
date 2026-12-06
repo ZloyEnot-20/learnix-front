@@ -50,6 +50,7 @@ import { studentsApi, testResultsApi } from "@/lib/api"
 import StudentStatsPanel from "@/components/student/student-stats-panel"
 import { cn } from "@/lib/utils"
 import { formatLessonSchedule, type LessonSchedule } from "@/lib/lesson-schedule"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 
 const TEST_COLORS = {
   reading: "#c1bffd",
@@ -77,6 +78,7 @@ function initials(name: string): string {
 
 export default function ProfilePage() {
   const { user, isLoading } = useAuth()
+  const { t } = useI18n()
   const router = useRouter()
   const [name, setName] = useState("")
   const [email, setEmail] = useState("")
@@ -155,7 +157,7 @@ export default function ProfilePage() {
   }
 
   const handleSave = () => {
-    alert("Profile updated successfully!")
+    alert(t("profile.updated"))
   }
 
   const handleResultClick = (result: TestResult) => {
@@ -176,7 +178,7 @@ export default function ProfilePage() {
           <Link href="/dashboard">
             <Button variant="outline">
               <ArrowLeft className="w-4 h-4 mr-2" />
-              Back to Dashboard
+              {t("profile.backDashboard")}
             </Button>
           </Link>
         </div>
@@ -227,7 +229,7 @@ export default function ProfilePage() {
                     )}
                     <span className="inline-flex max-w-full items-center gap-1.5">
                       <Calendar className="h-3.5 w-3.5 shrink-0" />
-                      Member since {memberSince}
+                      {t("profile.memberSince", { date: memberSince })}
                     </span>
                   </div>
                 </div>
@@ -241,15 +243,15 @@ export default function ProfilePage() {
                   onClick={() => setShowStats(true)}
                 >
                   <BarChart3 className="h-4 w-4" />
-                  Statistics
+                  {t("profile.statistics")}
                   <span className="ml-1 inline-flex items-center rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-800">
-                    Soon
+                    {t("common.soon")}
                   </span>
                 </Button>
                 <Link href="/dashboard">
                   <Button variant="outline" className="gap-1.5">
                     <Sparkles className="h-4 w-4" />
-                    View dashboard
+                    {t("profile.viewDashboard")}
                   </Button>
                 </Link>
               </div>
@@ -259,25 +261,25 @@ export default function ProfilePage() {
             <div className="mt-6 grid grid-cols-2 gap-3 md:grid-cols-4">
               <Kpi
                 icon={Award}
-                label="Avg band"
+                label={t("profile.avgBand")}
                 value={stats.avgBand != null ? stats.avgBand.toFixed(1) : "—"}
                 accent="bg-violet-50 text-violet-700"
               />
               <Kpi
                 icon={Target}
-                label="Accuracy"
+                label={t("profile.accuracy")}
                 value={stats.avgAccuracy != null ? `${stats.avgAccuracy}%` : "—"}
                 accent="bg-emerald-50 text-emerald-700"
               />
               <Kpi
                 icon={TrendingUp}
-                label="Tests taken"
+                label={t("profile.testsTaken")}
                 value={String(stats.total)}
                 accent="bg-sky-50 text-sky-700"
               />
               <Kpi
                 icon={Flame}
-                label="Day streak"
+                label={t("profile.dayStreak")}
                 value="12"
                 accent="bg-rose-50 text-rose-700"
               />
@@ -289,36 +291,34 @@ export default function ProfilePage() {
           {/* Account Information */}
           <Card className="lg:col-span-2">
             <CardHeader>
-              <CardTitle>Account information</CardTitle>
-              <CardDescription>
-                Update your name and contact details. Changes are saved locally for now.
-              </CardDescription>
+              <CardTitle>{t("profile.accountInfo")}</CardTitle>
+              <CardDescription>{t("profile.accountInfoHint")}</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div className="space-y-2">
-                  <Label htmlFor="name">Full name</Label>
+                  <Label htmlFor="name">{t("profile.fullName")}</Label>
                   <Input
                     id="name"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="Your full name"
+                    placeholder={t("profile.fullNamePh")}
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="email">Email</Label>
+                  <Label htmlFor="email">{t("common.email")}</Label>
                   <Input
                     id="email"
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="you@example.com"
+                    placeholder={t("profile.emailPh")}
                   />
                 </div>
               </div>
               <div className="flex items-center justify-between gap-3 pt-2">
                 <p className="text-xs text-slate-500">
-                  {dirty ? "You have unsaved changes." : "Everything is up to date."}
+                  {dirty ? t("profile.unsaved") : t("profile.upToDate")}
                 </p>
                 <Button
                   onClick={handleSave}
@@ -329,7 +329,7 @@ export default function ProfilePage() {
                   )}
                 >
                   <Save className="mr-1.5 h-4 w-4" />
-                  Save changes
+                  {t("profile.saveChanges")}
                 </Button>
               </div>
             </CardContent>
@@ -338,14 +338,14 @@ export default function ProfilePage() {
           {/* Highlights */}
           <Card>
             <CardHeader>
-              <CardTitle>Highlights</CardTitle>
-              <CardDescription>Your best performance so far</CardDescription>
+              <CardTitle>{t("profile.highlights")}</CardTitle>
+              <CardDescription>{t("profile.highlightsHint")}</CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
               {stats.best ? (
                 <HighlightRow
                   icon={Award}
-                  label="Best band"
+                  label={t("profile.bestBand")}
                   value={stats.best.bandScore.toFixed(1)}
                   hint={`${stats.best.testType} · ${new Date(stats.best.date).toLocaleDateString()}`}
                   accent="bg-amber-50 text-amber-700"
@@ -353,24 +353,24 @@ export default function ProfilePage() {
               ) : (
                 <HighlightRow
                   icon={Award}
-                  label="Best band"
+                  label={t("profile.bestBand")}
                   value="—"
-                  hint="Take your first test"
+                  hint={t("profile.takeFirstTest")}
                   accent="bg-slate-100 text-slate-600"
                 />
               )}
               <HighlightRow
                 icon={CheckCircle2}
-                label="Tests completed"
+                label={t("profile.testsCompleted")}
                 value={String(stats.total)}
-                hint={stats.total === 0 ? "Get started anytime" : "across all skills"}
+                hint={stats.total === 0 ? t("profile.getStarted") : t("profile.acrossSkills")}
                 accent="bg-emerald-50 text-emerald-700"
               />
               <HighlightRow
                 icon={Target}
-                label="Avg accuracy"
+                label={t("profile.avgAccuracy")}
                 value={stats.avgAccuracy != null ? `${stats.avgAccuracy}%` : "—"}
-                hint="of questions correct"
+                hint={t("profile.ofCorrect")}
                 accent="bg-sky-50 text-sky-700"
               />
             </CardContent>
@@ -382,18 +382,16 @@ export default function ProfilePage() {
           <CardHeader>
             <div className="flex items-center justify-between gap-2">
               <div>
-                <CardTitle>Test results</CardTitle>
+                <CardTitle>{t("profile.testResults")}</CardTitle>
                 <CardDescription>
                   {testResults.length === 0
-                    ? "No tests taken yet — your results will appear here."
-                    : `Tap a card to review answers · ${testResults.length} result${
-                        testResults.length === 1 ? "" : "s"
-                      }`}
+                    ? t("profile.noTestsYet")
+                    : t("profile.tapToReview", { n: testResults.length })}
                 </CardDescription>
               </div>
               {testResults.length > 0 && (
                 <Badge variant="secondary" className="bg-slate-100">
-                  {testResults.length} total
+                  {t("profile.nTotal", { n: testResults.length })}
                 </Badge>
               )}
             </div>
@@ -403,14 +401,12 @@ export default function ProfilePage() {
               <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 px-4 py-12 text-center">
                 <BookOpen className="mx-auto h-8 w-8 text-slate-400" />
                 <p className="mt-2 text-sm font-medium text-slate-900">
-                  Start your first practice test
+                  {t("profile.startFirstTest")}
                 </p>
-                <p className="text-xs text-slate-500">
-                  Reading, Listening, Writing or Speaking — try any section from the dashboard.
-                </p>
+                <p className="text-xs text-slate-500">{t("profile.startFirstHint")}</p>
                 <Link href="/dashboard" className="mt-4 inline-block">
                   <Button size="sm" className="bg-primary hover:bg-primary/90">
-                    Go to dashboard
+                    {t("profile.goDashboard")}
                   </Button>
                 </Link>
               </div>
@@ -454,7 +450,7 @@ export default function ProfilePage() {
                             </div>
                             <div>
                               <h3 className="font-semibold capitalize leading-tight text-slate-900">
-                                {result.testType} Test
+                                {t("profile.testSuffix", { type: result.testType })}
                               </h3>
                               <p className="mt-0.5 flex items-center gap-1 text-xs text-slate-500">
                                 <Calendar className="h-3 w-3" />
@@ -472,7 +468,7 @@ export default function ProfilePage() {
                         <div className="mt-5 flex items-end justify-between gap-4">
                           <div>
                             <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
-                              Band score
+                              {t("profile.bandScore")}
                             </p>
                             <div className="flex items-baseline gap-1">
                               <span className="text-4xl font-bold tabular-nums text-slate-900">
@@ -483,7 +479,7 @@ export default function ProfilePage() {
                           </div>
                           <div className="text-right">
                             <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
-                              Accuracy
+                              {t("profile.accuracy")}
                             </p>
                             <div className="flex items-center justify-end gap-1.5">
                               <Target className="h-4 w-4 text-slate-400" />
@@ -537,14 +533,12 @@ export default function ProfilePage() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <BarChart3 className="h-5 w-5 text-slate-500" />
-              Your statistics
+              {t("profile.yourStats")}
               <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-800">
-                Soon
+                {t("common.soon")}
               </span>
             </DialogTitle>
-            <DialogDescription>
-              Your accuracy by topic and subtask — see what to practise next.
-            </DialogDescription>
+            <DialogDescription>{t("profile.yourStatsHint")}</DialogDescription>
           </DialogHeader>
           <div className="overflow-y-auto pr-1">
             <StudentStatsPanel />

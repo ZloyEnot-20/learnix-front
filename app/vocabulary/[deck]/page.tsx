@@ -32,6 +32,7 @@ import { homeworkApi, analyticsApi } from "@/lib/api"
 import { invalidateMyHomework } from "@/lib/homework-cache"
 import { useAuth } from "@/lib/auth-context"
 import { cn } from "@/lib/utils"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 
 const XP_PER_CORRECT = 10
 const XP_STREAK_BONUS = 5
@@ -59,6 +60,7 @@ function VocabularyDeckInner() {
   const params = useParams<{ deck: string }>()
   const searchParams = useSearchParams()
   const { user } = useAuth()
+  const { t } = useI18n()
   const slug = params?.deck ?? ""
   // Start from any local copy for instant render, then confirm against the DB.
   const [deck, setDeck] = useState<VocabDeck | undefined>(() => getVocabDeck(slug))
@@ -100,16 +102,16 @@ function VocabularyDeckInner() {
       return (
         <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-slate-50 px-6 text-center">
           <div className="h-10 w-10 animate-spin rounded-full border-b-2 border-primary" />
-          <p className="text-sm text-slate-500">Loading deck…</p>
+          <p className="text-sm text-slate-500">{t("vocabApp.loading")}</p>
         </div>
       )
     }
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-slate-50 px-6 text-center">
         <BookMarked className="h-10 w-10 text-slate-300" />
-        <p className="text-lg font-semibold text-slate-900">Deck not found</p>
+        <p className="text-lg font-semibold text-slate-900">{t("vocabApp.notFound")}</p>
         <Button asChild variant="outline">
-          <Link href="/exercises">Back to exercises</Link>
+          <Link href="/exercises">{t("vocabApp.backExercises")}</Link>
         </Button>
       </div>
     )
@@ -124,13 +126,13 @@ function VocabularyDeckInner() {
             className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-900"
           >
             <ChevronLeft className="h-3.5 w-3.5" />
-            Exercises
+            {t("appExercises.title")}
           </Link>
           <div className="flex items-center gap-2">
             <LangToggle lang={lang} onChange={setLang} />
             <span className="inline-flex items-center gap-1.5 rounded-full bg-violet-100 px-3 py-1 text-xs font-semibold text-violet-700">
               <BookMarked className="h-3.5 w-3.5" />
-              Vocabulary · {deck.level}
+              {t("vocabApp.badge", { level: deck.level })}
             </span>
           </div>
         </div>
@@ -172,11 +174,12 @@ function LangToggle({
   lang: TranslationLang
   onChange: (lang: TranslationLang) => void
 }) {
+  const { t } = useI18n()
   return (
     <div
       className="inline-flex items-center rounded-full border border-slate-200 bg-white p-0.5 shadow-sm"
       role="group"
-      aria-label="Translation language"
+      aria-label={t("vocabApp.langAria")}
     >
       {TRANSLATION_LANGS.map((l) => (
         <button
@@ -210,6 +213,7 @@ function MenuScreen({
   onFlashcards: () => void
   onQuiz: () => void
 }) {
+  const { t } = useI18n()
   return (
     <div className="space-y-6">
       <div className="rounded-3xl border border-violet-200 bg-white p-6 shadow-sm sm:p-8">
@@ -221,9 +225,9 @@ function MenuScreen({
             <h1 className="text-2xl font-bold text-slate-900">{deck.title}</h1>
             <p className="mt-1 text-sm text-slate-500">{deck.description}</p>
             <div className="mt-3 flex flex-wrap gap-2 text-xs">
-              <Pill icon={Layers}>{deck.words.length} words</Pill>
-              <Pill icon={Star}>Level {deck.level}</Pill>
-              <Pill icon={Zap}>Earn up to {deck.words.length * XP_PER_CORRECT} XP</Pill>
+              <Pill icon={Layers}>{t("vocabApp.nWords", { n: deck.words.length })}</Pill>
+              <Pill icon={Star}>{t("vocabApp.level", { level: deck.level })}</Pill>
+              <Pill icon={Zap}>{t("vocabApp.earnXp", { n: deck.words.length * XP_PER_CORRECT })}</Pill>
             </div>
           </div>
         </div>
@@ -233,17 +237,17 @@ function MenuScreen({
         <ModeCard
           accent="from-sky-400 to-blue-500"
           icon={Layers}
-          title="Flashcards"
-          description="Flip cards to learn meanings, examples and translations at your own pace."
-          cta="Start learning"
+          title={t("vocabApp.flashcards")}
+          description={t("vocabApp.flashcardsDesc")}
+          cta={t("vocabApp.startLearning")}
           onClick={onFlashcards}
         />
         <ModeCard
           accent="from-violet-400 to-fuchsia-500"
           icon={Sparkles}
-          title="Quiz"
-          description="Test yourself with multiple-choice questions and build a streak for bonus XP."
-          cta="Start quiz"
+          title={t("vocabApp.quiz")}
+          description={t("vocabApp.quizDesc")}
+          cta={t("vocabApp.startQuiz")}
           onClick={onQuiz}
         />
       </div>
@@ -312,6 +316,7 @@ function Flashcards({
   onExit: () => void
   onQuiz: () => void
 }) {
+  const { t } = useI18n()
   const cards = useMemo(() => shuffle(deck.words), [deck])
   const [index, setIndex] = useState(0)
   const [flipped, setFlipped] = useState(false)
@@ -334,13 +339,13 @@ function Flashcards({
   if (done) {
     return (
       <ResultCard
-        title="Deck complete!"
-        subtitle={`You knew ${known} of ${cards.length} words`}
+        title={t("vocabApp.deckComplete")}
+        subtitle={t("vocabApp.knewWords", { known, total: cards.length })}
         xp={known * XP_PER_CORRECT}
         stars={starsFor(known, cards.length)}
-        primary={{ label: "Take the quiz", onClick: onQuiz, icon: Sparkles }}
+        primary={{ label: t("vocabApp.takeQuiz"), onClick: onQuiz, icon: Sparkles }}
         secondary={{
-          label: "Study again",
+          label: t("vocabApp.studyAgain"),
           onClick: () => {
             setIndex(0)
             setKnown(0)
@@ -357,11 +362,11 @@ function Flashcards({
   return (
     <div className="space-y-5">
       <TopBar
-        left={`Card ${index + 1} / ${cards.length}`}
+        left={t("vocabApp.cardProgress", { n: index + 1, total: cards.length })}
         right={
           <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-emerald-600">
             <Check className="h-4 w-4" />
-            {known} known
+            {t("vocabApp.known", { n: known })}
           </span>
         }
         progress={progress}
@@ -379,7 +384,7 @@ function Flashcards({
           }
         }}
         className="relative block h-72 w-full cursor-pointer select-none [perspective:1200px]"
-        aria-label="Flip card"
+        aria-label={t("vocabApp.flipAria")}
       >
         <div
           className={cn(
@@ -395,7 +400,7 @@ function Flashcards({
             <p className="text-3xl font-bold text-slate-900">{card.term}</p>
             <span className="inline-flex items-center gap-1.5 text-xs text-slate-400">
               <Volume2 className="h-3.5 w-3.5" />
-              Tap to flip
+              {t("vocabApp.tapFlip")}
             </span>
           </div>
           {/* Back */}
@@ -414,11 +419,11 @@ function Flashcards({
           className="h-12 border-slate-300 text-slate-700"
         >
           <X className="mr-1.5 h-4 w-4 text-rose-500" />
-          Still learning
+          {t("vocabApp.stillLearning")}
         </Button>
         <Button onClick={() => next(true)} className="h-12 bg-emerald-600 hover:bg-emerald-700">
           <Check className="mr-1.5 h-4 w-4" />
-          I know it
+          {t("vocabApp.iKnowIt")}
         </Button>
       </div>
     </div>
@@ -455,6 +460,7 @@ function Quiz({
   homeworkId?: string
   onExit: () => void
 }) {
+  const { t } = useI18n()
   const questions = useMemo(() => buildQuiz(deck), [deck])
   const [index, setIndex] = useState(0)
   // Track the picked option by word id (stable across language switches).
@@ -541,12 +547,16 @@ function Quiz({
   if (done) {
     return (
       <ResultCard
-        title="Quiz finished!"
-        subtitle={`${correct} / ${questions.length} correct · best streak ${bestStreak}`}
+        title={t("vocabApp.quizFinished")}
+        subtitle={t("vocabApp.quizSubtitle", {
+          correct,
+          total: questions.length,
+          streak: bestStreak,
+        })}
         xp={xp}
         stars={starsFor(correct, questions.length)}
         primary={{
-          label: "Try again",
+          label: t("vocabApp.tryAgain"),
           onClick: () => {
             setIndex(0)
             setPicked(null)
@@ -570,7 +580,7 @@ function Quiz({
   return (
     <div className="space-y-5">
       <TopBar
-        left={`Question ${index + 1} / ${questions.length}`}
+        left={t("vocabApp.questionProgress", { n: index + 1, total: questions.length })}
         right={
           <span className="inline-flex items-center gap-3">
             <span className="inline-flex items-center gap-1 text-sm font-semibold text-amber-600">
@@ -591,7 +601,7 @@ function Quiz({
         <span className="rounded-full bg-violet-50 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-violet-600">
           {q.word.partOfSpeech}
         </span>
-        <p className="mt-3 text-sm text-slate-400">What does this word mean?</p>
+        <p className="mt-3 text-sm text-slate-400">{t("vocabApp.whatMeans")}</p>
         <p className="mt-1 text-3xl font-bold text-slate-900">{q.word.term}</p>
       </div>
 
@@ -638,7 +648,7 @@ function Quiz({
             <p className="mt-1 italic text-slate-500">“{q.word.example}”</p>
           </div>
           <Button onClick={advance} className="h-12 w-full bg-violet-600 hover:bg-violet-700">
-            {index + 1 >= questions.length ? "See results" : "Next"}
+            {index + 1 >= questions.length ? t("appExercises.seeResults") : t("common.next")}
             <ArrowRight className="ml-1.5 h-4 w-4" />
           </Button>
         </div>
@@ -711,6 +721,7 @@ function ResultCard({
   onExit: () => void
   homeworkDone?: boolean
 }) {
+  const { t } = useI18n()
   const PrimaryIcon = primary.icon
   const SecondaryIcon = secondary?.icon
   return (
@@ -734,13 +745,13 @@ function ResultCard({
       </div>
 
       <div className="mt-5 inline-flex items-center gap-2 rounded-full bg-violet-50 px-4 py-2 text-sm font-bold text-violet-700">
-        <Zap className="h-4 w-4" />+{xp} XP earned
+        <Zap className="h-4 w-4" />{t("vocabApp.xpEarned", { n: xp })}
       </div>
 
       {homeworkDone && (
         <p className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-emerald-600">
           <Check className="h-3.5 w-3.5" />
-          Homework saved
+          {t("vocabApp.homeworkSaved")}
         </p>
       )}
 
@@ -757,7 +768,7 @@ function ResultCard({
         ) : (
           <Button onClick={onExit} variant="outline" className="h-12">
             <Layers className="mr-1.5 h-4 w-4" />
-            Back to deck
+            {t("vocabApp.backToDeck")}
           </Button>
         )}
       </div>
@@ -768,7 +779,7 @@ function ResultCard({
           onClick={onExit}
           className="mt-4 text-xs font-medium text-slate-400 hover:text-slate-700"
         >
-          Back to deck menu
+          {t("vocabApp.backToMenu")}
         </button>
       )}
     </div>

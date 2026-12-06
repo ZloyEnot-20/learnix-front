@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { AlertCircle } from "lucide-react"
 import { Spinner } from "@/components/ui/spinner"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 
 interface TestConfirmationDialogProps {
   isOpen: boolean
@@ -30,20 +31,26 @@ export function TestConfirmationDialog({
   totalQuestions,
   confirming = false,
 }: TestConfirmationDialogProps) {
+  const { t } = useI18n()
+
   return (
     <AlertDialog open={isOpen} onOpenChange={onClose}>
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle className="flex items-center gap-2">
             <AlertCircle className="w-5 h-5 text-amber-500" />
-            Incomplete Test
+            {t("ieltsTest.incompleteTitle")}
           </AlertDialogTitle>
           <AlertDialogDescription className="space-y-2">
             <div>
-              You have <span className="font-semibold text-foreground">{unansweredCount}</span> unanswered question
-              {unansweredCount !== 1 ? "s" : ""} out of {totalQuestions}.
+              {t(
+                unansweredCount === 1
+                  ? "ieltsTest.unansweredOne"
+                  : "ieltsTest.unansweredMany",
+                { count: unansweredCount, total: totalQuestions },
+              )}
             </div>
-            <div>Are you sure you want to submit your test? Unanswered questions will be marked as incorrect.</div>
+            <div>{t("ieltsTest.submitConfirm")}</div>
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter className="flex-row justify-end gap-2 sm:space-x-0">
@@ -56,9 +63,9 @@ export function TestConfirmationDialog({
             disabled={confirming}
             className="bg-primary hover:bg-primary/90"
           >
-            {confirming ? <Spinner aria-label="Loading" /> : "Submit Anyway"}
+            {confirming ? <Spinner aria-label={t("common.loading")} /> : t("ieltsTest.submitAnyway")}
           </AlertDialogAction>
-          <AlertDialogCancel disabled={confirming}>Go Back</AlertDialogCancel>
+          <AlertDialogCancel disabled={confirming}>{t("common.back")}</AlertDialogCancel>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

@@ -26,24 +26,38 @@ import type {
 import { cn } from "@/lib/utils"
 import { useAdminData } from "@/lib/admin-data-context"
 import { resolveMistakeCorrectAnswer } from "@/lib/homework-review"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 
-const SECTION_META: Record<
-  ControlWorkSubject,
-  { label: string; color: string }
-> = {
-  vocabulary: { label: "Vocabulary", color: "#d8b4fe" },
-  grammar: { label: "Grammar", color: "#fcd5a4" },
-  reading: { label: "Reading", color: "#c1bffd" },
-  listening: { label: "Listening", color: "#ffcc3e" },
-  writing: { label: "Writing", color: "#a7e237" },
+const SECTION_COLOR: Record<ControlWorkSubject, string> = {
+  vocabulary: "#d8b4fe",
+  grammar: "#fcd5a4",
+  reading: "#c1bffd",
+  listening: "#ffcc3e",
+  writing: "#a7e237",
 }
 
-const STATUS_META: Record<HomeworkStatus, { label: string; cls: string }> = {
-  pending: { label: "Not started", cls: "bg-slate-100 text-slate-700" },
-  in_progress: { label: "In progress", cls: "bg-amber-100 text-amber-800" },
-  paused: { label: "Paused", cls: "bg-sky-100 text-sky-800" },
-  submitted: { label: "Submitted", cls: "bg-sky-100 text-sky-800" },
-  graded: { label: "Graded", cls: "bg-emerald-100 text-emerald-800" },
+const SECTION_KEY: Record<ControlWorkSubject, string> = {
+  vocabulary: "skill.vocabulary",
+  grammar: "skill.grammar",
+  reading: "skill.reading",
+  listening: "skill.listening",
+  writing: "skill.writing",
+}
+
+const STATUS_CLS: Record<HomeworkStatus, string> = {
+  pending: "bg-slate-100 text-slate-700",
+  in_progress: "bg-amber-100 text-amber-800",
+  paused: "bg-sky-100 text-sky-800",
+  submitted: "bg-sky-100 text-sky-800",
+  graded: "bg-emerald-100 text-emerald-800",
+}
+
+const STATUS_KEY: Record<HomeworkStatus, string> = {
+  pending: "control.status.notStarted",
+  in_progress: "control.status.inProgress",
+  paused: "control.status.paused",
+  submitted: "control.status.submitted",
+  graded: "control.status.graded",
 }
 
 function accuracyClass(pct: number): string {
@@ -63,16 +77,17 @@ function stepDetail(
   result: ControlWorkStepResult | undefined,
   currentStep: number,
   stepIndex: number,
+  t: (key: string, vars?: Record<string, string | number>) => string,
 ): { label: string; cls: string; pct?: number } {
   if (!result || result.status === "pending") {
     if (currentStep === stepIndex) {
-      return { label: "In progress", cls: "text-amber-700" }
+      return { label: t("control.status.inProgress"), cls: "text-amber-700" }
     }
-    return { label: "Not started", cls: "text-slate-400" }
+    return { label: t("control.status.notStarted"), cls: "text-slate-400" }
   }
 
   if (result.attempt?.failedDueToCheating) {
-    return { label: "Cheating", cls: "text-red-700 font-semibold" }
+    return { label: t("control.status.cheating"), cls: "text-red-700 font-semibold" }
   }
 
   const total = result.attempt?.totalQuestions ?? 0
@@ -80,13 +95,13 @@ function stepDetail(
     const correct = result.attempt?.correctCount ?? 0
     const pct = Math.round((correct / total) * 100)
     return {
-      label: `${correct}/${total} correct · ${pct}%`,
+      label: `${t("students.correctCount", { correct, total })} · ${pct}%`,
       cls: "text-slate-800 font-medium tabular-nums",
       pct,
     }
   }
 
-  return { label: "Submitted", cls: "text-emerald-700 font-medium" }
+  return { label: t("control.status.submitted"), cls: "text-emerald-700 font-medium" }
 }
 
 interface ControlWorkStudentModalProps {
@@ -104,6 +119,7 @@ export function ControlWorkStudentModal({
   open,
   onOpenChange,
 }: ControlWorkStudentModalProps) {
+  const { t } = useI18n()
   const [expandedSteps, setExpandedSteps] = useState<Record<number, boolean>>({})
   const { exercises } = useAdminData()
 
@@ -123,7 +139,8 @@ export function ControlWorkStudentModal({
 
   const cheating = submission?.integrityStatus === "cheating_detected"
   const status = (submission?.status ?? "pending") as HomeworkStatus
-  const statusMeta = STATUS_META[status]
+  const statusLabel = t(STATUS_KEY[status])
+  const statusCls = STATUS_CLS[status]
 
   const toggleStep = (index: number) => {
     setExpandedSteps((prev) => ({ ...prev, [index]: !prev[index] }))
@@ -149,10 +166,10 @@ export function ControlWorkStudentModal({
           <span
             className={cn(
               "inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold",
-              cheating ? "bg-red-100 text-red-800" : statusMeta.cls,
+              cheating ? "bg-red-100 text-red-800" : statusCls,
             )}
           >
-            {cheating ? "Cheating detected" : statusMeta.label}
+            {cheating ? t("control.cheatingDetected") : statusLabel}
           </span>
           {overallPct != null && !cheating ? (
             <span
@@ -162,7 +179,7 @@ export function ControlWorkStudentModal({
               )}
             >
               <Target className="h-3 w-3" />
-              {overallPct}% overall
+              {overallPct}% {t("lessons.overall")}
             </span>
           ) : null}
           {submission?.submittedAt ? (
@@ -176,12 +193,13 @@ export function ControlWorkStudentModal({
         <ul className="space-y-3 pt-1">
           {cw.steps.map((step, index) => {
             const result = submission?.stepResults?.[index]
-            const detail = stepDetail(result, submission?.currentStep ?? 0, index)
+            const detail = stepDetail(result, submission?.currentStep ?? 0, index, t)
             const attempt = result?.attempt
             const mistakes = attempt?.mistakes ?? []
             const stepExercise =
               exercises.find((e) => e.slug === step.exerciseSlug) ?? null
-            const meta = SECTION_META[step.subject]
+            const sectionLabel = t(SECTION_KEY[step.subject])
+            const sectionColor = SECTION_COLOR[step.subject]
             const expanded = !!expandedSteps[index]
 
             return (
@@ -192,12 +210,12 @@ export function ControlWorkStudentModal({
                 <div className="flex items-start gap-2">
                   <span
                     className="mt-1 h-2.5 w-2.5 shrink-0 rounded-full"
-                    style={{ backgroundColor: meta.color }}
-                    title={meta.label}
+                    style={{ backgroundColor: sectionColor }}
+                    title={sectionLabel}
                   />
                   <div className="min-w-0 flex-1">
                     <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                      {meta.label}
+                      {sectionLabel}
                     </p>
                     <p className="font-medium text-slate-900">{step.title}</p>
                     <p className={cn("mt-1 text-xs", detail.cls)}>{detail.label}</p>

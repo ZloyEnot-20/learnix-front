@@ -14,43 +14,39 @@ import type {
 } from "@/lib/admin-storage"
 import { useToast } from "@/hooks/use-toast"
 import { cn } from "@/lib/utils"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 
-const STATUS_OPTIONS: {
-  value: AttendanceStatus
-  label: string
-  short: string
-  cls: string
-  activeCls: string
-}[] = [
-  {
-    value: "present",
-    label: "Present",
-    short: "P",
+const STATUS_STYLE: Record<
+  AttendanceStatus,
+  { shortKey: string; labelKey: string; cls: string; activeCls: string }
+> = {
+  present: {
+    shortKey: "attendance.status.short.P",
+    labelKey: "attendance.status.present",
     cls: "text-emerald-700 border-emerald-200 hover:bg-emerald-50",
     activeCls: "bg-emerald-600 text-white border-emerald-600",
   },
-  {
-    value: "late",
-    label: "Late",
-    short: "L",
+  late: {
+    shortKey: "attendance.status.short.L",
+    labelKey: "attendance.status.late",
     cls: "text-amber-700 border-amber-200 hover:bg-amber-50",
     activeCls: "bg-amber-500 text-white border-amber-500",
   },
-  {
-    value: "excused",
-    label: "Excused",
-    short: "E",
+  excused: {
+    shortKey: "attendance.status.short.E",
+    labelKey: "attendance.status.excused",
     cls: "text-sky-700 border-sky-200 hover:bg-sky-50",
     activeCls: "bg-sky-600 text-white border-sky-600",
   },
-  {
-    value: "absent",
-    label: "Absent",
-    short: "A",
+  absent: {
+    shortKey: "attendance.status.short.A",
+    labelKey: "attendance.status.absent",
     cls: "text-rose-700 border-rose-200 hover:bg-rose-50",
     activeCls: "bg-rose-600 text-white border-rose-600",
   },
-]
+}
+
+const STATUS_ORDER: AttendanceStatus[] = ["present", "late", "excused", "absent"]
 
 function initials(name: string): string {
   return name
@@ -79,6 +75,7 @@ export function LessonAttendanceEditor({
   students,
   onLessonUpdated,
 }: Props) {
+  const { t } = useI18n()
   const { toast } = useToast()
   const groupStudents = useMemo(
     () => students.filter((s) => s.groupId === groupId),
@@ -159,11 +156,11 @@ export function LessonAttendanceEditor({
   const handleSave = async () => {
     if (!activeLesson || attendanceLocked) return
     if (!draftTopic.trim()) {
-      toast({ title: "Topic is required", variant: "destructive" })
+      toast({ title: t("attendance.toast.topicRequired"), variant: "destructive" })
       return
     }
     if (!draftAttendance.every((row) => row.status)) {
-      toast({ title: "Select attendance for every student", variant: "destructive" })
+      toast({ title: t("attendance.toast.selectAll"), variant: "destructive" })
       return
     }
 
@@ -176,11 +173,15 @@ export function LessonAttendanceEditor({
       })
       setActiveLesson(updated)
       onLessonUpdated(updated)
-      toast({ title: attendanceAlreadySaved ? "Attendance updated" : "Attendance saved" })
+      toast({
+        title: attendanceAlreadySaved
+          ? t("attendance.toast.updated")
+          : t("attendance.toast.saved"),
+      })
     } catch (err) {
       toast({
-        title: "Could not save",
-        description: err instanceof Error ? err.message : "Please try again.",
+        title: t("attendance.toast.saveFailed"),
+        description: err instanceof Error ? err.message : t("homework.common.pleaseTryAgain"),
         variant: "destructive",
       })
     } finally {
@@ -201,7 +202,7 @@ export function LessonAttendanceEditor({
   if (!activeLesson) {
     return (
       <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-4 text-center text-sm text-slate-500">
-        Could not load lesson for this day.
+        {t("attendance.editor.loadFailed")}
       </p>
     )
   }
@@ -209,7 +210,7 @@ export function LessonAttendanceEditor({
   if (groupStudents.length === 0) {
     return (
       <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-4 text-center text-sm text-slate-500">
-        No students in this group.
+        {t("attendance.editor.noStudents")}
       </p>
     )
   }
@@ -217,7 +218,7 @@ export function LessonAttendanceEditor({
   if (attendanceLocked) {
     return (
       <p className="rounded-xl border border-rose-100 bg-rose-50 px-4 py-4 text-center text-sm text-rose-700">
-        Lesson canceled — restore it in Groups to edit attendance.
+        {t("attendance.editor.canceledLocked")}
       </p>
     )
   }
@@ -227,13 +228,13 @@ export function LessonAttendanceEditor({
       <div className="flex flex-wrap items-end justify-between gap-3 border-b border-slate-100 px-4 py-3">
         <div className="min-w-0 flex-1 space-y-1">
           <Label htmlFor={`topic-${activeLesson.id}`} className="text-xs">
-            Topic *
+            {t("attendance.topicRequired")}
           </Label>
           <Input
             id={`topic-${activeLesson.id}`}
             value={draftTopic}
             onChange={(e) => setDraftTopic(e.target.value)}
-            placeholder="Lesson topic"
+            placeholder={t("attendance.topicPlaceholder")}
             className="h-8 text-sm"
           />
         </div>
@@ -245,7 +246,7 @@ export function LessonAttendanceEditor({
             className="border-emerald-200 text-emerald-700 hover:bg-emerald-50"
           >
             <Check className="mr-1 h-3.5 w-3.5" />
-            All present
+            {t("attendance.allPresent")}
           </Button>
           <Button
             size="sm"
@@ -255,7 +256,7 @@ export function LessonAttendanceEditor({
             className="bg-violet-600 hover:bg-violet-700"
           >
             <Save className="mr-1 h-3.5 w-3.5" />
-            {attendanceAlreadySaved ? "Update" : "Save"}
+            {attendanceAlreadySaved ? t("attendance.update") : t("attendance.save")}
           </Button>
         </div>
       </div>
@@ -269,23 +270,28 @@ export function LessonAttendanceEditor({
                 <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-violet-500 to-violet-700 text-[10px] font-bold text-white">
                   {initials(student?.name ?? "?")}
                 </div>
-                <p className="truncate text-sm font-medium text-slate-900">{student?.name ?? "—"}</p>
+                <p className="truncate text-sm font-medium text-slate-900">
+                  {student?.name ?? t("homework.common.emDash")}
+                </p>
               </div>
               <div className="flex flex-wrap gap-1">
-                {STATUS_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    title={opt.label}
-                    onClick={() => setStudentStatus(row.studentId, opt.value)}
-                    className={cn(
-                      "h-7 min-w-[1.75rem] rounded-md border px-1.5 text-[11px] font-semibold transition-colors",
-                      row.status === opt.value ? opt.activeCls : opt.cls,
-                    )}
-                  >
-                    {opt.short}
-                  </button>
-                ))}
+                {STATUS_ORDER.map((value) => {
+                  const opt = STATUS_STYLE[value]
+                  return (
+                    <button
+                      key={value}
+                      type="button"
+                      title={t(opt.labelKey)}
+                      onClick={() => setStudentStatus(row.studentId, value)}
+                      className={cn(
+                        "h-7 min-w-[1.75rem] rounded-md border px-1.5 text-[11px] font-semibold transition-colors",
+                        row.status === value ? opt.activeCls : opt.cls,
+                      )}
+                    >
+                      {t(opt.shortKey)}
+                    </button>
+                  )
+                })}
               </div>
             </li>
           )

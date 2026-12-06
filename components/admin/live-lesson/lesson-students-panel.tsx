@@ -3,6 +3,7 @@
 import { useMemo } from "react"
 import type { LiveExerciseResult, LiveLessonState, LiveStudentProgress } from "@/lib/books/types"
 import { cn } from "@/lib/utils"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 
 function scoreFromResult(r: LiveExerciseResult): number | null {
   if (r.scoreDetail && r.scoreDetail.total > 0) {
@@ -62,6 +63,7 @@ export function LessonStudentsPanel({
   onStudentClick,
   className,
 }: Props) {
+  const { t } = useI18n()
   const rows = useMemo(() => (live ? buildLessonRows(live) : []), [live])
 
   const classAvg = useMemo(() => {
@@ -78,29 +80,31 @@ export function LessonStudentsPanel({
   return (
     <div className={cn("flex min-h-0 flex-col", className)}>
       <div className="shrink-0 border-b border-slate-100 px-3 py-2.5">
-        <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Lesson</p>
+        <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+          {t("lessons.panel.lesson")}
+        </p>
         {classAvg != null ? (
           <>
             <p className="text-xl font-bold tabular-nums text-slate-900">{classAvg}%</p>
             <p className="text-[10px] text-slate-500">
-              {totalExercises} exercise{totalExercises !== 1 ? "s" : ""} · class avg
+              {t("lessons.panel.exercisesAvg", { n: totalExercises })}
             </p>
           </>
         ) : liveExerciseOpen && donePct != null ? (
           <>
             <p className="text-xl font-bold tabular-nums text-emerald-700">{donePct}%</p>
-            <p className="text-[10px] text-slate-500">Current exercise · done</p>
+            <p className="text-[10px] text-slate-500">{t("lessons.panel.currentDone")}</p>
           </>
         ) : (
-          <p className="text-xs text-slate-400">No results yet</p>
+          <p className="text-xs text-slate-400">{t("lessons.panel.noResults")}</p>
         )}
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
         {!live ? (
-          <p className="px-1 text-xs text-slate-500">Prepare a lesson to track progress.</p>
+          <p className="px-1 text-xs text-slate-500">{t("lessons.panel.prepareHint")}</p>
         ) : rows.length === 0 ? (
-          <p className="px-1 text-xs text-slate-500">No students in this group.</p>
+          <p className="px-1 text-xs text-slate-500">{t("lessons.panel.noStudentsInGroup")}</p>
         ) : (
           <div className="flex flex-col gap-0.5">
             {rows.map((s) => {

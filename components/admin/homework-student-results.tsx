@@ -62,40 +62,65 @@ import { resolveMistakeCorrectAnswer } from "@/lib/homework-review"
 import { isReadingHomework } from "@/lib/reading-data"
 import { isPodcastHomework } from "@/lib/podcast-data"
 import { ReadingAnswersReview } from "@/components/admin/reading-answers-review"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 
-const STATUS_META: Record<HomeworkStatus, { label: string; cls: string; dot: string }> = {
-  pending: { label: "Pending", cls: "bg-slate-100 text-slate-700", dot: "bg-slate-400" },
-  in_progress: { label: "In progress", cls: "bg-amber-100 text-amber-800", dot: "bg-amber-500" },
-  paused: { label: "Paused", cls: "bg-sky-100 text-sky-800", dot: "bg-sky-500" },
-  submitted: { label: "Submitted", cls: "bg-sky-100 text-sky-800", dot: "bg-sky-500" },
-  graded: { label: "Graded", cls: "bg-emerald-100 text-emerald-800", dot: "bg-emerald-500" },
+type Translate = (key: string, vars?: Record<string, string | number>) => string
+type BadgeMeta = { label: string; cls: string; dot: string }
+
+const STATUS_STYLE: Record<HomeworkStatus, { cls: string; dot: string }> = {
+  pending: { cls: "bg-slate-100 text-slate-700", dot: "bg-slate-400" },
+  in_progress: { cls: "bg-amber-100 text-amber-800", dot: "bg-amber-500" },
+  paused: { cls: "bg-sky-100 text-sky-800", dot: "bg-sky-500" },
+  needs_retry: { cls: "bg-orange-100 text-orange-800", dot: "bg-orange-500" },
+  submitted: { cls: "bg-sky-100 text-sky-800", dot: "bg-sky-500" },
+  graded: { cls: "bg-emerald-100 text-emerald-800", dot: "bg-emerald-500" },
 }
 
-const INTEGRITY_META = {
-  ok: { label: "OK", cls: "bg-emerald-50 text-emerald-700" },
-  suspicion: { label: "Suspicion", cls: "bg-amber-100 text-amber-800" },
-  detected: { label: "Cheating", cls: "bg-red-100 text-red-800" },
+const INTEGRITY_STYLE = {
+  ok: { cls: "bg-emerald-50 text-emerald-700" },
+  suspicion: { cls: "bg-amber-100 text-amber-800" },
+  detected: { cls: "bg-red-100 text-red-800" },
 } as const
 
-const FAILED_STATUS_META = {
-  label: "Failed",
+const FAILED_STATUS_STYLE = {
   cls: "bg-red-100 text-red-800",
   dot: "bg-red-500",
 } as const
 
-const OVERDUE_STATUS_META = {
-  label: "Overdue",
+const OVERDUE_STATUS_STYLE = {
   cls: "bg-rose-100 text-rose-800",
   dot: "bg-rose-500",
 } as const
+
+function homeworkStatusLabel(t: Translate, status: HomeworkStatus): string {
+  const key: Record<HomeworkStatus, string> = {
+    pending: "homework.status.pending",
+    in_progress: "homework.status.inProgress",
+    paused: "homework.status.paused",
+    needs_retry: "homework.status.needsRetry",
+    submitted: "homework.status.submitted",
+    graded: "homework.status.graded",
+  }
+  return t(key[status])
+}
+
+function integrityLabel(t: Translate, key: keyof typeof INTEGRITY_STYLE): string {
+  const map = {
+    ok: "homework.integrity.ok",
+    suspicion: "homework.integrity.suspicion",
+    detected: "homework.integrity.cheating",
+  } as const
+  return t(map[key])
+}
 
 // Lower number = appears earlier. Completed first, not completed last.
 const STATUS_RANK: Record<HomeworkStatus, number> = {
   graded: 0,
   submitted: 1,
-  paused: 2,
-  in_progress: 3,
-  pending: 4,
+  needs_retry: 2,
+  paused: 3,
+  in_progress: 4,
+  pending: 5,
 }
 
 type Row = HomeworkStudentRow
@@ -104,11 +129,11 @@ function isAudioUrl(value: string | undefined): boolean {
   return !!value && /^https?:\/\//i.test(value)
 }
 
-function formatListenDuration(seconds: number): string {
+function formatListenDuration(t: Translate, seconds: number): string {
   const m = Math.floor(seconds / 60)
   const s = Math.floor(seconds % 60)
-  if (m > 0) return `${m}m ${s}s`
-  return `${s}s`
+  if (m > 0) return t("homework.detail.durationMinutesSeconds", { n: m, s })
+  return t("homework.detail.durationSeconds", { n: s })
 }
 
 function speakingRecordingsCount(sub?: HomeworkSubmission): number {
@@ -118,7 +143,7 @@ function speakingRecordingsCount(sub?: HomeworkSubmission): number {
 type SortKey = "student" | "status" | "integrity" | "correct" | "submitted"
 type SortDir = "asc" | "desc"
 
-const INTEGRITY_RANK: Record<keyof typeof INTEGRITY_META, number> = {
+const INTEGRITY_RANK: Record<keyof typeof INTEGRITY_STYLE, number> = {
   detected: 0,
   suspicion: 1,
   ok: 2,
@@ -139,6 +164,7 @@ export function HomeworkStudentResults({
   submissions: HomeworkSubmission[]
   onChanged?: () => void
 }) {
+  const { t } = useI18n()
   const { toast } = useToast()
   const [rows, setRows] = useState<Row[]>([])
   const [savingId, setSavingId] = useState<string | null>(null)
@@ -285,8 +311,8 @@ export function HomeworkStudentResults({
     const submissionId = row?.submission?.id
     if (!submissionId) {
       toast({
-        title: "Could not assign retry",
-        description: "Submission record is missing — refresh the page and try again.",
+        title: t("homework.toast.retryMissing"),
+        description: t("homework.toast.retryMissingDesc"),
         variant: "destructive",
       })
       return
@@ -312,14 +338,14 @@ export function HomeworkStudentResults({
       )
       setPendingRetry(null)
       toast({
-        title: "Retry assigned",
-        description: `${row.studentName} can solve this homework again.`,
+        title: t("homework.toast.retryAssigned"),
+        description: t("homework.toast.retryAssignedDesc", { name: row.studentName }),
       })
       onChanged?.()
     } catch (err) {
       toast({
-        title: "Could not assign retry",
-        description: err instanceof Error ? err.message : "Please try again.",
+        title: t("homework.toast.retryMissing"),
+        description: err instanceof Error ? err.message : t("homework.common.pleaseTryAgain"),
         variant: "destructive",
       })
     } finally {
@@ -330,8 +356,8 @@ export function HomeworkStudentResults({
   const saveRow = async (row: Row) => {
     if (!row.submission) {
       toast({
-        title: "No submission record",
-        description: "This student wasn't in the group when homework was created.",
+        title: t("homework.toast.noSubmission"),
+        description: t("homework.toast.noSubmissionDesc"),
         variant: "destructive",
       })
       return
@@ -345,8 +371,8 @@ export function HomeworkStudentResults({
 
     if (isSpeakingHomework && !parsedRubric) {
       toast({
-        title: "Incomplete speaking assessment",
-        description: "Select a score from 1 to 10 for grammar, vocabulary, fluency, and pronunciation.",
+        title: t("homework.toast.incompleteSpeaking"),
+        description: t("homework.toast.incompleteSpeakingDesc"),
         variant: "destructive",
       })
       return
@@ -356,8 +382,8 @@ export function HomeworkStudentResults({
       (Number.isNaN(parsedScore) || parsedScore < 0 || parsedScore > 9)
     ) {
       toast({
-        title: "Invalid score",
-        description: "Enter a score from 0 to 9.",
+        title: t("homework.toast.invalidScore"),
+        description: t("homework.toast.invalidScore0to9"),
         variant: "destructive",
       })
       return
@@ -444,12 +470,15 @@ export function HomeworkStudentResults({
             : r,
         ),
       )
-      toast({ title: "Saved", description: `${row.studentName} updated` })
+      toast({
+        title: t("homework.toast.saved"),
+        description: t("homework.toast.savedDesc", { name: row.studentName }),
+      })
       onChanged?.()
     } catch (err) {
       toast({
-        title: "Could not save",
-        description: err instanceof Error ? err.message : "Please try again.",
+        title: t("homework.toast.saveFailed"),
+        description: err instanceof Error ? err.message : t("homework.common.pleaseTryAgain"),
         variant: "destructive",
       })
     } finally {
@@ -460,7 +489,7 @@ export function HomeworkStudentResults({
   if (rows.length === 0) {
     return (
       <div className="rounded-xl border border-dashed border-slate-200 bg-white px-4 py-8 text-center text-sm text-slate-500">
-        No students in this group.
+        {t("homework.results.emptyStudents")}
       </div>
     )
   }
@@ -475,40 +504,42 @@ export function HomeworkStudentResults({
   return (
     <div className="space-y-3">
       <p className="text-[11px] text-slate-500">
-        Assigned to group · {formatShortDateTime(homework.createdAt)}
+        {t("homework.results.assignedMeta", {
+          datetime: formatShortDateTime(homework.createdAt),
+        })}
         {homework.timeLimitMinutes != null && homework.timeLimitMinutes > 0
-          ? ` · ${homework.timeLimitMinutes} min limit`
-          : " · unlimited time"}
+          ? ` ${t("homework.results.timeLimit", { n: homework.timeLimitMinutes })}`
+          : ` ${t("homework.results.unlimitedTime")}`}
       </p>
       <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
         <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-emerald-800">
           <CheckCircle2 className="h-3 w-3" />
-          {counts.done} completed
+          {t("homework.results.completed", { n: counts.done })}
         </span>
         <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-amber-800">
           <Clock className="h-3 w-3" />
-          {counts.working} in progress
+          {t("homework.results.inProgress", { n: counts.working })}
         </span>
         {counts.overdue > 0 && (
           <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-rose-800">
             <AlertTriangle className="h-3 w-3" />
-            {counts.overdue} overdue
+            {t("homework.results.overdue", { n: counts.overdue })}
           </span>
         )}
         <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-slate-700">
           <XCircle className="h-3 w-3" />
-          {counts.pending} not started
+          {t("homework.results.notStarted", { n: counts.pending })}
         </span>
         {counts.cheating > 0 && (
           <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-red-800">
             <AlertTriangle className="h-3 w-3" />
-            {counts.cheating} cheating
+            {t("homework.results.cheating", { n: counts.cheating })}
           </span>
         )}
         {counts.flagged > 0 && (
           <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-amber-800">
             <AlertTriangle className="h-3 w-3" />
-            {counts.flagged} flagged
+            {t("homework.results.flagged", { n: counts.flagged })}
           </span>
         )}
       </div>
@@ -517,25 +548,31 @@ export function HomeworkStudentResults({
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-slate-200 text-left text-[11px] uppercase tracking-wider text-slate-500">
-              <SortableTh label="Student" active={sortKey === "student"} dir={sortDir} onSort={() => toggleSort("student")} />
-              <SortableTh label="Status" active={sortKey === "status"} dir={sortDir} onSort={() => toggleSort("status")} />
-              <SortableTh label="Integrity" active={sortKey === "integrity"} dir={sortDir} onSort={() => toggleSort("integrity")} />
+              <SortableTh label={t("homework.results.colStudent")} active={sortKey === "student"} dir={sortDir} onSort={() => toggleSort("student")} />
+              <SortableTh label={t("homework.results.colStatus")} active={sortKey === "status"} dir={sortDir} onSort={() => toggleSort("status")} />
+              <SortableTh label={t("homework.results.colIntegrity")} active={sortKey === "integrity"} dir={sortDir} onSort={() => toggleSort("integrity")} />
               <SortableTh
-                label={isSpeaking ? "Recordings" : isListening ? "Listening" : "Correct"}
+                label={
+                  isSpeaking
+                    ? t("homework.results.colRecordings")
+                    : isListening
+                      ? t("homework.results.colListening")
+                      : t("homework.results.colCorrect")
+                }
                 active={sortKey === "correct"}
                 dir={sortDir}
                 onSort={() => toggleSort("correct")}
               />
-              <SortableTh label="Submitted" active={sortKey === "submitted"} dir={sortDir} onSort={() => toggleSort("submitted")} />
+              <SortableTh label={t("homework.results.colSubmitted")} active={sortKey === "submitted"} dir={sortDir} onSort={() => toggleSort("submitted")} />
               <th className="py-3 px-3 w-10"></th>
             </tr>
           </thead>
           <tbody>
             {sortedRows.map((row, idx) => {
-              const sMeta = displayStatusMeta(row.status, row.submission, homework.dueAt)
+              const sMeta = displayStatusMeta(t, row.status, row.submission, homework.dueAt)
               const cheatingFailed = isCheatingFailed(row.submission)
               const integrity = integrityDisplay(row.submission)
-              const submissionLabel = submissionTimeLabel(row.submission, homework.dueAt)
+              const submissionLabel = submissionTimeLabel(t, row.submission, homework.dueAt)
               const attempt = row.submission?.attempt
               const recordingsCount = speakingRecordingsCount(row.submission)
               const accuracy =
@@ -572,7 +609,7 @@ export function HomeworkStudentResults({
                         {attempt?.timedOut && !cheatingFailed && (
                           <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-800">
                             <AlertTriangle className="h-3 w-3" />
-                            Time
+                            {t("homework.results.timeBadge")}
                           </span>
                         )}
                       </span>
@@ -582,22 +619,22 @@ export function HomeworkStudentResults({
                         <span
                           className={cn(
                             "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold",
-                            INTEGRITY_META[integrity].cls,
+                            INTEGRITY_STYLE[integrity].cls,
                           )}
                         >
                           {integrity === "detected" && <AlertTriangle className="h-3 w-3" />}
-                          {INTEGRITY_META[integrity].label}
+                          {integrityLabel(t, integrity)}
                           {integrity === "suspicion" && (row.submission?.violationCount ?? 0) > 0
                             ? ` · ${row.submission?.violationCount}`
                             : null}
                         </span>
                       ) : (
-                        <span className="text-xs text-slate-400">—</span>
+                        <span className="text-xs text-slate-400">{t("homework.common.emDash")}</span>
                       )}
                     </td>
                     <td className="py-3 px-3">
                       {cheatingFailed ? (
-                        <span className="text-xs font-semibold text-red-700">—</span>
+                        <span className="text-xs font-semibold text-red-700">{t("homework.common.emDash")}</span>
                       ) : isSpeaking && attempt ? (
                         <span className="inline-flex items-center gap-2">
                           <span className="tabular-nums text-slate-700">
@@ -620,10 +657,10 @@ export function HomeworkStudentResults({
                       ) : isPodcast && attempt?.listeningStats ? (
                         <span className="inline-flex flex-col gap-0.5 text-xs">
                           <span className="tabular-nums text-slate-700">
-                            {formatListenDuration(attempt.listeningStats.totalListenSeconds)}
+                            {formatListenDuration(t, attempt.listeningStats.totalListenSeconds)}
                           </span>
                           <span className="text-[10px] text-slate-500">
-                            {attempt.listeningStats.seekCount} seeks
+                            {t("homework.results.seeks", { n: attempt.listeningStats.seekCount })}
                           </span>
                         </span>
                       ) : attempt && accuracy != null ? (
@@ -653,9 +690,16 @@ export function HomeworkStudentResults({
                               {accuracy}%
                             </span>
                           )}
+                          {(row.submission?.attemptsCount ??
+                            row.submission?.attempts?.length ??
+                            0) > 1 ? (
+                            <span className="text-[10px] text-slate-500">
+                              {row.submission?.attemptsCount ?? row.submission?.attempts?.length}x
+                            </span>
+                          ) : null}
                         </span>
                       ) : (
-                        <span className="text-slate-400">—</span>
+                        <span className="text-slate-400">{t("homework.common.emDash")}</span>
                       )}
                     </td>
                     <td className="py-3 px-3 text-slate-600">
@@ -695,31 +739,43 @@ export function HomeworkStudentResults({
               <DialogHeader className="shrink-0 px-6 pt-6 pb-4 border-b border-slate-100">
                 <div className="flex items-center gap-2 flex-wrap">
                   <StatusBadge
-                    meta={displayStatusMeta(selectedRow.status, selectedRow.submission, homework.dueAt)}
+                    meta={displayStatusMeta(
+                      t,
+                      selectedRow.status,
+                      selectedRow.submission,
+                      homework.dueAt,
+                    )}
                   />
                   {selectedRow.submission && integrityDisplay(selectedRow.submission) && (
                     <span
                       className={cn(
                         "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold",
-                        INTEGRITY_META[integrityDisplay(selectedRow.submission)!].cls,
+                        INTEGRITY_STYLE[integrityDisplay(selectedRow.submission)!].cls,
                       )}
                     >
                       {integrityDisplay(selectedRow.submission) === "detected" && (
                         <AlertTriangle className="h-3 w-3" />
                       )}
-                      {INTEGRITY_META[integrityDisplay(selectedRow.submission)!].label}
+                      {integrityLabel(t, integrityDisplay(selectedRow.submission)!)}
                     </span>
                   )}
                   {selectedRow.submission?.startedAt && (
                     <span className="text-[11px] text-slate-500">
-                      Started {formatShortDateTime(selectedRow.submission.startedAt)}
+                      {t("homework.results.started", {
+                        datetime: formatShortDateTime(selectedRow.submission.startedAt),
+                      })}
                     </span>
                   )}
                   {selectedRow.submission?.submittedAt && (
                     <span className="text-[11px] text-slate-500">
                       ·{" "}
-                      {isCheatingFailed(selectedRow.submission) ? "Failed" : "Submitted"}{" "}
-                      {formatShortDateTime(selectedRow.submission.submittedAt)}
+                      {isCheatingFailed(selectedRow.submission)
+                        ? t("homework.results.failedAt", {
+                            datetime: formatShortDateTime(selectedRow.submission.submittedAt),
+                          })
+                        : t("homework.results.submittedAt", {
+                            datetime: formatShortDateTime(selectedRow.submission.submittedAt),
+                          })}
                     </span>
                   )}
                 </div>
@@ -756,18 +812,16 @@ export function HomeworkStudentResults({
       <ConfirmDialog
         open={!!pendingRetry}
         onOpenChange={(open) => !open && setPendingRetry(null)}
-        title="Assign retry for this student?"
+        title={t("homework.confirm.retryTitle")}
         description={
-          pendingRetry && (
-            <>
-              <span className="font-semibold text-foreground">{pendingRetry.studentName}</span> will
-              need to solve{" "}
-              <span className="font-semibold text-foreground">{homework.title}</span> again. Their
-              current attempt, score, and feedback will be cleared.
-            </>
-          )
+          pendingRetry
+            ? t("homework.confirm.retryDesc", {
+                name: pendingRetry.studentName,
+                title: homework.title,
+              })
+            : undefined
         }
-        confirmLabel="Assign retry"
+        confirmLabel={t("homework.confirm.retryConfirm")}
         destructive={false}
         onConfirm={confirmRetry}
         loading={!!pendingRetry && retryingId === pendingRetry.studentId}
@@ -795,6 +849,7 @@ function StudentDetail({
   onChanged?: () => void
   loadingDetails?: boolean
 }) {
+  const { t } = useI18n()
   const { toast } = useToast()
   const { exercises } = useAdminData()
   const exercise = useMemo(
@@ -850,11 +905,12 @@ function StudentDetail({
         speakingRubric: speakingRubricFromMistakes(updated.attempt?.mistakes ?? []),
       })
       onChanged?.()
-      toast({ title: "Transcription complete" })
+      toast({ title: t("homework.toast.transcriptionComplete") })
     } catch (err) {
       toast({
-        title: "Transcription failed",
-        description: err instanceof Error ? err.message : "Could not transcribe recordings",
+        title: t("homework.toast.transcriptionFailed"),
+        description:
+          err instanceof Error ? err.message : t("homework.toast.transcribeFailedDesc"),
         variant: "destructive",
       })
     } finally {
@@ -866,7 +922,7 @@ function StudentDetail({
     <div className="space-y-3">
       {loadingDetails && (
         <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-4 text-center text-sm text-slate-500">
-          Loading submission details…
+          {t("homework.results.loadingDetails")}
         </div>
       )}
 
@@ -876,8 +932,7 @@ function StudentDetail({
 
       {submittedLate && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-          Submitted after the due date ({daysPastDue(homework.dueAt)} day
-          {daysPastDue(homework.dueAt) === 1 ? "" : "s"} late)
+          {t("homework.results.submittedLate", { n: daysPastDue(homework.dueAt) })}
         </div>
       )}
 
@@ -885,26 +940,32 @@ function StudentDetail({
         <div className="rounded-xl border border-red-200 bg-red-50 p-3">
           <div className="flex items-center gap-2">
             <AlertTriangle className="h-4 w-4 text-red-700" />
-            <span className="text-sm font-semibold text-red-800">Cheating detected</span>
+            <span className="text-sm font-semibold text-red-800">
+              {t("homework.results.cheatingDetected")}
+            </span>
           </div>
           <p className="mt-1 text-xs text-red-700/90">
             {attempt?.cheatingReason
-              ? `Reason: ${attempt.cheatingReason.replace(/_/g, " ")}`
-              : "The student left the app after using their pause."}
+              ? t("homework.results.cheatingReason", {
+                  reason: attempt.cheatingReason.replace(/_/g, " "),
+                })
+              : t("homework.results.cheatingDefault")}
           </p>
           {(row.submission?.entryCount ?? 0) > 0 && (
             <p className="mt-1 text-xs text-red-700/80">
-              Session entries: {row.submission?.entryCount}
+              {t("homework.results.sessionEntries", { n: row.submission?.entryCount ?? 0 })}
             </p>
           )}
           {(row.submission?.violationCount ?? 0) > 0 && (
             <p className="mt-1 text-xs text-red-700/80">
-              App exits: {row.submission?.violationCount}
+              {t("homework.results.appExits", { n: row.submission?.violationCount ?? 0 })}
             </p>
           )}
           {row.submission?.submittedAt && (
             <p className="mt-2 text-[11px] text-red-700/80">
-              Failed at {formatShortDateTime(row.submission.submittedAt)}
+              {t("homework.results.failedAtLabel", {
+                datetime: formatShortDateTime(row.submission.submittedAt),
+              })}
             </p>
           )}
         </div>
@@ -914,21 +975,23 @@ function StudentDetail({
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-3">
           <div className="flex items-center gap-2">
             <AlertTriangle className="h-4 w-4 text-amber-700" />
-            <span className="text-sm font-semibold text-amber-900">App exit flagged</span>
+            <span className="text-sm font-semibold text-amber-900">
+              {t("homework.results.appExitFlagged")}
+            </span>
           </div>
           <p className="mt-1 text-xs text-amber-800/90">
-            The student left the app {row.submission?.violationCount} time
-            {row.submission?.violationCount === 1 ? "" : "s"} during this homework. The session was
-            not auto-failed — review before grading.
+            {t("homework.results.appExitDesc", { n: row.submission?.violationCount ?? 0 })}
           </p>
           {formatViolationReasons(row.submission) ? (
             <p className="mt-1 text-xs text-amber-800/80">
-              Reasons: {formatViolationReasons(row.submission)}
+              {t("homework.results.reasons", {
+                reasons: formatViolationReasons(row.submission)!,
+              })}
             </p>
           ) : null}
           {(row.submission?.entryCount ?? 0) > 0 && (
             <p className="mt-1 text-xs text-amber-800/80">
-              Session entries: {row.submission?.entryCount}
+              {t("homework.results.sessionEntries", { n: row.submission?.entryCount ?? 0 })}
             </p>
           )}
         </div>
@@ -940,19 +1003,25 @@ function StudentDetail({
             <div className="flex items-center gap-2">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                 {isSpeaking
-                  ? "Speaking recordings"
+                  ? t("homework.detail.speakingRecordings")
                   : isListening
-                    ? "Listening result"
+                    ? t("homework.results.listeningResult")
                     : isReading
-                      ? "Reading result"
-                      : "Exercise result"}
+                      ? t("homework.results.readingResult")
+                      : t("homework.detail.exerciseResult")}
               </span>
               <span className="inline-flex items-center gap-1 rounded-full bg-slate-50 px-2 py-0.5 text-[11px] font-bold tabular-nums text-slate-900 ring-1 ring-slate-200">
                 {isSpeaking
-                  ? `${speakingRecordings.length}/${attempt.totalQuestions} submitted`
+                  ? t("homework.detail.recordingsSubmitted", {
+                      n: speakingRecordings.length,
+                      total: attempt.totalQuestions,
+                    })
                   : isPodcast && listeningStats
-                    ? formatListenDuration(listeningStats.totalListenSeconds)
-                    : `${attempt.correctCount}/${attempt.totalQuestions} correct`}
+                    ? formatListenDuration(t, listeningStats.totalListenSeconds)
+                    : t("homework.detail.correctCount", {
+                        n: attempt.correctCount,
+                        total: attempt.totalQuestions,
+                      })}
               </span>
               {typeof numericScore === "number" && !Number.isNaN(numericScore) ? (
                 <span
@@ -975,22 +1044,25 @@ function StudentDetail({
                   )}
                 >
                   <Target className="h-3 w-3" />
-                  {accuracy}% accuracy
+                  {t("homework.detail.accuracy", { n: accuracy })}
                 </span>
               )}
               {attempt.timedOut && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-bold text-rose-800">
                   <AlertTriangle className="h-3 w-3" />
-                  Failed — time ran out
+                  {t("homework.results.failedTimeOut")}
                   {typeof attempt.answeredCount === "number" &&
-                    ` (${attempt.answeredCount}/${attempt.totalQuestions} answered)`}
+                    ` ${t("homework.results.answered", {
+                      a: attempt.answeredCount,
+                      t: attempt.totalQuestions,
+                    })}`}
                 </span>
               )}
             </div>
             {attempt.durationSeconds ? (
               <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
                 <Clock className="h-3 w-3" />
-                {formatDuration(attempt.durationSeconds)}
+                {formatDuration(t, attempt.durationSeconds)}
               </span>
             ) : null}
           </div>
@@ -1017,25 +1089,25 @@ function StudentDetail({
                 <div className="rounded-lg border border-indigo-100 bg-indigo-50/50 px-3 py-2.5">
                   <div className="flex items-center gap-1.5 text-[11px] font-semibold text-indigo-800">
                     <Clock className="h-3.5 w-3.5" />
-                    Total listened
+                    {t("homework.results.totalListened")}
                   </div>
                   <p className="mt-1 text-lg font-bold tabular-nums text-slate-900">
-                    {formatListenDuration(listeningStats.totalListenSeconds)}
+                    {formatListenDuration(t, listeningStats.totalListenSeconds)}
                   </p>
                   {listenCoveragePct != null && listeningStats ? (
                     <div className="mt-2.5 space-y-2 rounded-md border border-indigo-100/80 bg-white/70 px-2.5 py-2">
                       <div className="flex items-end justify-between gap-3">
                         <div>
                           <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-                            Episode length
+                            {t("homework.results.episodeLength")}
                           </p>
                           <p className="mt-0.5 text-sm font-bold tabular-nums text-slate-800">
-                            {formatListenDuration(podcastDurationSeconds)}
+                            {formatListenDuration(t, podcastDurationSeconds)}
                           </p>
                         </div>
                         <div className="text-right">
                           <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-                            Coverage
+                            {t("homework.results.coverage")}
                           </p>
                           <p
                             className={cn(
@@ -1059,9 +1131,15 @@ function StudentDetail({
                         />
                         <div className="flex items-center justify-between text-[10px] tabular-nums text-slate-500">
                           <span>
-                            {formatListenDuration(listeningStats.totalListenSeconds)} listened
+                            {t("homework.results.listened", {
+                              dur: formatListenDuration(t, listeningStats.totalListenSeconds),
+                            })}
                           </span>
-                          <span>{formatListenDuration(podcastDurationSeconds)} total</span>
+                          <span>
+                            {t("homework.results.total", {
+                              dur: formatListenDuration(t, podcastDurationSeconds),
+                            })}
+                          </span>
                         </div>
                       </div>
                     </div>
@@ -1070,20 +1148,23 @@ function StudentDetail({
                 <div className="rounded-lg border border-indigo-100 bg-indigo-50/50 px-3 py-2.5">
                   <div className="flex items-center gap-1.5 text-[11px] font-semibold text-indigo-800">
                     <Headphones className="h-3.5 w-3.5" />
-                    Seeks &amp; rewinds
+                    {t("homework.results.seeksRewinds")}
                   </div>
                   <p className="mt-1 text-lg font-bold tabular-nums text-slate-900">
                     {listeningStats.seekCount}
                   </p>
                   <p className="text-[11px] text-slate-500">
-                    {listeningStats.rewindCount} backward · {listeningStats.forwardCount} forward
+                    {t("homework.results.backwardForward", {
+                      b: listeningStats.rewindCount,
+                      f: listeningStats.forwardCount,
+                    })}
                   </p>
                 </div>
               </div>
               {listeningStats.wordsReviewed > 0 ? (
                 <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700">
                   <CheckCircle2 className="h-3 w-3" />
-                  {listeningStats.wordsReviewed} words reviewed after listening
+                  {t("homework.results.wordsReviewed", { n: listeningStats.wordsReviewed })}
                 </p>
               ) : null}
             </div>
@@ -1093,7 +1174,7 @@ function StudentDetail({
                 {missingTranscription ? (
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-100 bg-amber-50 px-3 py-2">
                     <p className="text-[11px] text-amber-900">
-                      Some recordings have no transcription yet.
+                      {t("homework.results.noTranscriptionYet")}
                     </p>
                     <Button
                       type="button"
@@ -1104,7 +1185,9 @@ function StudentDetail({
                       disabled={transcribing}
                     >
                       <RefreshCw className={cn("mr-1.5 h-3.5 w-3.5", transcribing && "animate-spin")} />
-                      {transcribing ? "Transcribing…" : "Run transcription"}
+                      {transcribing
+                        ? t("homework.results.transcribing")
+                        : t("homework.results.runTranscription")}
                     </Button>
                   </div>
                 ) : null}
@@ -1130,10 +1213,51 @@ function StudentDetail({
               </ul>
               </>
             ) : (
-              <p className="mt-2 text-[11px] text-slate-500">No recordings submitted yet.</p>
+              <p className="mt-2 text-[11px] text-slate-500">{t("homework.detail.noRecordings")}</p>
             )
           ) : isReading ? (
             <ReadingAnswersReview exerciseSlug={homework.exerciseSlug} attempt={attempt} />
+          ) : (homework.subject === "grammar" || homework.subject === "vocabulary") &&
+            (row.submission?.status === "needs_retry" ||
+              (row.submission?.masteryMode &&
+                row.submission.status !== "submitted" &&
+                row.submission.status !== "graded")) ? (
+            <div className="mt-3 space-y-3">
+              {(row.submission.attempts?.length
+                ? row.submission.attempts
+                : attempt
+                  ? [attempt]
+                  : []
+              ).map((hist, hi) => (
+                <div key={`hist-${hi}`} className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+                  <p className="text-[11px] font-semibold text-slate-700">
+                    {t("homework.results.attempt", { n: hi + 1 })}
+                    {hist.mode === "mistakes_only" ? ` ${t("homework.results.mistakesOnly")}` : ""}
+                    {" · "}
+                    {hist.correctCount}/{hist.totalQuestions}
+                  </p>
+                  <ul className="mt-2 space-y-1">
+                    {(hist.items ?? []).map((item) => (
+                      <li
+                        key={`${hi}-${item.questionId}`}
+                        className="flex items-start gap-2 text-xs text-slate-700"
+                      >
+                        {item.isCorrect ? (
+                          <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                        ) : (
+                          <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600" />
+                        )}
+                        <span>
+                          <span className="font-semibold">Q{item.questionId}.</span>{" "}
+                          {item.prompt?.trim() || t("homework.results.questionFallback")}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+              <p className="text-[11px] text-slate-500">{t("homework.results.masteryHidden")}</p>
+            </div>
           ) : attempt.mistakes.length > 0 ? (
             <ul className="mt-3 space-y-1.5">
               {attempt.mistakes.map((m) => (
@@ -1147,11 +1271,14 @@ function StudentDetail({
                   <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
                     <span className="inline-flex items-center gap-1 text-rose-700">
                       <XCircle className="h-3 w-3" />
-                      Answer: <span className="font-semibold">{m.userAnswer || "—"}</span>
+                      {t("homework.detail.answer")}{" "}
+                      <span className="font-semibold">
+                        {m.userAnswer || t("homework.common.emDash")}
+                      </span>
                     </span>
                     <span className="inline-flex items-center gap-1 text-emerald-700">
                       <CheckCircle2 className="h-3 w-3" />
-                      Correct:{" "}
+                      {t("homework.detail.correct")}{" "}
                       <span className="font-semibold">
                         {resolveMistakeCorrectAnswer(exercise, m)}
                       </span>
@@ -1166,12 +1293,14 @@ function StudentDetail({
           ) : attempt.totalQuestions > 0 && attempt.correctCount >= attempt.totalQuestions ? (
             <p className="mt-2 inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700">
               <CheckCircle2 className="h-3 w-3" />
-              All answers correct
+              {t("homework.detail.allCorrect")}
             </p>
           ) : attempt.totalQuestions > 0 ? (
             <p className="mt-2 text-[11px] text-slate-500">
-              {attempt.correctCount}/{attempt.totalQuestions} answered — individual mistakes
-              were not stored for this attempt.
+              {t("homework.results.mistakesNotStored", {
+                c: attempt.correctCount,
+                t: attempt.totalQuestions,
+              })}
             </p>
           ) : null}
         </div>
@@ -1179,15 +1308,15 @@ function StudentDetail({
         <SubmittedSummary submission={row.submission!} />
       ) : overdueMissed ? (
         <div className="rounded-xl border border-dashed border-slate-200 bg-white px-3 py-3 text-[11px] text-slate-500">
-          <p>No submission recorded before the deadline.</p>
+          <p>{t("homework.results.noSubmissionBeforeDeadline")}</p>
         </div>
       ) : row.status === "pending" ? (
         <div className="rounded-xl border border-dashed border-slate-200 bg-white px-3 py-3 text-[11px] text-slate-500">
-          <p>Student has not started this homework yet.</p>
+          <p>{t("homework.results.notStartedYet")}</p>
         </div>
       ) : (
         <div className="rounded-xl border border-dashed border-slate-200 bg-white px-3 py-3 text-[11px] text-slate-500">
-          <p>No detailed attempt recorded for this submission.</p>
+          <p>{t("homework.detail.noAttempt")}</p>
         </div>
       )}
     </div>
@@ -1211,6 +1340,7 @@ function StudentReviewFooter({
   saving?: boolean
   retrying?: boolean
 }) {
+  const { t } = useI18n()
   const isSpeaking = homework.subject === "speaking"
   const retryCount = retryCountFromEvents(row.submission)
   const canRetry = canAssignRetry(row.submission)
@@ -1227,7 +1357,7 @@ function StudentReviewFooter({
 
         {retryCount > 0 && (
           <p className="text-[11px] text-slate-500">
-            Retries assigned: <span className="font-semibold text-slate-700">{retryCount}</span>
+            {t("homework.results.retriesAssigned", { n: retryCount })}
           </p>
         )}
 
@@ -1243,7 +1373,7 @@ function StudentReviewFooter({
               className="border-sky-200 text-sky-800 hover:bg-sky-50"
             >
               <RotateCcw className="h-3.5 w-3.5 mr-1.5" />
-              Assign retry
+              {t("homework.results.assignRetry")}
             </Button>
           ) : (
             <span />
@@ -1256,7 +1386,7 @@ function StudentReviewFooter({
             className={cn("bg-emerald-600 hover:bg-emerald-700", !row.dirty && "opacity-50")}
           >
             <Save className="h-3.5 w-3.5 mr-1.5" />
-            {row.dirty ? "Save" : "Saved"}
+            {row.dirty ? t("common.save") : t("homework.toast.saved")}
           </Button>
         </div>
       </div>
@@ -1289,6 +1419,7 @@ function isOverdueRow(row: Row, dueAt: string): boolean {
 }
 
 function submissionTimeLabel(
+  t: Translate,
   submission: HomeworkSubmission | undefined,
   dueAt: string,
 ): {
@@ -1297,30 +1428,30 @@ function submissionTimeLabel(
   primaryCls?: string
   secondaryCls?: string
 } {
-  const day = 24 * 60 * 60 * 1000
   const dueEnd = endOfDueDay(dueAt)
   const overdue = isDuePassed(dueAt)
   const submittedAt = submission?.submittedAt
   const startedAt = submission?.startedAt
 
   if (submittedAt) {
+    const day = 24 * 60 * 60 * 1000
     const lateBy = Math.floor((new Date(submittedAt).getTime() - dueEnd) / day)
     return {
       primary: formatShortDateTime(submittedAt),
-      secondary: lateBy > 0 ? `${lateBy}d late` : "on time",
+      secondary:
+        lateBy > 0 ? t("homework.results.daysLate", { n: lateBy }) : t("homework.results.onTime"),
       secondaryCls: lateBy > 0 ? "text-rose-600" : "text-emerald-600",
     }
   }
 
   if (startedAt) {
-    const daysLate = daysPastDue(dueAt)
     return {
-      primary: `Started ${formatShortDateTime(startedAt)}`,
+      primary: t("homework.results.started", {
+        datetime: formatShortDateTime(startedAt),
+      }),
       secondary: overdue
-        ? daysLate > 0
-          ? `${daysLate}d overdue · in progress`
-          : "overdue · in progress"
-        : "in progress",
+        ? t("homework.results.overdueInProgress")
+        : t("homework.status.inProgress"),
       secondaryCls: overdue ? "text-rose-600" : "text-slate-400 italic",
     }
   }
@@ -1328,18 +1459,18 @@ function submissionTimeLabel(
   if (overdue) {
     const daysLate = daysPastDue(dueAt)
     return {
-      primary: "Overdue",
+      primary: t("homework.results.primaryOverdue"),
       secondary:
         daysLate > 0
-          ? `${daysLate}d past deadline · not started`
-          : "past deadline · not started",
+          ? t("homework.results.pastDeadlineNotStarted", { n: daysLate })
+          : `${t("homework.results.primaryOverdue")} · ${t("homework.results.notStartedLabel")}`,
       primaryCls: "font-semibold text-rose-700",
       secondaryCls: "text-rose-600",
     }
   }
 
   return {
-    primary: "Not started",
+    primary: t("homework.results.notStartedLabel"),
     primaryCls: "italic text-slate-400",
   }
 }
@@ -1399,13 +1530,19 @@ function bandClass(score: number): string {
   return "bg-rose-100 text-rose-800"
 }
 
-function formatDuration(totalSeconds: number): string {
-  if (totalSeconds < 60) return `${Math.round(totalSeconds)}s`
+function formatDuration(t: Translate, totalSeconds: number): string {
+  if (totalSeconds < 60) {
+    return t("homework.detail.durationSeconds", { n: Math.round(totalSeconds) })
+  }
   const m = Math.floor(totalSeconds / 60)
-  const s = totalSeconds % 60
-  if (m < 60) return s > 0 && m < 10 ? `${m}m ${s}s` : `${m} min`
+  const s = Math.floor(totalSeconds % 60)
+  if (m < 60) {
+    return s > 0 && m < 10
+      ? t("homework.detail.durationMinutesSeconds", { n: m, s })
+      : t("homework.detail.durationMinutes", { n: m })
+  }
   const h = Math.floor(m / 60)
-  return `${h}h ${m % 60}m`
+  return t("homework.detail.durationHours", { h, m: m % 60 })
 }
 
 function formatShortDateTime(iso: string): string {
@@ -1427,26 +1564,39 @@ function OverdueNotice({
   submission?: HomeworkSubmission
   status: HomeworkStatus
 }) {
+  const { t, formatDate } = useI18n()
+  const daysLate = daysPastDue(homework.dueAt)
   return (
     <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-3 text-[11px] text-rose-900">
       <p className="inline-flex items-center gap-1.5 font-semibold text-rose-800">
         <AlertTriangle className="h-3.5 w-3.5" />
-        {status === "in_progress" || status === "paused" ? "Overdue · in progress" : "Missed deadline"}
+        {status === "in_progress" || status === "paused"
+          ? t("homework.results.overdueInProgress")
+          : t("homework.results.missedDeadline")}
       </p>
       <p className="mt-1">
-        Due {new Date(homework.dueAt).toLocaleDateString()} · {daysPastDue(homework.dueAt)} day
-        {daysPastDue(homework.dueAt) === 1 ? "" : "s"} overdue
+        {t("homework.results.dueOverdue", {
+          date: formatDate(homework.dueAt),
+          n: daysLate,
+        })}
       </p>
       {submission?.assignedAt && (
-        <p className="mt-1">Assigned {formatShortDateTime(submission.assignedAt)}</p>
+        <p className="mt-1">
+          {t("homework.results.assigned", {
+            datetime: formatShortDateTime(submission.assignedAt),
+          })}
+        </p>
       )}
       {submission?.startedAt && (
-        <p className="mt-1">Started {formatShortDateTime(submission.startedAt)}</p>
+        <p className="mt-1">
+          {t("homework.results.started", {
+            datetime: formatShortDateTime(submission.startedAt),
+          })}
+        </p>
       )}
       {(submission?.entryCount ?? 0) > 0 && !submission?.submittedAt && (
         <p className="mt-1">
-          Opened {submission.entryCount} time{submission.entryCount === 1 ? "" : "s"} but not
-          submitted
+          {t("homework.results.openedNotSubmitted", { n: submission?.entryCount ?? 0 })}
         </p>
       )}
     </div>
@@ -1454,28 +1604,29 @@ function OverdueNotice({
 }
 
 function SubmittedSummary({ submission }: { submission: HomeworkSubmission }) {
+  const { t } = useI18n()
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-3 text-sm">
       <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-        Submission summary
+        {t("homework.results.submissionSummary")}
       </p>
       {submission.submittedAt && (
         <p className="mt-2 text-slate-700">
-          Submitted {formatShortDateTime(submission.submittedAt)}
+          {t("homework.results.submittedAt", {
+            datetime: formatShortDateTime(submission.submittedAt),
+          })}
         </p>
       )}
       {typeof submission.score === "number" && !Number.isNaN(submission.score) && (
         <p className="mt-1 tabular-nums text-slate-700">
-          Score: <span className="font-semibold">{submission.score.toFixed(1)}</span>
+          {t("homework.results.score", { score: submission.score.toFixed(1) })}
         </p>
       )}
       {submission.feedback && (
         <p className="mt-2 text-xs text-slate-600">{submission.feedback}</p>
       )}
       {!submission.attempt && (
-        <p className="mt-2 text-[11px] text-slate-500">
-          Detailed answer breakdown is not available for this submission.
-        </p>
+        <p className="mt-2 text-[11px] text-slate-500">{t("homework.results.noBreakdown")}</p>
       )}
     </div>
   )
@@ -1507,11 +1658,17 @@ function formatViolationReasons(sub?: HomeworkSubmission): string | null {
 }
 
 function displayStatusMeta(
+  t: Translate,
   status: HomeworkStatus,
   submission?: HomeworkSubmission,
   dueAt?: string,
-): { label: string; cls: string; dot: string } {
-  if (isCheatingFailed(submission)) return FAILED_STATUS_META
+): BadgeMeta {
+  if (isCheatingFailed(submission)) {
+    return {
+      label: t("homework.status.failed"),
+      ...FAILED_STATUS_STYLE,
+    }
+  }
   if (
     dueAt &&
     isDuePassed(dueAt) &&
@@ -1519,9 +1676,13 @@ function displayStatusMeta(
     status !== "graded" &&
     !submission?.submittedAt
   ) {
-    return OVERDUE_STATUS_META
+    return {
+      label: t("homework.status.overdue"),
+      ...OVERDUE_STATUS_STYLE,
+    }
   }
-  return STATUS_META[status] ?? STATUS_META.pending
+  const style = STATUS_STYLE[status] ?? STATUS_STYLE.pending
+  return { label: homeworkStatusLabel(t, status), ...style }
 }
 
 function StatusBadge({ meta }: { meta: { label: string; cls: string; dot: string } }) {
@@ -1554,7 +1715,7 @@ function retryCountFromEvents(sub?: HomeworkSubmission): number {
 
 function integrityDisplay(
   sub?: HomeworkSubmission,
-): keyof typeof INTEGRITY_META | null {
+): keyof typeof INTEGRITY_STYLE | null {
   if (!sub) return null
   if (isCheatingFailed(sub)) return "detected"
   if (sub.integrityStatus === "cheating_suspicion") return "suspicion"

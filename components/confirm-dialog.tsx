@@ -12,6 +12,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Spinner } from "@/components/ui/spinner"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 
 interface ConfirmDialogProps {
   open: boolean
@@ -30,12 +31,16 @@ export function ConfirmDialog({
   onOpenChange,
   title,
   description,
-  confirmLabel = "Delete",
-  cancelLabel = "Cancel",
+  confirmLabel,
+  cancelLabel,
   onConfirm,
   loading = false,
   destructive = true,
 }: ConfirmDialogProps) {
+  const { t } = useI18n()
+  const resolvedConfirm = confirmLabel ?? t("common.delete")
+  const resolvedCancel = cancelLabel ?? t("common.cancel")
+
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent>
@@ -56,9 +61,9 @@ export function ConfirmDialog({
                 : undefined
             }
           >
-            {loading ? <Spinner aria-label="Loading" /> : confirmLabel}
+            {loading ? <Spinner aria-label={t("common.loading")} /> : resolvedConfirm}
           </AlertDialogAction>
-          <AlertDialogCancel disabled={loading}>{cancelLabel}</AlertDialogCancel>
+          <AlertDialogCancel disabled={loading}>{resolvedCancel}</AlertDialogCancel>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

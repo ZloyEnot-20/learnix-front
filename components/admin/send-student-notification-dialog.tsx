@@ -24,6 +24,7 @@ import {
 } from "@/lib/notification-types"
 import { cn } from "@/lib/utils"
 import { useToast } from "@/hooks/use-toast"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 
 interface SendStudentNotificationDialogProps {
   student: Student | null
@@ -37,6 +38,7 @@ export function SendStudentNotificationDialog({
   onOpenChange,
 }: SendStudentNotificationDialogProps) {
   const { toast } = useToast()
+  const { t } = useI18n()
   const [title, setTitle] = useState("")
   const [message, setMessage] = useState("")
   const [type, setType] = useState<StudentNotificationType>(DEFAULT_STUDENT_NOTIFICATION_TYPE)
@@ -57,8 +59,8 @@ export function SendStudentNotificationDialog({
     const trimmedMessage = message.trim()
     if (!trimmedTitle || !trimmedMessage) {
       toast({
-        title: "Missing fields",
-        description: "Title and message are required.",
+        title: t("push.toast.missingFields"),
+        description: t("push.toast.missingFieldsDesc"),
         variant: "destructive",
       })
       return
@@ -72,14 +74,14 @@ export function SendStudentNotificationDialog({
         type,
       })
       toast({
-        title: "Notification sent",
-        description: `${student.name} will see it on their home screen and in the bell.`,
+        title: t("push.toast.sent"),
+        description: t("notify.sentDesc", { name: student.name }),
       })
       onOpenChange(false)
     } catch (err) {
       toast({
-        title: "Could not send notification",
-        description: err instanceof Error ? err.message : "Please try again.",
+        title: t("push.toast.sendFailed"),
+        description: err instanceof Error ? err.message : t("common.retry"),
         variant: "destructive",
       })
     } finally {
@@ -93,39 +95,39 @@ export function SendStudentNotificationDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Bell className="h-5 w-5 text-slate-600" />
-            Send notification
+            {t("notify.sendTitle")}
           </DialogTitle>
           <DialogDescription>
             {student
-              ? `This message will appear on ${student.name}'s home page banner and in their notifications.`
-              : "Send a message to the student."}
+              ? t("notify.sendDesc", { name: student.name })
+              : t("notify.sendDescFallback")}
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-3">
           <div className="space-y-1.5">
-            <Label htmlFor="notify-title">Title</Label>
+            <Label htmlFor="notify-title">{t("push.title")}</Label>
             <Input
               id="notify-title"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. Group update"
+              placeholder={t("notify.titlePh")}
               maxLength={120}
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="notify-message">Message</Label>
+            <Label htmlFor="notify-message">{t("push.message")}</Label>
             <Textarea
               id="notify-message"
               rows={4}
               value={message}
               onChange={(e) => setMessage(e.target.value)}
-              placeholder="Write the announcement for the student…"
+              placeholder={t("notify.messagePh")}
               maxLength={1000}
             />
           </div>
           <div className="space-y-2">
-            <Label>Notification type</Label>
+            <Label>{t("notify.type")}</Label>
             <RadioGroup
               value={type}
               onValueChange={(value) => setType(value as StudentNotificationType)}
@@ -148,7 +150,9 @@ export function SendStudentNotificationDialog({
                     style={{ backgroundColor: option.color }}
                     aria-hidden
                   />
-                  <span className="text-sm font-medium text-slate-800">{option.label}</span>
+                  <span className="text-sm font-medium text-slate-800">
+                    {t(`notify.type.${option.value}`)}
+                  </span>
                 </label>
               ))}
             </RadioGroup>
@@ -157,14 +161,14 @@ export function SendStudentNotificationDialog({
 
         <DialogFooter className="flex-row justify-end gap-2 sm:space-x-0">
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={sending}>
-            Cancel
+            {t("common.cancel")}
           </Button>
           <Button
             onClick={submit}
             loading={sending}
             className="bg-primary hover:bg-primary/90"
           >
-            Send notification
+            {t("notify.sendTitle")}
           </Button>
         </DialogFooter>
       </DialogContent>

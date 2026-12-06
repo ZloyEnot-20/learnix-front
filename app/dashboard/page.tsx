@@ -1,6 +1,7 @@
 "use client"
 
 import { useAuth } from "@/lib/auth-context"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
 import { IELTSLogo } from "@/components/ielts-logo"
@@ -18,6 +19,7 @@ import { LevelScale } from "@/components/student/level-scale"
 
 export default function DashboardPage() {
   const { user, logout, isLoading } = useAuth()
+  const { t, formatDate } = useI18n()
   const router = useRouter()
   // Avoid hydration mismatch: the server can't know the localStorage-backed
   // auth state, so the first client render must match the server (loading).
@@ -38,41 +40,41 @@ export default function DashboardPage() {
   const testSections = [
     {
       id: "reading",
-      name: "Reading",
+      name: t("ieltsTest.reading"),
       icon: BookOpen,
-      description: "Test your reading comprehension skills",
-      duration: "60 minutes",
-      questions: "40 questions",
+      description: t("dashboard.readingDesc"),
+      duration: t("dashboard.readingDuration"),
+      questions: t("dashboard.readingQuestions"),
       available: true,
       bg: "#c1bffd"
     },
     {
       id: "listening",
-      name: "Listening",
+      name: t("ieltsTest.listening"),
       icon: Headphones,
-      description: "Practice listening to various accents",
-      duration: "30 minutes",
-      questions: "40 questions",
+      description: t("dashboard.listeningDesc"),
+      duration: t("dashboard.listeningDuration"),
+      questions: t("dashboard.listeningQuestions"),
       available: true,
       bg: "#ffcc3e"
     },
     {
       id: "writing",
-      name: "Writing",
+      name: t("ieltsTest.writing"),
       icon: PenTool,
-      description: "Improve your academic writing skills",
-      duration: "60 minutes",
-      questions: "2 tasks",
+      description: t("dashboard.writingDesc"),
+      duration: t("dashboard.writingDuration"),
+      questions: t("dashboard.writingQuestions"),
       available: true,
       bg: "	#a7e237"
     },
     {
       id: "speaking",
-      name: "Speaking",
+      name: t("ieltsTest.speaking"),
       icon: Mic,
-      description: "Book a session with an examiner",
-      duration: "11-14 minutes",
-      questions: "3 parts",
+      description: t("dashboard.speakingDesc"),
+      duration: t("dashboard.speakingDuration"),
+      questions: t("dashboard.speakingQuestions"),
       available: true,
       requiresCompletion: false,
       bg: "#9fcffb"
@@ -96,12 +98,12 @@ export default function DashboardPage() {
             <Button
               variant="outline"
               size="icon"
-              aria-label="Profile"
+              aria-label={t("common.profile")}
               onClick={() => router.push("/profile")}
             >
               <User className="w-4 h-4" />
             </Button>
-            <Button variant="outline" size="icon" aria-label="Log out" onClick={logout}>
+            <Button variant="outline" size="icon" aria-label={t("common.logOut")} onClick={logout}>
               <LogOut className="w-4 h-4" />
             </Button>
           </div>
@@ -111,8 +113,8 @@ export default function DashboardPage() {
       <main className="container mx-auto px-6 py-8">
         {/* Welcome Section */}
         <div className="mb-8">
-          <h1 className="text-3xl font-bold mb-2">Welcome back, {user.name}!</h1>
-          <p className="text-muted-foreground">Continue your IELTS preparation journey</p>
+          <h1 className="text-3xl font-bold mb-2">{t("dashboard.welcomeBack", { name: user.name })}</h1>
+          <p className="text-muted-foreground">{t("dashboard.subtitle")}</p>
         </div>
 
         {/* Entry / placement test — shown when assigned */}
@@ -138,14 +140,14 @@ export default function DashboardPage() {
                 <Gamepad2 className="h-5 w-5" />
               </div>
               <div>
-                <h3 className="font-semibold text-slate-900">Game Station</h3>
+                <h3 className="font-semibold text-slate-900">{t("dashboard.gameStation")}</h3>
                 <p className="text-sm text-slate-600">
-                  Play games by level to earn points and unlock harder folders.
+                  {t("dashboard.gameStationHint")}
                 </p>
               </div>
             </div>
             <Link href="/games">
-              <Button className="bg-violet-600 hover:bg-violet-700">Play now</Button>
+              <Button className="bg-violet-600 hover:bg-violet-700">{t("dashboard.playNow")}</Button>
             </Link>
           </CardContent>
         </Card>
@@ -157,7 +159,7 @@ export default function DashboardPage() {
 
         {/* Test Sections */}
         <div className="mb-8">
-          <h2 className="text-2xl font-bold mb-4">Test Sections</h2>
+          <h2 className="text-2xl font-bold mb-4">{t("dashboard.testSections")}</h2>
           <div className="grid md:grid-cols-2 gap-6">
             {testSections.map((section) => {
               const Icon = section.icon
@@ -179,12 +181,12 @@ export default function DashboardPage() {
                   <CardContent>
                     <div className="flex items-center justify-between mb-4">
                       <div className="text-sm text-muted-foreground">
-                        <p>Duration: {section.duration}</p>
-                        <p>Questions: {section.questions}</p>
+                        <p>{t("dashboard.duration", { value: section.duration })}</p>
+                        <p>{t("dashboard.questions", { value: section.questions })}</p>
                       </div>
                     </div>
                     <Link href={`/test/${section.id}`}>
-                      <Button className="w-full  hover:opacity-[0.7]" style={{backgroundColor: section.bg}}>Start Test</Button>
+                      <Button className="w-full  hover:opacity-[0.7]" style={{backgroundColor: section.bg}}>{t("dashboard.startTest")}</Button>
                     </Link>
                   </CardContent>
                 </Card>
@@ -196,13 +198,13 @@ export default function DashboardPage() {
         {/* Recent Test History */}
         <Card>
           <CardHeader>
-            <CardTitle>Recent Test History</CardTitle>
-            <CardDescription>Your latest test attempts and scores</CardDescription>
+            <CardTitle>{t("dashboard.recentHistory")}</CardTitle>
+            <CardDescription>{t("dashboard.recentHistoryHint")}</CardDescription>
           </CardHeader>
           <CardContent>
             {user.testHistory.length === 0 ? (
               <p className="text-sm text-muted-foreground">
-                You haven&apos;t taken any tests yet. Start with a section above.
+                {t("dashboard.noHistory")}
               </p>
             ) : (
               <div className="space-y-4">
@@ -216,14 +218,18 @@ export default function DashboardPage() {
                         {test.type === "speaking" && <Mic className="w-5 h-5" />}
                       </div>
                       <div>
-                        <p className="font-medium capitalize">{test.type} Test</p>
-                        <p className="text-sm text-muted-foreground">{new Date(test.date).toLocaleDateString()}</p>
+                        <p className="font-medium">
+                          {t("dashboard.testLabel", {
+                            type: t(`ieltsTest.${test.type}` as "ieltsTest.reading"),
+                          })}
+                        </p>
+                        <p className="text-sm text-muted-foreground">{formatDate(test.date)}</p>
                       </div>
                     </div>
                     <div className="text-right">
                       <p className="text-lg font-bold">{test.score}</p>
                       <Badge variant={test.completed ? "default" : "secondary"}>
-                        {test.completed ? "Completed" : "In Progress"}
+                        {test.completed ? t("common.completed") : t("dashboard.inProgress")}
                       </Badge>
                     </div>
                   </div>

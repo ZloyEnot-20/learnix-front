@@ -164,3 +164,77 @@
   animation: speaking-bar 0.85s ease-in-out infinite;
   height: var(--bar-base, 8px);
 }
+
+/* Leads kanban — custom horizontal scrollbar */
+.leads-kanban-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+}
+.leads-kanban-scroll::-webkit-scrollbar {
+  height: 8px;
+}
+.leads-kanban-scroll::-webkit-scrollbar-track {
+  margin-inline: 12px;
+  background: #f1f5f9;
+  border-radius: 999px;
+}
+.leads-kanban-scroll::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 999px;
+  border: 2px solid #f1f5f9;
+}
+.leads-kanban-scroll::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+/* Leads kanban — card / column motion (match CRM reference) */
+.lead-card {
+  transition:
+    box-shadow 160ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    border-color 160ms ease,
+    background-color 160ms ease,
+    opacity 140ms ease;
+}
+.lead-card--idle:hover {
+  border-color: #cbd5e1;
+  box-shadow:
+    0 8px 16px -6px rgba(15, 23, 42, 0.12),
+    0 2px 4px rgba(15, 23, 42, 0.04);
+}
+.lead-card--dragging {
+  border-color: #34d399;
+  background: #ecfdf5;
+  box-shadow:
+    0 16px 28px -8px rgba(16, 185, 129, 0.28),
+    0 6px 12px -4px rgba(15, 23, 42, 0.12);
+  transform: rotate(0.4deg);
+}
+.lead-card--placeholder {
+  opacity: 0.35;
+  border-style: dashed;
+  border-color: #cbd5e1;
+  background: #f8fafc;
+  box-shadow: none;
+}
+.lead-column {
+  transition:
+    background-color 160ms ease,
+    box-shadow 160ms ease,
+    border-color 160ms ease,
+    transform 160ms ease;
+}
+.lead-column--over {
+  background: #f0fdf4;
+  box-shadow: inset 0 0 0 1px rgba(52, 211, 153, 0.35);
+}
+@media (prefers-reduced-motion: reduce) {
+  .lead-card,
+  .lead-column {
+    transition: none;
+  }
+  .lead-card--idle:hover,
+  .lead-card--dragging,
+  .lead-card--placeholder {
+    transform: none;
+  }
+}

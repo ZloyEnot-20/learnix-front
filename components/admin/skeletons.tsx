@@ -428,3 +428,112 @@ export function ListRowsSkeleton({ count = 4 }: { count?: number }) {
     </ul>
   )
 }
+
+/** Telegram bot section — claims + invites/subscribers panels. */
+export function TelegramBotSkeleton() {
+  return (
+    <div className="space-y-3" aria-busy="true">
+      <div className="border border-slate-200 bg-white">
+        <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
+          <div className="space-y-2">
+            <Skeleton className="h-4 w-40" />
+            <Skeleton className="h-3 w-56" />
+          </div>
+          <Skeleton className="h-8 w-24" />
+        </div>
+        <div className="divide-y divide-slate-100">
+          {Array.from({ length: 2 }).map((_, i) => (
+            <div key={i} className="flex items-center gap-3 px-4 py-3">
+              <Skeleton className="h-8 w-24" />
+              <div className="flex-1 space-y-1.5">
+                <Skeleton className="h-4 w-16" />
+                <Skeleton className="h-3 w-28" />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="grid gap-3 lg:grid-cols-2">
+        {Array.from({ length: 2 }).map((_, panel) => (
+          <div key={panel} className="border border-slate-200 bg-white">
+            <div className="space-y-2 border-b border-slate-100 px-4 py-3">
+              <Skeleton className="h-4 w-32" />
+              <div className="flex gap-1.5">
+                <Skeleton className="h-8 w-16" />
+                <Skeleton className="h-8 w-16" />
+                <Skeleton className="h-8 w-16" />
+              </div>
+            </div>
+            <div className="divide-y divide-slate-100">
+              {Array.from({ length: 3 }).map((_, i) => (
+                <div key={i} className="flex items-center gap-3 px-4 py-3">
+                  <Skeleton className="h-9 w-9" />
+                  <div className="flex-1 space-y-1.5">
+                    <Skeleton className="h-3.5 w-28" />
+                    <Skeleton className="h-3 w-40" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/** Notification center feed — stats, filter chips, list rows. */
+export function AlertsFeedSkeleton({ rows = 8 }: { rows?: number }) {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-3" aria-busy="true">
+      <div className="flex shrink-0 items-center justify-between gap-3">
+        <Skeleton className="h-4 w-40" />
+        <div className="flex gap-2">
+          <Skeleton className="h-8 w-28" />
+          <Skeleton className="h-8 w-8" />
+        </div>
+      </div>
+
+      <div className="grid shrink-0 grid-cols-2 gap-2 sm:grid-cols-4">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <div key={i} className="border border-slate-200 bg-white px-3 py-2.5">
+            <Skeleton className="h-2.5 w-16" />
+            <Skeleton className="mt-2 h-6 w-10" />
+          </div>
+        ))}
+      </div>
+
+      <div className="shrink-0 space-y-2.5 border border-slate-200 bg-white px-3 py-3">
+        <div className="flex flex-wrap gap-1.5">
+          {Array.from({ length: 7 }).map((_, i) => (
+            <Skeleton key={i} className="h-8 w-20" />
+          ))}
+        </div>
+        <div className="flex gap-2">
+          <Skeleton className="h-8 w-36" />
+          <Skeleton className="h-8 w-28" />
+        </div>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-hidden border border-slate-200 bg-white">
+        <ul className="divide-y divide-slate-100">
+          {Array.from({ length: rows }).map((_, i) => (
+            <li key={i} className="flex items-start gap-3 px-4 py-3">
+              <Skeleton className="mt-0.5 h-9 w-9 shrink-0" />
+              <div className="min-w-0 flex-1 space-y-2">
+                <div className="flex items-center gap-2">
+                  <Skeleton className="h-4 w-14" />
+                  <Skeleton className="h-4 w-16" />
+                  <Skeleton className="ml-auto h-3 w-12" />
+                </div>
+                <Skeleton className="h-3.5 w-2/3" />
+                <Skeleton className="h-3 w-full" />
+              </div>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  )
+}

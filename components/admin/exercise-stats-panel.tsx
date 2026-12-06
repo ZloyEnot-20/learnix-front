@@ -15,6 +15,7 @@ import {
 import { analyticsApi, type ExerciseAnalyticsReport } from "@/lib/api"
 import { cn } from "@/lib/utils"
 import { Input } from "@/components/ui/input"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 import { ExerciseStatsSkeleton } from "./skeletons"
 
 type SortKey =
@@ -52,13 +53,13 @@ function rateBar(pct: number | null): string {
   return "bg-rose-500"
 }
 
-const TYPE_LABEL: Record<string, string> = {
-  "fill-in-the-blank": "Fill in the gaps",
-  "multiple-choice": "Multiple choice",
-  matching: "Matching",
-  "word-formation": "Word formation",
-  "sentence-transformation": "Sentence transformation",
-  "true-false": "True / False",
+const TYPE_KEY: Record<string, string> = {
+  "fill-in-the-blank": "stats.type.fillBlank",
+  "multiple-choice": "stats.type.multipleChoice",
+  matching: "stats.type.matching",
+  "word-formation": "stats.type.wordFormation",
+  "sentence-transformation": "stats.type.sentenceTransform",
+  "true-false": "stats.type.trueFalse",
 }
 
 interface ExerciseStatsPanelProps {
@@ -66,6 +67,8 @@ interface ExerciseStatsPanelProps {
 }
 
 export default function ExerciseStatsPanel({ variant = "dialog" }: ExerciseStatsPanelProps) {
+  const { t } = useI18n()
+  const typeLabel = (type: string) => (TYPE_KEY[type] ? t(TYPE_KEY[type]) : type)
   const [data, setData] = useState<ExerciseAnalyticsReport | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
@@ -137,7 +140,7 @@ export default function ExerciseStatsPanel({ variant = "dialog" }: ExerciseStats
   if (error || !data) {
     return (
       <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-6 text-center text-sm text-rose-800">
-        Could not load exercise statistics. Try again later.
+        {t("stats.loadError")}
       </div>
     )
   }
@@ -147,23 +150,23 @@ export default function ExerciseStatsPanel({ variant = "dialog" }: ExerciseStats
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <SummaryCard label="Assignments" value={String(summary.totalAssigned)} />
+        <SummaryCard label={t("stats.assignments")} value={String(summary.totalAssigned)} />
         <SummaryCard
-          label="Completed"
+          label={t("stats.completed")}
           value={`${summary.completionRate ?? 0}%`}
-          sub={`${summary.totalCompleted} done`}
+          sub={t("stats.doneSub", { n: summary.totalCompleted })}
           accent={rateBadge(summary.completionRate)}
         />
         <SummaryCard
-          label="Cheating"
+          label={t("stats.cheating")}
           value={`${summary.cheatingRate ?? 0}%`}
-          sub={`${summary.totalCheating} flagged`}
+          sub={t("stats.flaggedSub", { n: summary.totalCheating })}
           accent="bg-rose-100 text-rose-800"
         />
         <SummaryCard
-          label="Failed"
+          label={t("stats.failed")}
           value={`${summary.failureRate ?? 0}%`}
-          sub={`${summary.totalFailed} total`}
+          sub={t("stats.totalSub", { n: summary.totalFailed })}
           accent="bg-red-100 text-red-800"
         />
       </div>
@@ -174,7 +177,7 @@ export default function ExerciseStatsPanel({ variant = "dialog" }: ExerciseStats
             <TrendingDown className="h-4 w-4 shrink-0 text-rose-600" />
             <div className="min-w-0">
               <p className="text-[11px] font-semibold uppercase tracking-wider text-rose-700">
-                Lowest completion
+                {t("stats.lowestCompletion")}
               </p>
               <p className="truncate text-sm font-medium text-slate-900">
                 {summary.weakestExercise.title} · {summary.weakestExercise.completionRate ?? 0}%
@@ -183,7 +186,7 @@ export default function ExerciseStatsPanel({ variant = "dialog" }: ExerciseStats
           </div>
         ) : (
           <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-500">
-            Not enough assignment data yet for completion insights.
+            {t("stats.notEnoughData")}
           </div>
         )}
         {summary.mostCheatingExercise ? (
@@ -191,7 +194,7 @@ export default function ExerciseStatsPanel({ variant = "dialog" }: ExerciseStats
             <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600" />
             <div className="min-w-0">
               <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-700">
-                Highest cheating rate
+                {t("stats.highestCheating")}
               </p>
               <p className="truncate text-sm font-medium text-slate-900">
                 {summary.mostCheatingExercise.title} · {summary.mostCheatingExercise.cheatingRate ?? 0}%
@@ -203,9 +206,9 @@ export default function ExerciseStatsPanel({ variant = "dialog" }: ExerciseStats
             <TrendingUp className="h-4 w-4 shrink-0 text-emerald-600" />
             <div className="min-w-0">
               <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-700">
-                Integrity
+                {t("stats.integrity")}
               </p>
-              <p className="text-sm font-medium text-slate-900">No cheating incidents recorded</p>
+              <p className="text-sm font-medium text-slate-900">{t("stats.noCheating")}</p>
             </div>
           </div>
         )}
@@ -217,12 +220,15 @@ export default function ExerciseStatsPanel({ variant = "dialog" }: ExerciseStats
           <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search exercise or topic…"
+            placeholder={t("stats.searchPlaceholder")}
             className="pl-8"
           />
         </div>
         <span className="text-xs text-slate-500">
-          {summary.exercisesTracked} exercises · {summary.totalPracticeAttempts} practice attempts
+          {t("stats.trackedMeta", {
+            exercises: summary.exercisesTracked,
+            practice: summary.totalPracticeAttempts,
+          })}
         </span>
       </div>
 
@@ -232,28 +238,28 @@ export default function ExerciseStatsPanel({ variant = "dialog" }: ExerciseStats
             <thead>
               <tr className="border-b border-slate-100 bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                 <Th sortKey="title" current={sortKey} dir={sortDir} onSort={toggleSort}>
-                  Exercise
+                  {t("stats.col.exercise")}
                 </Th>
                 <Th sortKey="assigned" current={sortKey} dir={sortDir} onSort={toggleSort} align="right">
-                  Assigned
+                  {t("stats.col.assigned")}
                 </Th>
                 <Th sortKey="completed" current={sortKey} dir={sortDir} onSort={toggleSort} align="right">
-                  Done
+                  {t("stats.col.done")}
                 </Th>
                 <Th sortKey="completionRate" current={sortKey} dir={sortDir} onSort={toggleSort} align="right">
-                  Completion
+                  {t("stats.col.completion")}
                 </Th>
                 <Th sortKey="cheatingRate" current={sortKey} dir={sortDir} onSort={toggleSort} align="right">
-                  Cheating
+                  {t("stats.col.cheating")}
                 </Th>
                 <Th sortKey="failureRate" current={sortKey} dir={sortDir} onSort={toggleSort} align="right">
-                  Failed
+                  {t("stats.col.failed")}
                 </Th>
                 <Th sortKey="practiceAttempts" current={sortKey} dir={sortDir} onSort={toggleSort} align="right">
-                  Practice
+                  {t("stats.col.practice")}
                 </Th>
                 <Th sortKey="practiceAccuracy" current={sortKey} dir={sortDir} onSort={toggleSort} align="right">
-                  Accuracy
+                  {t("stats.col.accuracy")}
                 </Th>
               </tr>
             </thead>
@@ -264,7 +270,7 @@ export default function ExerciseStatsPanel({ variant = "dialog" }: ExerciseStats
                     <p className="font-medium text-slate-900">{ex.title}</p>
                     <p className="text-[11px] text-slate-500">
                       {ex.topic?.replace(/-/g, " ") ?? ex.subject}
-                      {ex.type ? ` · ${TYPE_LABEL[ex.type] ?? ex.type}` : ""}
+                      {ex.type ? ` · ${typeLabel(ex.type)}` : ""}
                     </p>
                   </td>
                   <td className="px-3 py-2.5 text-right tabular-nums">{ex.assigned}</td>
@@ -289,7 +295,7 @@ export default function ExerciseStatsPanel({ variant = "dialog" }: ExerciseStats
             </tbody>
           </table>
           {filteredExercises.length === 0 && (
-            <p className="px-4 py-8 text-center text-sm text-slate-500">No exercises match your search.</p>
+            <p className="px-4 py-8 text-center text-sm text-slate-500">{t("stats.emptySearch")}</p>
           )}
         </div>
       ) : (
@@ -320,7 +326,7 @@ export default function ExerciseStatsPanel({ variant = "dialog" }: ExerciseStats
                           rateBadge(topic.completionRate),
                         )}
                       >
-                        {topic.completionRate ?? 0}% done
+                        {t("stats.pctDoneBadge", { n: topic.completionRate ?? 0 })}
                       </span>
                     </div>
                     <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
@@ -330,18 +336,21 @@ export default function ExerciseStatsPanel({ variant = "dialog" }: ExerciseStats
                       />
                     </div>
                     <div className="mt-1.5 flex flex-wrap items-center gap-x-3 text-[11px] text-slate-500">
-                      <span>{topic.assigned} assigned</span>
-                      <span>{topic.completed} completed</span>
+                      <span>{t("stats.nAssigned", { n: topic.assigned })}</span>
+                      <span>{t("stats.nCompleted", { n: topic.completed })}</span>
                       {topic.cheating > 0 && (
                         <span className="inline-flex items-center gap-1 text-rose-600">
                           <ShieldAlert className="h-3 w-3" />
-                          {topic.cheating} cheating ({topic.cheatingRate ?? 0}%)
+                          {t("stats.nCheating", {
+                            n: topic.cheating,
+                            rate: topic.cheatingRate ?? 0,
+                          })}
                         </span>
                       )}
                       {topic.failed > 0 && (
                         <span className="inline-flex items-center gap-1 text-red-600">
                           <AlertTriangle className="h-3 w-3" />
-                          {topic.failed} failed
+                          {t("stats.nFailed", { n: topic.failed })}
                         </span>
                       )}
                     </div>
@@ -364,7 +373,7 @@ export default function ExerciseStatsPanel({ variant = "dialog" }: ExerciseStats
                             ex.slug.toLowerCase().includes(query.toLowerCase()),
                         )
                         .map((ex) => (
-                          <ExerciseRow key={ex.slug} ex={ex} />
+                          <ExerciseRow key={ex.slug} ex={ex} typeLabel={typeLabel} />
                         ))}
                     </div>
                   </div>
@@ -374,7 +383,7 @@ export default function ExerciseStatsPanel({ variant = "dialog" }: ExerciseStats
           })}
           {data.topics.length === 0 && (
             <p className="rounded-xl border border-slate-200 bg-white px-4 py-8 text-center text-sm text-slate-500">
-              No homework assignments or practice attempts recorded yet.
+              {t("stats.emptyAll")}
             </p>
           )}
         </div>
@@ -383,30 +392,41 @@ export default function ExerciseStatsPanel({ variant = "dialog" }: ExerciseStats
   )
 }
 
-function ExerciseRow({ ex }: { ex: ExerciseAnalyticsReport["exercises"][number] }) {
+function ExerciseRow({
+  ex,
+  typeLabel,
+}: {
+  ex: ExerciseAnalyticsReport["exercises"][number]
+  typeLabel: (type: string) => string
+}) {
+  const { t } = useI18n()
   return (
     <div className="rounded-lg border border-slate-200 bg-white p-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="text-sm font-medium text-slate-900">{ex.title}</p>
           <p className="text-[11px] text-slate-500">
-            {ex.type ? (TYPE_LABEL[ex.type] ?? ex.type) : ex.subject}
+            {ex.type ? typeLabel(ex.type) : ex.subject}
             {ex.level ? ` · ${ex.level}` : ""}
           </p>
         </div>
         <div className="flex flex-wrap gap-1.5">
-          <MiniBadge label="Assigned" value={ex.assigned} />
-          <MiniBadge label="Done" value={`${ex.completionRate ?? 0}%`} accent={rateBadge(ex.completionRate)} />
+          <MiniBadge label={t("stats.badge.assigned")} value={ex.assigned} />
+          <MiniBadge
+            label={t("stats.badge.done")}
+            value={`${ex.completionRate ?? 0}%`}
+            accent={rateBadge(ex.completionRate)}
+          />
           {ex.cheating > 0 && (
             <MiniBadge
-              label="Cheating"
+              label={t("stats.badge.cheating")}
               value={`${ex.cheatingRate ?? 0}%`}
               accent="bg-rose-100 text-rose-800"
             />
           )}
           {ex.practiceAttempts > 0 && (
             <MiniBadge
-              label="Practice"
+              label={t("stats.badge.practice")}
               value={`${ex.practiceAccuracy ?? 0}%`}
               accent={rateBadge(ex.practiceAccuracy)}
             />
@@ -414,10 +434,10 @@ function ExerciseRow({ ex }: { ex: ExerciseAnalyticsReport["exercises"][number] 
         </div>
       </div>
       <div className="mt-2 grid grid-cols-2 gap-2 text-[11px] text-slate-600 sm:grid-cols-4">
-        <span>{ex.completed} completed</span>
-        <span>{ex.pending} pending</span>
-        <span>{ex.inProgress + ex.paused} in progress</span>
-        <span>{ex.practiceAttempts} practice runs</span>
+        <span>{t("stats.nCompleted", { n: ex.completed })}</span>
+        <span>{t("stats.nPending", { n: ex.pending })}</span>
+        <span>{t("stats.nInProgress", { n: ex.inProgress + ex.paused })}</span>
+        <span>{t("stats.nPracticeRuns", { n: ex.practiceAttempts })}</span>
       </div>
     </div>
   )

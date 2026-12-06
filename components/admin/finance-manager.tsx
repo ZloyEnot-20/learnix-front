@@ -48,13 +48,14 @@ import { selectableGroups } from "@/lib/entry-test-group"
 import { CardGridSkeleton, StatCardsSkeleton, TableCardSkeleton } from "./skeletons"
 import { paymentsApi } from "@/lib/api"
 import { useToast } from "@/hooks/use-toast"
-import { cn, formatMoney, formatThousands, parseDigits } from "@/lib/utils"
+import { cn, formatThousands, parseDigits } from "@/lib/utils"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 
-const STATUS_META = {
-  paid: { label: "Paid", cls: "bg-emerald-100 text-emerald-800", dot: "bg-emerald-500" },
-  partial: { label: "Partial", cls: "bg-sky-100 text-sky-800", dot: "bg-sky-500" },
-  pending: { label: "Not paid", cls: "bg-slate-100 text-slate-700", dot: "bg-slate-400" },
-  overdue: { label: "Overdue", cls: "bg-rose-100 text-rose-700", dot: "bg-rose-500" },
+const STATUS_STYLE = {
+  paid: { labelKey: "finance.status.paid", cls: "bg-emerald-100 text-emerald-800", dot: "bg-emerald-500" },
+  partial: { labelKey: "finance.status.partial", cls: "bg-sky-100 text-sky-800", dot: "bg-sky-500" },
+  pending: { labelKey: "finance.status.pending", cls: "bg-slate-100 text-slate-700", dot: "bg-slate-400" },
+  overdue: { labelKey: "finance.status.overdue", cls: "bg-rose-100 text-rose-700", dot: "bg-rose-500" },
 } as const
 
 interface FinanceManagerProps {
@@ -62,6 +63,7 @@ interface FinanceManagerProps {
 }
 
 export default function FinanceManager({ onChanged }: FinanceManagerProps) {
+  const { t, formatMoney } = useI18n()
   const { toast } = useToast()
   const { students, groups } = useAdminData()
   const assignableGroups = useMemo(() => selectableGroups(groups), [groups])
@@ -80,6 +82,8 @@ export default function FinanceManager({ onChanged }: FinanceManagerProps) {
   const [paymentInput, setPaymentInput] = useState(0)
   const [recording, setRecording] = useState(false)
 
+  const periodLabel = formatPeriodLabel(selectedMonth)
+
   const refresh = async () => {
     try {
       const p = await paymentsApi.list()
@@ -87,8 +91,8 @@ export default function FinanceManager({ onChanged }: FinanceManagerProps) {
       setPayments(p.filter((row) => row.groupId && allowed.has(row.groupId)))
     } catch {
       toast({
-        title: "Failed to load finance data",
-        description: "Make sure the backend is running.",
+        title: t("finance.toast.loadFailed"),
+        description: t("homework.common.backendRunning"),
         variant: "destructive",
       })
     } finally {
@@ -154,13 +158,13 @@ export default function FinanceManager({ onChanged }: FinanceManagerProps) {
     if (!paymentRow?.student.groupId) return
     const amount = Math.max(0, paymentInput)
     if (amount <= 0) {
-      toast({ title: "Enter a payment amount", variant: "destructive" })
+      toast({ title: t("finance.toast.enterAmount"), variant: "destructive" })
       return
     }
     if (amount > paymentRow.remaining && paymentRow.remaining > 0) {
       toast({
-        title: "Amount exceeds balance",
-        description: `Remaining: ${formatMoney(paymentRow.remaining)}`,
+        title: t("finance.toast.exceedsBalance"),
+        description: t("finance.toast.remainingDesc", { amount: formatMoney(paymentRow.remaining) }),
         variant: "destructive",
       })
       return
@@ -179,18 +183,18 @@ export default function FinanceManager({ onChanged }: FinanceManagerProps) {
           groupId: paymentRow.student.groupId,
           amount: paymentRow.expected,
           paidAmount: amount,
-          periodLabel: formatPeriodLabel(selectedMonth),
+          periodLabel: periodLabel,
           dueDate: dueDateForPeriodMonth(selectedMonth),
         })
         setPayments((prev) => [...prev, created])
       }
       setPaymentRow(null)
       onChanged?.()
-      toast({ title: "Payment recorded" })
+      toast({ title: t("finance.toast.recorded") })
     } catch (err) {
       toast({
-        title: "Could not record payment",
-        description: err instanceof Error ? err.message : "Please try again.",
+        title: t("finance.toast.recordFailed"),
+        description: err instanceof Error ? err.message : t("homework.common.pleaseTryAgain"),
         variant: "destructive",
       })
     } finally {
@@ -213,8 +217,8 @@ export default function FinanceManager({ onChanged }: FinanceManagerProps) {
       onChanged?.()
     } catch (err) {
       toast({
-        title: "Could not reset payment",
-        description: err instanceof Error ? err.message : "Please try again.",
+        title: t("finance.toast.resetFailed"),
+        description: err instanceof Error ? err.message : t("homework.common.pleaseTryAgain"),
         variant: "destructive",
       })
     } finally {
@@ -241,33 +245,33 @@ export default function FinanceManager({ onChanged }: FinanceManagerProps) {
       <div className="space-y-6">
         <div>
           <div className="mb-3">
-            <h2 className="text-sm font-semibold text-slate-900">Platform totals</h2>
+            <h2 className="text-sm font-semibold text-slate-900">{t("finance.totals.title")}</h2>
             <p className="text-xs text-slate-500">
-              {formatPeriodLabel(selectedMonth)} · group fee × active students
+              {t("finance.totals.subtitle", { period: periodLabel })}
             </p>
           </div>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <Stat
               icon={Banknote}
-              label="Total expected"
+              label={t("finance.stat.expected")}
               value={formatMoney(totals.expected)}
               accent="bg-slate-100 text-slate-700"
             />
             <Stat
               icon={CheckCircle2}
-              label="Total collected"
+              label={t("finance.stat.collected")}
               value={formatMoney(totals.collected)}
               accent="bg-emerald-50 text-emerald-700"
             />
             <Stat
               icon={Clock}
-              label="Total pending"
+              label={t("finance.stat.pending")}
               value={formatMoney(totals.pending)}
               accent="bg-amber-50 text-amber-700"
             />
             <Stat
               icon={TrendingUp}
-              label="Total overdue"
+              label={t("finance.stat.overdue")}
               value={formatMoney(totals.overdue)}
               accent={
                 totals.overdue > 0
@@ -282,9 +286,9 @@ export default function FinanceManager({ onChanged }: FinanceManagerProps) {
           <CardHeader>
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <CardTitle>By group</CardTitle>
+                <CardTitle>{t("finance.byGroup")}</CardTitle>
                 <CardDescription>
-                  {formatPeriodLabel(selectedMonth)} · fee × students who joined this month or earlier
+                  {t("finance.byGroupHint", { period: periodLabel })}
                 </CardDescription>
               </div>
               {groupFilter !== "all" && (
@@ -295,14 +299,14 @@ export default function FinanceManager({ onChanged }: FinanceManagerProps) {
                   className="gap-1.5 text-xs"
                 >
                   <X className="h-3.5 w-3.5" />
-                  Show all groups
+                  {t("finance.showAllGroups")}
                 </Button>
               )}
             </div>
           </CardHeader>
           <CardContent>
             {groupSummary.length === 0 ? (
-              <p className="text-sm text-slate-500">No groups yet.</p>
+              <p className="text-sm text-slate-500">{t("groups.emptyTitle")}</p>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {groupSummary.map(({ group, summary, count }) => {
@@ -329,19 +333,22 @@ export default function FinanceManager({ onChanged }: FinanceManagerProps) {
                       {isSelected && (
                         <span className="absolute right-3 top-3 inline-flex items-center gap-1 rounded-full bg-slate-900 px-2 py-0.5 text-[10px] font-semibold text-white shadow-sm">
                           <CheckCircle2 className="h-3 w-3" />
-                          Selected
+                          {t("finance.selected")}
                         </span>
                       )}
                       <div className={cn("flex items-start justify-between gap-2", isSelected && "pr-20")}>
                         <div className="min-w-0">
                           <h3 className="truncate font-semibold text-slate-900">{group.name}</h3>
                           <p className="mt-0.5 text-[11px] text-slate-500">
-                            {formatMoney(fee)} × {count} student{count === 1 ? "" : "s"}
+                            {t("finance.feeTimesStudents", {
+                              fee: formatMoney(fee),
+                              n: count,
+                            })}
                           </p>
                         </div>
                         {!isSelected && (
                           <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
-                            {rate}% collected
+                            {t("finance.pctCollected", { n: rate })}
                           </span>
                         )}
                       </div>
@@ -352,10 +359,10 @@ export default function FinanceManager({ onChanged }: FinanceManagerProps) {
                         />
                       </div>
                       <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
-                        <Mini label="Expected" value={formatMoney(summary.expected)} cls="text-slate-700" />
-                        <Mini label="Collected" value={formatMoney(summary.collected)} cls="text-emerald-700" />
+                        <Mini label={t("finance.mini.expected")} value={formatMoney(summary.expected)} cls="text-slate-700" />
+                        <Mini label={t("finance.mini.collected")} value={formatMoney(summary.collected)} cls="text-emerald-700" />
                         <Mini
-                          label="Overdue"
+                          label={t("finance.mini.overdue")}
                           value={formatMoney(summary.overdue)}
                           cls={summary.overdue > 0 ? "text-rose-700" : "text-slate-400"}
                         />
@@ -373,18 +380,18 @@ export default function FinanceManager({ onChanged }: FinanceManagerProps) {
             <div className="flex flex-wrap items-end justify-between gap-3">
               <div className="min-w-0">
                 <CardTitle className="flex flex-wrap items-center gap-2">
-                  Payments
+                  {t("finance.payments")}
                   {groupFilter !== "all" && (
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-900 px-2.5 py-0.5 text-xs font-semibold text-white">
                       <Filter className="h-3 w-3" />
-                      {groups.find((g) => g.id === groupFilter)?.name ?? "Group"}
+                      {groups.find((g) => g.id === groupFilter)?.name ?? t("homework.common.group")}
                       <button
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation()
                           setGroupFilter("all")
                         }}
-                        aria-label="Clear group filter"
+                        aria-label={t("finance.aria.clearGroupFilter")}
                         className="ml-0.5 rounded-full p-0.5 transition-colors hover:bg-white/15"
                       >
                         <X className="h-3 w-3" />
@@ -393,10 +400,8 @@ export default function FinanceManager({ onChanged }: FinanceManagerProps) {
                   )}
                 </CardTitle>
                 <CardDescription>
-                  Students appear from their join month · partial payments supported ·{" "}
-                  <span className="font-medium text-slate-700">
-                    {formatPeriodLabel(selectedMonth)}
-                  </span>
+                  {t("finance.paymentsHint")} ·{" "}
+                  <span className="font-medium text-slate-700">{periodLabel}</span>
                 </CardDescription>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -404,13 +409,13 @@ export default function FinanceManager({ onChanged }: FinanceManagerProps) {
                   <Button
                     variant="outline"
                     size="icon"
-                    aria-label="Previous month"
+                    aria-label={t("finance.aria.prevMonth")}
                     onClick={() => setSelectedMonth((m) => shiftMonth(m, -1))}
                   >
                     <ChevronLeft className="h-4 w-4" />
                   </Button>
                   <MonthPicker
-                    aria-label="Payment month"
+                    aria-label={t("finance.aria.paymentMonth")}
                     value={selectedMonth}
                     onChange={(v) => setSelectedMonth(v || defaultPeriodMonth())}
                     className="w-44"
@@ -418,7 +423,7 @@ export default function FinanceManager({ onChanged }: FinanceManagerProps) {
                   <Button
                     variant="outline"
                     size="icon"
-                    aria-label="Next month"
+                    aria-label={t("finance.aria.nextMonth")}
                     onClick={() => setSelectedMonth((m) => shiftMonth(m, 1))}
                   >
                     <ChevronRight className="h-4 w-4" />
@@ -429,7 +434,7 @@ export default function FinanceManager({ onChanged }: FinanceManagerProps) {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="all">All groups</SelectItem>
+                    <SelectItem value="all">{t("finance.filter.allGroups")}</SelectItem>
                     {assignableGroups.map((g) => (
                       <SelectItem key={g.id} value={g.id}>
                         {g.name}
@@ -445,9 +450,9 @@ export default function FinanceManager({ onChanged }: FinanceManagerProps) {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="all">All students</SelectItem>
-                    <SelectItem value="paid">Fully paid</SelectItem>
-                    <SelectItem value="unpaid">Not fully paid</SelectItem>
+                    <SelectItem value="all">{t("finance.filter.allStudents")}</SelectItem>
+                    <SelectItem value="paid">{t("finance.filter.fullyPaid")}</SelectItem>
+                    <SelectItem value="unpaid">{t("finance.filter.notFullyPaid")}</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -456,11 +461,11 @@ export default function FinanceManager({ onChanged }: FinanceManagerProps) {
           <CardContent>
             {monthRows.length === 0 ? (
               <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-12 text-center">
-                <p className="font-medium text-slate-900">No students to show</p>
+                <p className="font-medium text-slate-900">{t("finance.emptyTitle")}</p>
                 <p className="text-sm text-slate-500">
                   {scopedStudents.filter((s) => !!s.groupId).length === 0
-                    ? "Assign students to a group first."
-                    : "No billable students for this month or filter."}
+                    ? t("finance.emptyNoAssign")
+                    : t("finance.emptyNoBillable")}
                 </p>
               </div>
             ) : (
@@ -468,17 +473,17 @@ export default function FinanceManager({ onChanged }: FinanceManagerProps) {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-slate-200 text-left text-[11px] uppercase tracking-wider text-slate-500">
-                      <th className="py-3 px-3 font-semibold">Student</th>
-                      <th className="py-3 px-3 font-semibold">Group</th>
-                      <th className="py-3 px-3 font-semibold">Amount</th>
-                      <th className="py-3 px-3 font-semibold">Paid</th>
-                      <th className="py-3 px-3 font-semibold">Status</th>
-                      <th className="py-3 px-3 font-semibold text-right">Action</th>
+                      <th className="py-3 px-3 font-semibold">{t("finance.col.student")}</th>
+                      <th className="py-3 px-3 font-semibold">{t("finance.col.group")}</th>
+                      <th className="py-3 px-3 font-semibold">{t("finance.col.amount")}</th>
+                      <th className="py-3 px-3 font-semibold">{t("finance.col.paid")}</th>
+                      <th className="py-3 px-3 font-semibold">{t("finance.col.status")}</th>
+                      <th className="py-3 px-3 font-semibold text-right">{t("finance.col.action")}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {monthRows.map((row, idx) => {
-                      const meta = STATUS_META[row.status]
+                      const meta = STATUS_STYLE[row.status]
                       return (
                         <tr
                           key={row.student.id}
@@ -517,7 +522,7 @@ export default function FinanceManager({ onChanged }: FinanceManagerProps) {
                               )}
                             >
                               <span className={cn("h-1.5 w-1.5 rounded-full", meta.dot)} />
-                              {meta.label}
+                              {t(meta.labelKey)}
                             </span>
                           </td>
                           <td className="py-3 px-3 text-right">
@@ -529,7 +534,7 @@ export default function FinanceManager({ onChanged }: FinanceManagerProps) {
                                 loading={togglingIds.has(row.student.id)}
                               >
                                 <Undo2 className="h-3.5 w-3.5 mr-1.5" />
-                                Reset
+                                {t("finance.action.reset")}
                               </Button>
                             ) : (
                               <Button
@@ -539,7 +544,9 @@ export default function FinanceManager({ onChanged }: FinanceManagerProps) {
                                 className="bg-emerald-600 hover:bg-emerald-700"
                               >
                                 <Wallet className="h-3.5 w-3.5 mr-1.5" />
-                                {row.status === "partial" ? "Add payment" : "Record payment"}
+                                {row.status === "partial"
+                                  ? t("finance.action.addPayment")
+                                  : t("finance.action.recordPayment")}
                               </Button>
                             )}
                           </td>
@@ -557,21 +564,25 @@ export default function FinanceManager({ onChanged }: FinanceManagerProps) {
       <Dialog open={!!paymentRow} onOpenChange={(open) => !open && setPaymentRow(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Record payment</DialogTitle>
+            <DialogTitle>{t("finance.dialog.title")}</DialogTitle>
             <DialogDescription>
-              {paymentRow && (
-                <>
-                  {paymentRow.student.name} · {formatPeriodLabel(selectedMonth)} · expected{" "}
-                  {formatMoney(paymentRow.expected)}
-                  {paymentRow.paidAmount > 0 && (
-                    <> · already paid {formatMoney(paymentRow.paidAmount)}</>
-                  )}
-                </>
-              )}
+              {paymentRow &&
+                (paymentRow.paidAmount > 0
+                  ? t("finance.dialog.descPaid", {
+                      name: paymentRow.student.name,
+                      period: periodLabel,
+                      amount: formatMoney(paymentRow.expected),
+                      paid: formatMoney(paymentRow.paidAmount),
+                    })
+                  : t("finance.dialog.desc", {
+                      name: paymentRow.student.name,
+                      period: periodLabel,
+                      amount: formatMoney(paymentRow.expected),
+                    }))}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2 py-2">
-            <Label htmlFor="pay-amount">Amount (som)</Label>
+            <Label htmlFor="pay-amount">{t("finance.dialog.amountLabel")}</Label>
             <Input
               id="pay-amount"
               type="text"
@@ -583,16 +594,16 @@ export default function FinanceManager({ onChanged }: FinanceManagerProps) {
             />
             {paymentRow && paymentRow.remaining > 0 && (
               <p className="text-xs text-slate-500">
-                Remaining balance: {formatMoney(paymentRow.remaining)}
+                {t("finance.dialog.remaining", { amount: formatMoney(paymentRow.remaining) })}
               </p>
             )}
           </div>
           <DialogFooter className="gap-2 sm:gap-0">
             <Button variant="outline" onClick={() => setPaymentRow(null)}>
-              Cancel
+              {t("common.cancel")}
             </Button>
             <Button onClick={recordPayment} loading={recording} className="bg-emerald-600 hover:bg-emerald-700">
-              Save payment
+              {t("finance.dialog.save")}
             </Button>
           </DialogFooter>
         </DialogContent>

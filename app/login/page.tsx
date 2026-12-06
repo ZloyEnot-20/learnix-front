@@ -9,25 +9,17 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import Link from "next/link"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { useI18n } from "@/lib/i18n/i18n-provider"
+import { LanguageSwitcher } from "@/components/admin/language-switcher"
+
 export default function LoginPage() {
   const [loginValue, setLoginValue] = useState("")
   const [password, setPassword] = useState("")
   const [error, setError] = useState("")
   const [submitting, setSubmitting] = useState(false)
   const { login: signIn } = useAuth()
+  const { t } = useI18n()
   const router = useRouter()
-
-  // useEffect(() => {
-  //   const script = document.createElement("script")
-  //   script.src = "https://telegram.org/js/telegram-widget.js?22"
-  //   script.async = true
-  //   script.setAttribute("data-telegram-login", "online_posuda_bot")
-  //   script.setAttribute("data-size", "large")
-  //   script.setAttribute("data-userpic", "false")
-  //   script.setAttribute("data-request-access", "write")
-  //   script.setAttribute("data-auth-url", "https://v0-ielts-six.vercel.app/api/telegram-auth")
-  //   document.getElementById("telegram-login-container")?.appendChild(script)
-  // }, [])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -37,7 +29,7 @@ export default function LoginPage() {
       const u = await signIn(loginValue, password)
       router.push(redirectAfterAuth(u.type))
     } catch {
-      setError("Invalid login or password")
+      setError(t("auth.invalidCredentials"))
     } finally {
       setSubmitting(false)
     }
@@ -47,21 +39,25 @@ export default function LoginPage() {
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-50 to-slate-100 p-4">
       <Card className="w-full max-w-md">
         <CardHeader className="space-y-4">
-          <div className="flex justify-center">
+          <div className="flex items-center justify-between">
+            <div className="flex-1" />
             <IELTSLogo />
+            <div className="flex flex-1 justify-end">
+              <LanguageSwitcher />
+            </div>
           </div>
-          <CardTitle className="text-2xl text-center">Welcome Back</CardTitle>
-          <CardDescription className="text-center">Sign in to continue your IELTS preparation</CardDescription>
+          <CardTitle className="text-2xl text-center">{t("auth.welcome")}</CardTitle>
+          <CardDescription className="text-center">{t("auth.welcomeHint")}</CardDescription>
         </CardHeader>
 
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="login">Login</Label>
+              <Label htmlFor="login">{t("auth.login")}</Label>
               <Input
                 id="login"
                 type="text"
-                placeholder="your.login"
+                placeholder={t("auth.loginPlaceholder")}
                 value={loginValue}
                 onChange={(e) => setLoginValue(e.target.value)}
                 required
@@ -69,7 +65,7 @@ export default function LoginPage() {
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="password">Password</Label>
+              <Label htmlFor="password">{t("auth.password")}</Label>
               <Input
                 id="password"
                 type="password"
@@ -88,13 +84,13 @@ export default function LoginPage() {
               loading={submitting}
               className="w-full bg-primary hover:bg-primary/90"
             >
-              Sign In
+              {t("auth.signIn")}
             </Button>
           </form>
 
           <p className="mt-6 text-center text-sm text-muted-foreground">
             <Link href="/privacy" className="text-primary hover:underline">
-              Privacy Policy
+              {t("common.privacyPolicy")}
             </Link>
           </p>
         </CardContent>

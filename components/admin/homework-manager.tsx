@@ -70,37 +70,40 @@ import { HomeworkStudentResults } from "./homework-student-results"
 import ExerciseStatsPanel from "./exercise-stats-panel"
 import { selectableGroups } from "@/lib/entry-test-group"
 import { isPodcastHomework, PODCAST_SUBJECT_COLOR } from "@/lib/podcast-data"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 
-const DIFFICULTY_META: Record<
-  GrammarExercise["difficulty"],
-  { label: string; cls: string }
-> = {
-  easy: { label: "easy", cls: "bg-emerald-100 text-emerald-700" },
-  medium: { label: "medium", cls: "bg-amber-100 text-amber-800" },
-  hard: { label: "hard", cls: "bg-rose-100 text-rose-700" },
-  mixed: { label: "mixed", cls: "bg-violet-100 text-violet-700" },
+const DIFFICULTY_CLS: Record<GrammarExercise["difficulty"], string> = {
+  easy: "bg-emerald-100 text-emerald-700",
+  medium: "bg-amber-100 text-amber-800",
+  hard: "bg-rose-100 text-rose-700",
+  mixed: "bg-violet-100 text-violet-700",
 }
 
-const SUBJECT_META: Record<Subject, { label: string; icon: typeof BookOpen; color: string }> = {
-  reading: { label: "Reading", icon: BookOpen, color: "#c1bffd" },
-  listening: { label: "Listening", icon: Headphones, color: "#ffcc3e" },
-  writing: { label: "Writing", icon: PenTool, color: "#a7e237" },
-  speaking: { label: "Speaking", icon: Mic, color: "#9fcffb" },
-  grammar: { label: "Grammar", icon: GraduationCap, color: "#fcd5a4" },
-  vocabulary: { label: "Vocabulary", icon: BookMarked, color: "#d8b4fe" },
+const SUBJECT_ICONS: Record<Subject, { icon: typeof BookOpen; color: string }> = {
+  reading: { icon: BookOpen, color: "#c1bffd" },
+  listening: { icon: Headphones, color: "#ffcc3e" },
+  writing: { icon: PenTool, color: "#a7e237" },
+  speaking: { icon: Mic, color: "#9fcffb" },
+  grammar: { icon: GraduationCap, color: "#fcd5a4" },
+  vocabulary: { icon: BookMarked, color: "#d8b4fe" },
 }
 
-const DEFAULT_SUBJECT_META = {
-  label: "Other",
-  icon: ClipboardList,
-  color: "#e2e8f0",
-} as const
-
-function homeworkSubjectMeta(homework: HomeworkAssignment) {
+function homeworkSubjectMeta(
+  homework: HomeworkAssignment,
+  t: (key: string, vars?: Record<string, string | number>) => string,
+) {
   if (isPodcastHomework(homework.subject, homework.exerciseSlug)) {
-    return { label: "Podcast", icon: Headphones, color: PODCAST_SUBJECT_COLOR }
+    return { label: t("homework.subject.podcast"), icon: Headphones, color: PODCAST_SUBJECT_COLOR }
   }
-  return SUBJECT_META[homework.subject] ?? DEFAULT_SUBJECT_META
+  const base = SUBJECT_ICONS[homework.subject]
+  if (base) {
+    return { ...base, label: t(`homework.subject.${homework.subject}`) }
+  }
+  return {
+    label: t("homework.subject.other"),
+    icon: ClipboardList,
+    color: "#e2e8f0",
+  }
 }
 
 interface HwRow {
@@ -123,6 +126,7 @@ interface HomeworkManagerProps {
 }
 
 export default function HomeworkManager({ createdByName, onChanged }: HomeworkManagerProps) {
+  const { t } = useI18n()
   const { toast } = useToast()
   const { students, groups, exercises: grammarExercises } = useAdminData()
   const assignableGroups = useMemo(() => selectableGroups(groups), [groups])
@@ -166,8 +170,8 @@ export default function HomeworkManager({ createdByName, onChanged }: HomeworkMa
       setSubmissions(check.records)
     } catch {
       toast({
-        title: "Failed to load homework",
-        description: "Make sure the backend is running.",
+        title: t("homework.toast.loadFailed"),
+        description: t("homework.common.backendRunning"),
         variant: "destructive",
       })
     } finally {
@@ -306,24 +310,24 @@ export default function HomeworkManager({ createdByName, onChanged }: HomeworkMa
 
   const submit = async () => {
     if (!assignForm.groupId) {
-      toast({ title: "Pick a group", variant: "destructive" })
+      toast({ title: t("homework.toast.pickGroup"), variant: "destructive" })
       return
     }
     if (!assignForm.dueDate) {
-      toast({ title: "Pick a due date", variant: "destructive" })
+      toast({ title: t("homework.toast.pickDueDate"), variant: "destructive" })
       return
     }
     if (!assignForm.topic) {
-      toast({ title: "Pick a topic", variant: "destructive" })
+      toast({ title: t("homework.toast.pickTopic"), variant: "destructive" })
       return
     }
     if (assignForm.exerciseSlugs.length === 0) {
-      toast({ title: "Select at least one exercise", variant: "destructive" })
+      toast({ title: t("homework.toast.selectExercise"), variant: "destructive" })
       return
     }
     const parsedLimit = Number.parseInt(assignForm.timeLimitMinutes, 10)
     if (!assignForm.unlimited && (!Number.isFinite(parsedLimit) || parsedLimit <= 0)) {
-      toast({ title: "Enter a valid time limit", variant: "destructive" })
+      toast({ title: t("homework.toast.validTimeLimit"), variant: "destructive" })
       return
     }
     const timeLimitMinutes = assignForm.unlimited ? undefined : parsedLimit
@@ -349,11 +353,13 @@ export default function HomeworkManager({ createdByName, onChanged }: HomeworkMa
         ),
       )
       const count = exercises.length
+      const groupName =
+        assignableGroups.find((g) => g.id === assignForm.groupId)?.name ?? ""
       toast({
         title:
           count === 1
-            ? "1 exercise assigned to group"
-            : `${count} exercises assigned to group`,
+            ? t("homework.toast.assignedOne", { group: groupName })
+            : t("homework.toast.assignedOther", { n: count, group: groupName }),
       })
       setShowCreate(false)
       setAssignForm({
@@ -369,8 +375,8 @@ export default function HomeworkManager({ createdByName, onChanged }: HomeworkMa
       onChanged?.()
     } catch (err) {
       toast({
-        title: "Could not assign homework",
-        description: err instanceof Error ? err.message : "Please try again.",
+        title: t("homework.toast.assignFailed"),
+        description: err instanceof Error ? err.message : t("homework.common.pleaseTryAgain"),
         variant: "destructive",
       })
     } finally {
@@ -392,8 +398,8 @@ export default function HomeworkManager({ createdByName, onChanged }: HomeworkMa
       onChanged?.()
     } catch (err) {
       toast({
-        title: "Could not delete homework",
-        description: err instanceof Error ? err.message : "Please try again.",
+        title: t("homework.toast.deleteFailed"),
+        description: err instanceof Error ? err.message : t("homework.common.pleaseTryAgain"),
         variant: "destructive",
       })
     } finally {
@@ -401,15 +407,18 @@ export default function HomeworkManager({ createdByName, onChanged }: HomeworkMa
     }
   }
 
-  const subjectFilters: Array<{ key: "all" | Subject; label: string }> = [
-    { key: "all", label: "All subjects" },
-    { key: "reading", label: "Reading" },
-    { key: "listening", label: "Listening" },
-    { key: "writing", label: "Writing" },
-    { key: "speaking", label: "Speaking" },
-    { key: "grammar", label: "Grammar" },
-    { key: "vocabulary", label: "Vocabulary" },
-  ]
+  const subjectFilters: Array<{ key: "all" | Subject; label: string }> = useMemo(
+    () => [
+      { key: "all", label: t("homework.subject.all") },
+      { key: "reading", label: t("homework.subject.reading") },
+      { key: "listening", label: t("homework.subject.listening") },
+      { key: "writing", label: t("homework.subject.writing") },
+      { key: "speaking", label: t("homework.subject.speaking") },
+      { key: "grammar", label: t("homework.subject.grammar") },
+      { key: "vocabulary", label: t("homework.subject.vocabulary") },
+    ],
+    [t],
+  )
 
   const activeCountTotal = hwRows.filter((r) => !r.isPast).length
   const pastCountTotal = hwRows.filter((r) => r.isPast).length
@@ -420,9 +429,9 @@ export default function HomeworkManager({ createdByName, onChanged }: HomeworkMa
         <div>
           <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
             <div>
-              <h2 className="text-sm font-semibold text-slate-900">Homework status</h2>
+              <h2 className="text-sm font-semibold text-slate-900">{t("homework.manager.statusTitle")}</h2>
               <p className="text-xs text-slate-500">
-                {homework.length} assignment{homework.length === 1 ? "" : "s"} · {totals.total} student submission{totals.total === 1 ? "" : "s"}
+                {t("homework.manager.summary", { count: homework.length, subs: totals.total })}
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -432,7 +441,7 @@ export default function HomeworkManager({ createdByName, onChanged }: HomeworkMa
                 className="gap-1.5"
               >
                 <BarChart3 className="h-4 w-4" />
-                Statistics
+                {t("homework.manager.statistics")}
               </Button>
               <Button
                 variant="outline"
@@ -441,7 +450,7 @@ export default function HomeworkManager({ createdByName, onChanged }: HomeworkMa
                 className="gap-1.5"
               >
                 <History className="h-4 w-4" />
-                Submissions history
+                {t("homework.manager.submissionsHistory")}
                 {pastCountTotal > 0 && (
                   <span className="ml-1 inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-slate-100 px-1.5 text-[11px] font-semibold text-slate-700">
                     {pastCountTotal}
@@ -454,32 +463,32 @@ export default function HomeworkManager({ createdByName, onChanged }: HomeworkMa
                 className="gap-1.5 bg-primary hover:bg-primary/90"
               >
                 <Plus className="h-4 w-4" />
-                Assign homework
+                {t("homework.manager.assignHomework")}
               </Button>
             </div>
           </div>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <Stat
               icon={PlayCircle}
-              label="Active tests"
+              label={t("homework.manager.statActiveTests")}
               value={String(activeCountTotal)}
               accent="bg-sky-50 text-sky-700"
             />
             <Stat
               icon={History}
-              label="Past tests"
+              label={t("homework.manager.statPastTests")}
               value={String(pastCountTotal)}
               accent="bg-slate-100 text-slate-700"
             />
             <Stat
               icon={Clock}
-              label="Pending"
+              label={t("homework.manager.statPending")}
               value={String(totals.pending + totals.in_progress)}
               accent="bg-amber-50 text-amber-700"
             />
             <Stat
               icon={CheckCircle2}
-              label="Graded"
+              label={t("homework.manager.statGraded")}
               value={String(totals.graded)}
               accent="bg-emerald-50 text-emerald-700"
             />
@@ -490,10 +499,8 @@ export default function HomeworkManager({ createdByName, onChanged }: HomeworkMa
           <CardHeader>
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <CardTitle>By group</CardTitle>
-                <CardDescription>
-                  Click a group to filter the active tests table below
-                </CardDescription>
+                <CardTitle>{t("homework.manager.byGroup")}</CardTitle>
+                <CardDescription>{t("homework.manager.byGroupHint")}</CardDescription>
               </div>
               {groupFilter !== "all" && (
                 <Button
@@ -503,14 +510,14 @@ export default function HomeworkManager({ createdByName, onChanged }: HomeworkMa
                   className="gap-1.5 text-xs"
                 >
                   <X className="h-3.5 w-3.5" />
-                  Show all groups
+                  {t("homework.manager.showAllGroups")}
                 </Button>
               )}
             </div>
           </CardHeader>
           <CardContent>
             {groupStats.length === 0 ? (
-              <p className="text-sm text-slate-500">No groups yet.</p>
+              <p className="text-sm text-slate-500">{t("homework.common.noGroupsYet")}</p>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {groupStats.map(({ group, total, done, pending, pct, activeCount }) => {
@@ -533,14 +540,14 @@ export default function HomeworkManager({ createdByName, onChanged }: HomeworkMa
                       {isSelected && (
                         <span className="absolute right-3 top-3 inline-flex items-center gap-1 rounded-full bg-slate-900 px-2 py-0.5 text-[10px] font-semibold text-white shadow-sm">
                           <CheckCircle2 className="h-3 w-3" />
-                          Selected
+                          {t("homework.manager.selected")}
                         </span>
                       )}
                       <div className={cn("flex items-start justify-between gap-2", isSelected && "pr-20")}>
                         <h3 className="truncate font-semibold text-slate-900">{group.name}</h3>
                         {!isSelected && (
                           <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
-                            {pct}% done
+                            {t("homework.manager.pctDone", { pct })}
                           </span>
                         )}
                       </div>
@@ -551,11 +558,11 @@ export default function HomeworkManager({ createdByName, onChanged }: HomeworkMa
                         />
                       </div>
                       <div className="mt-3 grid grid-cols-4 gap-2 text-xs">
-                        <Mini label="Active" value={String(activeCount)} cls="text-sky-700" />
-                        <Mini label="Subs" value={String(total)} cls="text-slate-700" />
-                        <Mini label="Done" value={String(done)} cls="text-emerald-700" />
+                        <Mini label={t("homework.manager.miniActive")} value={String(activeCount)} cls="text-sky-700" />
+                        <Mini label={t("homework.manager.miniSubs")} value={String(total)} cls="text-slate-700" />
+                        <Mini label={t("homework.manager.miniDone")} value={String(done)} cls="text-emerald-700" />
                         <Mini
-                          label="Pending"
+                          label={t("homework.manager.miniPending")}
                           value={String(pending)}
                           cls={pending > 0 ? "text-amber-700" : "text-slate-400"}
                         />
@@ -563,7 +570,7 @@ export default function HomeworkManager({ createdByName, onChanged }: HomeworkMa
                       {isSelected && (
                         <div className="mt-3 flex items-center gap-1.5 text-[11px] font-medium text-slate-700">
                           <Filter className="h-3 w-3" />
-                          Filtering active tests by this group
+                          {t("homework.manager.filteringByGroup")}
                         </div>
                       )}
                     </button>
@@ -583,18 +590,16 @@ export default function HomeworkManager({ createdByName, onChanged }: HomeworkMa
                     <span className="flex h-6 w-6 items-center justify-center rounded-md bg-sky-50 text-sky-700">
                       <PlayCircle className="h-3.5 w-3.5" />
                     </span>
-                    Active tests
+                    {t("homework.manager.activeTests")}
                   </span>
                   {groupFilter !== "all" && (
                     <GroupChip
-                      name={groups.find((g) => g.id === groupFilter)?.name ?? "Group"}
+                      name={groups.find((g) => g.id === groupFilter)?.name ?? t("homework.common.group")}
                       onClear={() => setGroupFilter("all")}
                     />
                   )}
                 </CardTitle>
-                <CardDescription>
-                  Currently assigned · click a row to expand the student list
-                </CardDescription>
+                <CardDescription>{t("homework.manager.activeTestsHint")}</CardDescription>
               </div>
               <div className="flex flex-wrap gap-2">
                 <div className="relative w-full sm:w-56">
@@ -602,7 +607,7 @@ export default function HomeworkManager({ createdByName, onChanged }: HomeworkMa
                   <Input
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Search homework or group…"
+                    placeholder={t("homework.manager.searchPlaceholder")}
                     className="pl-9"
                   />
                 </div>
@@ -630,11 +635,11 @@ export default function HomeworkManager({ createdByName, onChanged }: HomeworkMa
                 students={students}
                 groups={groups}
                 submissions={submissions}
-                emptyTitle="No active tests"
+                emptyTitle={t("homework.manager.emptyActive")}
                 emptyHint={
                   groups.length === 0
-                    ? "Create a group first, then assign homework to it."
-                    : "Click \"Assign homework\" to assign your first task."
+                    ? t("homework.manager.emptyActiveHintNoGroup")
+                    : t("homework.manager.emptyActiveHint")
                 }
                 onChanged={() => {
                   refresh()
@@ -657,10 +662,10 @@ export default function HomeworkManager({ createdByName, onChanged }: HomeworkMa
               <span className="flex h-7 w-7 items-center justify-center rounded-md bg-slate-100 text-slate-700">
                 <History className="h-4 w-4" />
               </span>
-              Submissions history
+              {t("homework.manager.historyTitle")}
             </DialogTitle>
             <DialogDescription>
-              Previous tests · {historyRows.length} of {pastCountTotal} past assignment{pastCountTotal === 1 ? "" : "s"}
+              {t("homework.manager.historyDesc", { n: historyRows.length, total: pastCountTotal })}
             </DialogDescription>
           </DialogHeader>
           <div className="flex flex-wrap gap-2">
@@ -669,7 +674,7 @@ export default function HomeworkManager({ createdByName, onChanged }: HomeworkMa
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search homework or group…"
+                placeholder={t("homework.manager.searchPlaceholder")}
                 className="pl-9"
               />
             </div>
@@ -678,7 +683,7 @@ export default function HomeworkManager({ createdByName, onChanged }: HomeworkMa
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All groups</SelectItem>
+                <SelectItem value="all">{t("homework.common.allGroups")}</SelectItem>
                 {assignableGroups.map((g) => (
                   <SelectItem key={g.id} value={g.id}>
                     {g.name}
@@ -705,8 +710,8 @@ export default function HomeworkManager({ createdByName, onChanged }: HomeworkMa
               students={students}
               groups={groups}
               submissions={submissions}
-              emptyTitle="No previous tests"
-              emptyHint="Past homework will be archived here when its due date passes."
+              emptyTitle={t("homework.manager.emptyHistory")}
+              emptyHint={t("homework.manager.emptyHistoryHint")}
               onChanged={() => {
                 refresh()
                 onChanged?.()
@@ -723,29 +728,28 @@ export default function HomeworkManager({ createdByName, onChanged }: HomeworkMa
       <Dialog open={showCreate} onOpenChange={setShowCreate}>
         <DialogContent className="!max-w-2xl max-h-[90vh] overflow-hidden flex flex-col">
           <DialogHeader>
-            <DialogTitle>Assign homework</DialogTitle>
-            <DialogDescription>
-              Pick a group, a deadline, and one or more exercises from a topic. Each selected
-              exercise becomes its own task for every student in the group.
-            </DialogDescription>
+            <DialogTitle>{t("homework.assign.title")}</DialogTitle>
+            <DialogDescription>{t("homework.assign.description")}</DialogDescription>
           </DialogHeader>
           <div className="space-y-3 overflow-y-auto pr-1">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label>Group *</Label>
+                <Label>{t("homework.assign.groupRequired")}</Label>
                 <Select
                   value={assignForm.groupId}
                   onValueChange={(v) => setAssignForm((p) => ({ ...p, groupId: v }))}
                 >
                   <SelectTrigger>
-                    <SelectValue placeholder="Pick a group" />
+                    <SelectValue placeholder={t("homework.common.pickGroup")} />
                   </SelectTrigger>
                   <SelectContent>
                     {assignableGroups.map((g) => (
                       <SelectItem key={g.id} value={g.id}>
                         {g.name}{" "}
                         <span className="text-xs text-slate-500">
-                          · {groupMemberCount(students, g.id)} student{groupMemberCount(students, g.id) === 1 ? "" : "s"}
+                          {t("homework.assign.studentsSuffix", {
+                            n: groupMemberCount(students, g.id),
+                          })}
                         </span>
                       </SelectItem>
                     ))}
@@ -753,7 +757,7 @@ export default function HomeworkManager({ createdByName, onChanged }: HomeworkMa
                 </Select>
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="hw-due">Due date *</Label>
+                <Label htmlFor="hw-due">{t("homework.assign.dueDateRequired")}</Label>
                 <Input
                   id="hw-due"
                   type="date"
@@ -764,7 +768,7 @@ export default function HomeworkManager({ createdByName, onChanged }: HomeworkMa
             </div>
 
             <div className="space-y-1.5">
-              <Label>Time limit</Label>
+              <Label>{t("homework.assign.timeLimit")}</Label>
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
@@ -778,7 +782,7 @@ export default function HomeworkManager({ createdByName, onChanged }: HomeworkMa
                   )}
                 >
                   <Infinity className="h-3.5 w-3.5" />
-                  Unlimited
+                  {t("homework.assign.unlimited")}
                 </button>
                 {!assignForm.unlimited && (
                   <div className="flex items-center gap-1.5">
@@ -794,19 +798,19 @@ export default function HomeworkManager({ createdByName, onChanged }: HomeworkMa
                         className="h-9 w-24 pl-8"
                       />
                     </div>
-                    <span className="text-xs text-slate-500">minutes</span>
+                    <span className="text-xs text-slate-500">{t("homework.common.minutes")}</span>
                   </div>
                 )}
               </div>
               <p className="text-[11px] text-slate-500">
                 {assignForm.unlimited
-                  ? "Students can take as long as they need."
-                  : "A countdown timer will be shown on the exercise page."}
+                  ? t("homework.assign.unlimitedHint")
+                  : t("homework.assign.countdownHint")}
               </p>
             </div>
 
             <div className="space-y-1.5">
-              <Label>Subject *</Label>
+              <Label>{t("homework.assign.subjectRequired")}</Label>
               <Select
                 value={assignForm.subject}
                 onValueChange={(v) =>
@@ -822,14 +826,14 @@ export default function HomeworkManager({ createdByName, onChanged }: HomeworkMa
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="grammar">Grammar</SelectItem>
-                  <SelectItem value="speaking">Speaking</SelectItem>
+                  <SelectItem value="grammar">{t("homework.subject.grammar")}</SelectItem>
+                  <SelectItem value="speaking">{t("homework.subject.speaking")}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
 
             <div className="space-y-1.5">
-              <Label>Topic *</Label>
+              <Label>{t("homework.assign.topicRequired")}</Label>
               <Select
                 value={assignForm.topic}
                 onValueChange={(v) =>
@@ -839,16 +843,18 @@ export default function HomeworkManager({ createdByName, onChanged }: HomeworkMa
                 <SelectTrigger>
                   <SelectValue
                     placeholder={
-                      assignableTopics.length === 0 ? "No topics yet" : "Pick a topic"
+                      assignableTopics.length === 0
+                        ? t("homework.assign.noTopicsYet")
+                        : t("homework.assign.pickTopic")
                     }
                   />
                 </SelectTrigger>
                 <SelectContent>
-                  {assignableTopics.map((t) => (
-                    <SelectItem key={t.topic} value={t.topic}>
-                      {t.title}{" "}
+                  {assignableTopics.map((topic) => (
+                    <SelectItem key={topic.topic} value={topic.topic}>
+                      {topic.title}{" "}
                       <span className="text-xs text-slate-500">
-                        · {t.exerciseCount} exercise{t.exerciseCount === 1 ? "" : "s"}
+                        · {t("homework.common.exercisesCount", { n: topic.exerciseCount })}
                       </span>
                     </SelectItem>
                   ))}
@@ -860,9 +866,12 @@ export default function HomeworkManager({ createdByName, onChanged }: HomeworkMa
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <Label>
-                    Exercises *{" "}
+                    {t("homework.assign.exercisesRequired")}{" "}
                     <span className="text-xs font-normal text-slate-500">
-                      ({assignForm.exerciseSlugs.length}/{topicExerciseList.length} selected)
+                      {t("homework.assign.selectedCount", {
+                        n: assignForm.exerciseSlugs.length,
+                        total: topicExerciseList.length,
+                      })}
                     </span>
                   </Label>
                   <div className="flex gap-1.5">
@@ -875,7 +884,7 @@ export default function HomeworkManager({ createdByName, onChanged }: HomeworkMa
                       }
                       className="text-xs font-medium text-slate-700 hover:text-slate-900 disabled:opacity-40 disabled:cursor-not-allowed"
                     >
-                      Select all
+                      {t("homework.assign.selectAll")}
                     </button>
                     <span className="text-slate-300 text-xs">·</span>
                     <button
@@ -884,19 +893,19 @@ export default function HomeworkManager({ createdByName, onChanged }: HomeworkMa
                       disabled={assignForm.exerciseSlugs.length === 0}
                       className="text-xs font-medium text-slate-700 hover:text-slate-900 disabled:opacity-40 disabled:cursor-not-allowed"
                     >
-                      Clear
+                      {t("homework.assign.clear")}
                     </button>
                   </div>
                 </div>
                 <div className="rounded-lg border border-slate-200 divide-y divide-slate-100 max-h-72 overflow-y-auto">
                   {topicExerciseList.length === 0 ? (
                     <p className="text-sm text-slate-500 px-3 py-6 text-center">
-                      No exercises in this topic.
+                      {t("homework.assign.noExercisesInTopic")}
                     </p>
                   ) : (
                     topicExerciseList.map((ex) => {
                       const selected = assignForm.exerciseSlugs.includes(ex.slug)
-                      const diff = DIFFICULTY_META[ex.difficulty]
+                      const diffCls = DIFFICULTY_CLS[ex.difficulty]
                       return (
                         <label
                           key={ex.id}
@@ -918,18 +927,18 @@ export default function HomeworkManager({ createdByName, onChanged }: HomeworkMa
                               <span
                                 className={cn(
                                   "shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium",
-                                  diff.cls,
+                                  diffCls,
                                 )}
                               >
-                                {diff.label}
+                                {t(`homework.difficulty.${ex.difficulty}`)}
                               </span>
                             </div>
                             <p className="text-xs text-slate-500 line-clamp-1">
                               {ex.description}
                             </p>
                             <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-slate-500">
-                              <span>{ex.totalQuestions} questions</span>
-                              <span>{ex.estimatedTime} min</span>
+                              <span>{t("homework.assign.questions", { n: ex.totalQuestions })}</span>
+                              <span>{t("homework.assign.estimatedMin", { n: ex.estimatedTime })}</span>
                               <span className="font-semibold text-slate-600">{ex.level}</span>
                             </div>
                           </div>
@@ -952,15 +961,12 @@ export default function HomeworkManager({ createdByName, onChanged }: HomeworkMa
               }
               className="bg-primary hover:bg-primary/90"
             >
-              Assign{" "}
               {assignForm.exerciseSlugs.length > 0
-                ? `${assignForm.exerciseSlugs.length} exercise${
-                    assignForm.exerciseSlugs.length === 1 ? "" : "s"
-                  }`
-                : "homework"}
+                ? t("homework.assign.submitN", { n: assignForm.exerciseSlugs.length })
+                : t("homework.assign.submit")}
             </Button>
             <Button variant="outline" onClick={() => setShowCreate(false)}>
-              Cancel
+              {t("common.cancel")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -971,11 +977,9 @@ export default function HomeworkManager({ createdByName, onChanged }: HomeworkMa
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <BarChart3 className="h-5 w-5 text-slate-500" />
-              Exercise statistics
+              {t("homework.manager.statsTitle")}
             </DialogTitle>
-            <DialogDescription>
-              Completion, cheating and failure rates per exercise and topic.
-            </DialogDescription>
+            <DialogDescription>{t("homework.manager.statsDesc")}</DialogDescription>
           </DialogHeader>
           <div className="overflow-y-auto pr-1">
             <ExerciseStatsPanel />
@@ -986,15 +990,11 @@ export default function HomeworkManager({ createdByName, onChanged }: HomeworkMa
       <ConfirmDialog
         open={!!pendingRemove}
         onOpenChange={(open) => !open && setPendingRemove(null)}
-        title="Delete this homework?"
+        title={t("homework.confirm.deleteTitle")}
         description={
-          pendingRemove && (
-            <>
-              This will permanently remove{" "}
-              <span className="font-semibold text-foreground">{pendingRemove.title}</span> and all
-              its submissions.
-            </>
-          )
+          pendingRemove
+            ? t("homework.confirm.deleteDesc", { title: pendingRemove.title })
+            : undefined
         }
         onConfirm={confirmRemove}
         loading={!!pendingRemove && removingId === pendingRemove.id}
@@ -1026,6 +1026,7 @@ function HomeworkTable({
   deletingId?: string | null
   mode: "active" | "history"
 }) {
+  const { t } = useI18n()
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({})
   const [mountedIds, setMountedIds] = useState<Record<string, boolean>>({})
 
@@ -1060,27 +1061,29 @@ function HomeworkTable({
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b border-slate-200 text-left text-[11px] uppercase tracking-wider text-slate-500">
-            <th className="py-3 px-3 font-semibold">Test</th>
-            <th className="py-3 px-3 font-semibold">Group</th>
-            <th className="py-3 px-3 font-semibold">Assigned</th>
-            <th className="py-3 px-3 font-semibold">Subject</th>
-            <th className="py-3 px-3 font-semibold">{mode === "active" ? "Due" : "Closed"}</th>
-            <th className="py-3 px-3 font-semibold">Progress</th>
-            <th className="py-3 px-3 font-semibold">Pending</th>
-            <th className="py-3 px-3 font-semibold">Cheating</th>
-            <th className="py-3 px-3 font-semibold">Graded</th>
+            <th className="py-3 px-3 font-semibold">{t("homework.table.test")}</th>
+            <th className="py-3 px-3 font-semibold">{t("homework.table.group")}</th>
+            <th className="py-3 px-3 font-semibold">{t("homework.table.assigned")}</th>
+            <th className="py-3 px-3 font-semibold">{t("homework.table.subject")}</th>
+            <th className="py-3 px-3 font-semibold">
+              {mode === "active" ? t("homework.table.due") : t("homework.table.closed")}
+            </th>
+            <th className="py-3 px-3 font-semibold">{t("homework.table.progress")}</th>
+            <th className="py-3 px-3 font-semibold">{t("homework.table.pending")}</th>
+            <th className="py-3 px-3 font-semibold">{t("homework.table.cheating")}</th>
+            <th className="py-3 px-3 font-semibold">{t("homework.table.graded")}</th>
             <th className="py-3 px-3 w-20"></th>
           </tr>
         </thead>
         <tbody>
           {rows.map((row, idx) => {
-            const subjectMeta = homeworkSubjectMeta(row.homework)
+            const subjectMeta = homeworkSubjectMeta(row.homework, t)
             const SubjectIcon = subjectMeta.icon
             const overdueActive =
               mode === "active" &&
               endOfDueDay(row.homework.dueAt) < Date.now() &&
               row.done < row.total
-            const dueLabel = formatDue(row.homework.dueAt, mode)
+            const dueLabel = formatDue(row.homework.dueAt, mode, t)
             const isExpanded = !!expandedIds[row.homework.id]
             return (
               <Fragment key={row.homework.id}>
@@ -1100,7 +1103,9 @@ function HomeworkTable({
                   <td className="py-3 px-3 max-w-xs">
                     <p className="truncate font-medium text-slate-900">{row.homework.title}</p>
                   </td>
-                  <td className="py-3 px-3 text-slate-600">{row.group?.name ?? "—"}</td>
+                  <td className="py-3 px-3 text-slate-600">
+                    {row.group?.name ?? t("homework.common.emDash")}
+                  </td>
                   <td className="py-3 px-3 whitespace-nowrap text-xs text-slate-600">
                     {formatShortDateTime(row.homework.createdAt)}
                   </td>
@@ -1157,7 +1162,7 @@ function HomeworkTable({
                         {row.pending + row.in_progress}
                       </span>
                     ) : (
-                      <span className="text-xs text-slate-400">—</span>
+                      <span className="text-xs text-slate-400">{t("homework.common.emDash")}</span>
                     )}
                   </td>
                   <td className="py-3 px-3">
@@ -1167,7 +1172,7 @@ function HomeworkTable({
                         {row.cheating}
                       </span>
                     ) : (
-                      <span className="text-xs text-slate-400">—</span>
+                      <span className="text-xs text-slate-400">{t("homework.common.emDash")}</span>
                     )}
                   </td>
                   <td className="py-3 px-3">
@@ -1177,7 +1182,7 @@ function HomeworkTable({
                         {row.graded}
                       </span>
                     ) : (
-                      <span className="text-xs text-slate-400">—</span>
+                      <span className="text-xs text-slate-400">{t("homework.common.emDash")}</span>
                     )}
                   </td>
                   <td className="py-3 px-3 text-right">
@@ -1191,7 +1196,7 @@ function HomeworkTable({
                           onDelete(row.homework)
                         }}
                         className="h-7 w-7 p-0 hover:text-rose-600"
-                        aria-label="Delete homework"
+                        aria-label={t("homework.manager.deleteHomework")}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </Button>
@@ -1282,6 +1287,7 @@ function ExpandableRowContent({
 }
 
 function GroupChip({ name, onClear }: { name: string; onClear: () => void }) {
+  const { t } = useI18n()
   return (
     <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-900 px-2.5 py-0.5 text-xs font-semibold text-white">
       <Filter className="h-3 w-3" />
@@ -1292,7 +1298,7 @@ function GroupChip({ name, onClear }: { name: string; onClear: () => void }) {
           e.stopPropagation()
           onClear()
         }}
-        aria-label="Clear group filter"
+        aria-label={t("homework.manager.clearGroupFilter")}
         className="ml-0.5 rounded-full p-0.5 transition-colors hover:bg-white/15"
       >
         <X className="h-3 w-3" />
@@ -1341,24 +1347,28 @@ function Mini({ label, value, cls }: { label: string; value: string; cls: string
   )
 }
 
-function formatDue(dueAt: string, mode: "active" | "history") {
+function formatDue(
+  dueAt: string,
+  mode: "active" | "history",
+  t: (key: string, vars?: Record<string, string | number>) => string,
+) {
   const now = Date.now()
   const dueEnd = endOfDueDay(dueAt)
   const diff = dueEnd - now
   const day = 24 * 60 * 60 * 1000
   const dateStr = new Date(dueAt).toLocaleDateString()
   if (mode === "active") {
-    if (diff < 0) return `Overdue · ${dateStr}`
+    if (diff < 0) return t("homework.due.overdue", { date: dateStr })
     const days = Math.ceil(diff / day)
-    if (days === 0) return `Today · ${dateStr}`
-    if (days === 1) return `Tomorrow · ${dateStr}`
-    if (days <= 7) return `In ${days}d · ${dateStr}`
+    if (days === 0) return t("homework.due.today", { date: dateStr })
+    if (days === 1) return t("homework.due.tomorrow", { date: dateStr })
+    if (days <= 7) return t("homework.due.inDays", { n: days, date: dateStr })
     return dateStr
   }
   const daysAgo = Math.floor((now - dueEnd) / day)
-  if (daysAgo === 0) return `Today · ${dateStr}`
-  if (daysAgo === 1) return `1 day ago · ${dateStr}`
-  if (daysAgo <= 30) return `${daysAgo}d ago · ${dateStr}`
+  if (daysAgo === 0) return t("homework.due.today", { date: dateStr })
+  if (daysAgo === 1) return t("homework.due.oneDayAgo", { date: dateStr })
+  if (daysAgo <= 30) return t("homework.due.daysAgo", { n: daysAgo, date: dateStr })
   return dateStr
 }
 

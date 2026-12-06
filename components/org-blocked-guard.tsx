@@ -4,9 +4,11 @@ import type { ReactNode } from "react"
 import { Ban, LogOut } from "lucide-react"
 import { useAuth } from "@/lib/auth-context"
 import { StatusScreen } from "@/components/status-screen"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 
 export function OrgBlockedGuard({ children }: { children: ReactNode }) {
   const { user, orgStatus, isLoading, logout } = useAuth()
+  const { t } = useI18n()
 
   if (isLoading) return null
 
@@ -15,11 +17,11 @@ export function OrgBlockedGuard({ children }: { children: ReactNode }) {
       <StatusScreen
         code="500"
         icon={<Ban className="h-7 w-7" />}
-        title="Organization blocked"
-        description="Your organization has been suspended by the platform administrator. Access to Learnix is temporarily unavailable. Please contact support for more information."
+        title={t("org.blockedTitle")}
+        description={t("org.blockedDesc")}
         actions={[
           {
-            label: "Sign out",
+            label: t("common.logOut"),
             onClick: () => logout(),
             icon: <LogOut className="h-4 w-4" />,
           },

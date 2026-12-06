@@ -17,6 +17,7 @@ import { useToast } from "@/hooks/use-toast"
 import { cn } from "@/lib/utils"
 import { exercisesApi, type SpeakingSetSummary } from "@/lib/api"
 import { invalidateExercises } from "@/lib/exercises-cache"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 import { CEFR_LEVELS, type CefrLevel } from "./manage-exercises-section"
 import { CardGridSkeleton } from "./skeletons"
 
@@ -42,6 +43,7 @@ interface SpeakingManageSectionProps {
 
 export function SpeakingManageSection({ onChanged }: SpeakingManageSectionProps) {
   const { toast } = useToast()
+  const { t } = useI18n()
   const [loadingSets, setLoadingSets] = useState(true)
   const [orgSets, setOrgSets] = useState<SpeakingSetSummary[]>([])
   const [mode, setMode] = useState<SetMode>("create")
@@ -129,11 +131,16 @@ export function SpeakingManageSection({ onChanged }: SpeakingManageSectionProps)
       }
       const result = await exercisesApi.manageSpeaking(payload)
       toast({
-        title: mode === "create" ? "Speaking set created" : "Prompts added",
+        title:
+          mode === "create" ? t("speaking.toast.setCreated") : t("speaking.toast.promptsAdded"),
         description:
           mode === "create"
-            ? `"${result.exercise.title}" · ${level} (${result.promptsAdded} prompts)`
-            : `${result.promptsAdded} prompt${result.promptsAdded === 1 ? "" : "s"} added.`,
+            ? t("speaking.toast.createdDesc", {
+                title: result.exercise.title,
+                level,
+                n: result.promptsAdded,
+              })
+            : t("speaking.toast.addedDesc", { n: result.promptsAdded }),
       })
       invalidateExercises()
       onChanged?.()
@@ -144,9 +151,9 @@ export function SpeakingManageSection({ onChanged }: SpeakingManageSectionProps)
       }
       resetRows()
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Could not save speaking prompts."
+      const msg = err instanceof Error ? err.message : t("speaking.err.save")
       setError(msg)
-      toast({ title: "Save failed", description: msg, variant: "destructive" })
+      toast({ title: t("speaking.toast.saveFailed"), description: msg, variant: "destructive" })
     } finally {
       setSaving(false)
     }
@@ -157,7 +164,7 @@ export function SpeakingManageSection({ onChanged }: SpeakingManageSectionProps)
       <div className="rounded-lg border border-slate-200 bg-white p-3 sm:p-4">
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">
-            <Label className="text-xs text-slate-500">CEFR level</Label>
+            <Label className="text-xs text-slate-500">{t("speaking.cefrLevel")}</Label>
             <div className="flex flex-wrap gap-1">
               {CEFR_LEVELS.map((lvl) => (
                 <button
@@ -178,7 +185,7 @@ export function SpeakingManageSection({ onChanged }: SpeakingManageSectionProps)
           </div>
 
           <div className="space-y-1.5">
-            <Label className="text-xs text-slate-500">Save to</Label>
+            <Label className="text-xs text-slate-500">{t("speaking.saveTo")}</Label>
             <div className="flex flex-wrap gap-1.5">
               <button
                 type="button"
@@ -190,7 +197,7 @@ export function SpeakingManageSection({ onChanged }: SpeakingManageSectionProps)
                     : "border-slate-200 text-slate-600 hover:border-slate-300",
                 )}
               >
-                New set
+                {t("speaking.newSet")}
               </button>
               <button
                 type="button"
@@ -204,27 +211,27 @@ export function SpeakingManageSection({ onChanged }: SpeakingManageSectionProps)
                   setsForLevel.length === 0 && "cursor-not-allowed opacity-50",
                 )}
               >
-                Existing set
+                {t("speaking.existingSet")}
               </button>
             </div>
             {mode === "create" ? (
               <Input
                 value={setTitle}
                 onChange={(e) => setSetTitle(e.target.value)}
-                placeholder={`Set name · ${level}`}
+                placeholder={t("speaking.setNamePh", { level })}
                 className="h-9"
               />
             ) : loadingSets ? (
               <div className="flex h-9 items-center gap-2 text-xs text-slate-500">
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                Loading sets…
+                {t("speaking.loadingSets")}
               </div>
             ) : setsForLevel.length === 0 ? (
-              <p className="text-xs text-slate-500">No sets at {level} yet — create one first.</p>
+              <p className="text-xs text-slate-500">{t("speaking.noSetsAtLevel", { level })}</p>
             ) : (
               <Select value={selectedSlug} onValueChange={setSelectedSlug}>
                 <SelectTrigger className="h-9">
-                  <SelectValue placeholder="Select set" />
+                  <SelectValue placeholder={t("speaking.selectSet")} />
                 </SelectTrigger>
                 <SelectContent>
                   {setsForLevel.map((s) => (
@@ -241,29 +248,27 @@ export function SpeakingManageSection({ onChanged }: SpeakingManageSectionProps)
 
       <div className="rounded-lg border border-slate-200 bg-white">
         <div className="border-b border-slate-100 px-3 py-2">
-          <p className="text-xs text-slate-500">
-            Add a question and a hint — what the student should describe or talk about.
-          </p>
+          <p className="text-xs text-slate-500">{t("speaking.promptsHint")}</p>
         </div>
 
         <div className="divide-y divide-slate-100">
           {prompts.map((p) => (
             <div key={p.key} className="grid gap-2 px-3 py-2 sm:grid-cols-[1fr_1fr_2rem] sm:gap-3">
               <div className="space-y-1">
-                <Label className="text-[11px] text-slate-400 sm:sr-only">Question</Label>
+                <Label className="text-[11px] text-slate-400 sm:sr-only">{t("speaking.question")}</Label>
                 <Input
                   value={p.text}
                   onChange={(e) => updatePrompt(p.key, { text: e.target.value })}
-                  placeholder="Question, e.g. Describe your hometown"
+                  placeholder={t("speaking.ph.question")}
                   className="h-8 text-sm"
                 />
               </div>
               <div className="space-y-1">
-                <Label className="text-[11px] text-slate-400 sm:sr-only">Hint</Label>
+                <Label className="text-[11px] text-slate-400 sm:sr-only">{t("speaking.hint")}</Label>
                 <Textarea
                   value={p.hint}
                   onChange={(e) => updatePrompt(p.key, { hint: e.target.value })}
-                  placeholder="Hint: mention location, size, what you like…"
+                  placeholder={t("speaking.ph.hint")}
                   rows={1}
                   className="min-h-8 resize-none py-1.5 text-sm"
                 />
@@ -275,7 +280,7 @@ export function SpeakingManageSection({ onChanged }: SpeakingManageSectionProps)
                 onClick={() => removePromptRow(p.key)}
                 disabled={prompts.length <= 1}
                 className="h-8 w-8 self-start p-0 text-slate-400 hover:text-rose-600"
-                aria-label="Remove row"
+                aria-label={t("speaking.removeRow")}
               >
                 <Trash2 className="h-3.5 w-3.5" />
               </Button>
@@ -286,10 +291,10 @@ export function SpeakingManageSection({ onChanged }: SpeakingManageSectionProps)
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-3 py-2">
           <Button type="button" variant="outline" size="sm" onClick={addPromptRow} className="h-8 gap-1.5">
             <Plus className="h-3.5 w-3.5" />
-            Add row
+            {t("speaking.addRow")}
           </Button>
           <span className="text-xs text-slate-500">
-            {readyPrompts.length}/{prompts.length} ready
+            {t("speaking.readyCount", { ready: readyPrompts.length, total: prompts.length })}
           </span>
         </div>
       </div>
@@ -302,9 +307,7 @@ export function SpeakingManageSection({ onChanged }: SpeakingManageSectionProps)
       ) : null}
 
       <div className="flex items-center justify-between gap-3">
-        <p className="text-xs text-slate-500">
-          Visible only to your organization · Exercises → {level} → Speaking
-        </p>
+        <p className="text-xs text-slate-500">{t("speaking.orgHint", { level })}</p>
         <Button
           type="button"
           onClick={handleSave}
@@ -314,16 +317,16 @@ export function SpeakingManageSection({ onChanged }: SpeakingManageSectionProps)
           className="gap-1.5"
         >
           <Save className="h-3.5 w-3.5" />
-          {mode === "create" ? "Create set" : "Add prompts"}
+          {mode === "create" ? t("speaking.createSet") : t("speaking.addPrompts")}
         </Button>
       </div>
 
       <div className="rounded-lg border border-slate-200 bg-slate-50/50 p-3">
-        <p className="text-xs font-medium text-slate-700">Your speaking sets</p>
+        <p className="text-xs font-medium text-slate-700">{t("speaking.yourSets")}</p>
         {loadingSets ? (
           <CardGridSkeleton count={2} columns={2} className="mt-2 grid-cols-1 gap-2 sm:grid-cols-2" />
         ) : orgSets.length === 0 ? (
-          <p className="mt-1 text-xs text-slate-500">No custom speaking sets yet.</p>
+          <p className="mt-1 text-xs text-slate-500">{t("speaking.noCustomSets")}</p>
         ) : (
           <ul className="mt-2 grid gap-1.5 sm:grid-cols-2">
             {orgSets.map((s) => (
@@ -333,7 +336,7 @@ export function SpeakingManageSection({ onChanged }: SpeakingManageSectionProps)
               >
                 <span className="font-medium text-slate-900">{s.title}</span>
                 <span className="text-slate-400"> · </span>
-                {s.level} · {s.questionCount} prompts
+                {t("speaking.promptsMeta", { level: s.level, n: s.questionCount })}
               </li>
             ))}
           </ul>

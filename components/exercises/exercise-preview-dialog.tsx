@@ -16,6 +16,7 @@ import {
 } from "@/lib/grammar-types"
 import { getAcceptableAnswersForBlank } from "@/lib/fill-blank-answers"
 import { cn } from "@/lib/utils"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 
 const LEVEL_PALETTE: Record<string, string> = {
   A1: "bg-emerald-100 text-emerald-700 ring-emerald-200/70",
@@ -26,11 +27,18 @@ const LEVEL_PALETTE: Record<string, string> = {
   C2: "bg-purple-100 text-purple-700 ring-purple-200/70",
 }
 
-const DIFFICULTY_META: Record<GrammarExercise["difficulty"], { label: string; cls: string }> = {
-  easy: { label: "Easy", cls: "bg-emerald-50 text-emerald-700 ring-emerald-200/60" },
-  medium: { label: "Medium", cls: "bg-amber-50 text-amber-800 ring-amber-200/60" },
-  hard: { label: "Hard", cls: "bg-rose-50 text-rose-700 ring-rose-200/60" },
-  mixed: { label: "Mixed", cls: "bg-violet-50 text-violet-700 ring-violet-200/60" },
+const DIFFICULTY_CLS: Record<GrammarExercise["difficulty"], string> = {
+  easy: "bg-emerald-50 text-emerald-700 ring-emerald-200/60",
+  medium: "bg-amber-50 text-amber-800 ring-amber-200/60",
+  hard: "bg-rose-50 text-rose-700 ring-rose-200/60",
+  mixed: "bg-violet-50 text-violet-700 ring-violet-200/60",
+}
+
+const DIFFICULTY_KEY: Record<GrammarExercise["difficulty"], string> = {
+  easy: "exercises.diff.easy",
+  medium: "exercises.diff.medium",
+  hard: "exercises.diff.hard",
+  mixed: "exercises.diff.mixed",
 }
 
 function levelBadgeClass(level: string): string {
@@ -45,19 +53,22 @@ interface Props {
 }
 
 export default function ExercisePreviewDialog({ exercise, open, onOpenChange }: Props) {
+  const { t } = useI18n()
+
   if (!exercise) {
     return (
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className="sm:max-w-2xl">
           <DialogHeader>
-            <DialogTitle>Exercise preview</DialogTitle>
+            <DialogTitle>{t("exercises.previewTitle")}</DialogTitle>
           </DialogHeader>
         </DialogContent>
       </Dialog>
     )
   }
 
-  const diff = DIFFICULTY_META[exercise.difficulty]
+  const diffCls = DIFFICULTY_CLS[exercise.difficulty]
+  const diffLabel = t(DIFFICULTY_KEY[exercise.difficulty])
   const levelCls = levelBadgeClass(exercise.level)
 
   return (
@@ -76,10 +87,10 @@ export default function ExercisePreviewDialog({ exercise, open, onOpenChange }: 
             <span
               className={cn(
                 "inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ring-1",
-                diff.cls,
+                diffCls,
               )}
             >
-              {diff.label}
+              {diffLabel}
             </span>
             <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
               <ListChecks className="h-3 w-3" />
@@ -193,7 +204,9 @@ export default function ExercisePreviewDialog({ exercise, open, onOpenChange }: 
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-800 ring-1 ring-emerald-200/60">
                               <CheckCircle2 className="h-3 w-3" />
-                              {q.correctBool ? "True / Correct" : "False / Incorrect"}
+                              {q.correctBool
+                                ? t("exercises.preview.trueCorrect")
+                                : t("exercises.preview.falseIncorrect")}
                             </span>
                           </div>
                         ) : q.answer ? (
@@ -234,7 +247,9 @@ export default function ExercisePreviewDialog({ exercise, open, onOpenChange }: 
                           <div className="flex items-start gap-2 rounded-lg bg-amber-50/60 px-2.5 py-1.5">
                             <Lightbulb className="h-3.5 w-3.5 shrink-0 text-amber-600 mt-0.5" />
                             <p className="text-xs text-slate-700 leading-relaxed">
-                              <span className="font-semibold text-amber-800">Hint:</span>{" "}
+                              <span className="font-semibold text-amber-800">
+                                {t("exercises.preview.hint")}
+                              </span>{" "}
                               {q.hint}
                             </p>
                           </div>
@@ -244,7 +259,9 @@ export default function ExercisePreviewDialog({ exercise, open, onOpenChange }: 
                           <div className="flex items-start gap-2 rounded-lg bg-blue-50/60 px-2.5 py-1.5">
                             <BookOpen className="h-3.5 w-3.5 shrink-0 text-blue-600 mt-0.5" />
                             <p className="text-xs text-slate-700 leading-relaxed">
-                              <span className="font-semibold text-blue-800">Why:</span>{" "}
+                              <span className="font-semibold text-blue-800">
+                                {t("exercises.preview.why")}
+                              </span>{" "}
                               {q.explanation}
                             </p>
                           </div>

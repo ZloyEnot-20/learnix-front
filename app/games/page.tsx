@@ -30,16 +30,17 @@ import {
 } from "@/lib/gamification"
 import { LevelScale } from "@/components/student/level-scale"
 import { cn } from "@/lib/utils"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 
 const CEFR_ORDER = ["A1", "A2", "B1", "B2", "C1", "C2"]
 
-const LEVELS: { key: string; label: string }[] = [
-  { key: "A1", label: "Beginner" },
-  { key: "A2", label: "Elementary" },
-  { key: "B1", label: "Intermediate" },
-  { key: "B2", label: "Upper-Intermediate" },
-  { key: "C1", label: "Advanced" },
-  { key: "C2", label: "Expert" },
+const LEVELS: { key: string; labelKey: string }[] = [
+  { key: "A1", labelKey: "appExercises.level.beginner" },
+  { key: "A2", labelKey: "appExercises.level.elementary" },
+  { key: "B1", labelKey: "appExercises.level.intermediate" },
+  { key: "B2", labelKey: "appExercises.level.upperIntermediate" },
+  { key: "C1", labelKey: "appExercises.level.advanced" },
+  { key: "C2", labelKey: "appExercises.level.expert" },
 ]
 
 const LEVEL_TINT: Record<string, string> = {
@@ -76,6 +77,7 @@ interface GameItem {
 
 export default function GamesPage() {
   const { user, isLoading } = useAuth()
+  const { t } = useI18n()
   const router = useRouter()
   const [mounted, setMounted] = useState(false)
   const [topics, setTopics] = useState<TopicSummary[]>([])
@@ -138,21 +140,24 @@ export default function GamesPage() {
       .map((d) => ({
         id: `deck-${d.slug}`,
         title: d.title,
-        subtitle: `${d.words.length} words · Flashcards & Quiz`,
+        subtitle: t("games.vocabSubtitle", { n: d.words.length }),
         href: `/vocabulary/${d.slug}`,
         kind: "vocab",
       }))
     const topicGames: GameItem[] = playableTopics
-      .filter((t) => clampToFixedLevel(primaryLevel(t.levels)) === selectedLevel)
-      .map((t) => ({
-        id: `topic-${t.topic}`,
-        title: t.title,
-        subtitle: `${t.exerciseCount} round${t.exerciseCount === 1 ? "" : "s"} · ${t.questionCount} questions`,
-        href: `/exercises/${t.topic}`,
+      .filter((topic) => clampToFixedLevel(primaryLevel(topic.levels)) === selectedLevel)
+      .map((topic) => ({
+        id: `topic-${topic.topic}`,
+        title: topic.title,
+        subtitle: t("games.topicSubtitle", {
+          rounds: topic.exerciseCount,
+          questions: topic.questionCount,
+        }),
+        href: `/exercises/${topic.topic}`,
         kind: "topic",
       }))
     return [...decks, ...topicGames]
-  }, [selectedLevel, vocabDecks, playableTopics])
+  }, [selectedLevel, vocabDecks, playableTopics, t])
 
   const levelStats = useMemo(() => {
     const map = new Map<string, number>()
@@ -184,17 +189,15 @@ export default function GamesPage() {
             className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-900"
           >
             <ChevronLeft className="h-3.5 w-3.5" />
-            Dashboard
+            {t("common.dashboard")}
           </Link>
           <div className="mt-2 flex items-center gap-3">
             <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-violet-600 text-white">
               <Gamepad2 className="h-5 w-5" />
             </span>
             <div>
-              <h1 className="text-2xl font-bold text-slate-900">Game Station</h1>
-              <p className="mt-0.5 text-sm text-slate-500">
-                Play through your levels to earn points and unlock harder folders.
-              </p>
+              <h1 className="text-2xl font-bold text-slate-900">{t("games.title")}</h1>
+              <p className="mt-0.5 text-sm text-slate-500">{t("games.subtitle")}</p>
             </div>
           </div>
         </div>
@@ -205,15 +208,13 @@ export default function GamesPage() {
 
         {!selectedLevel && (
           <section>
-            <h2 className="text-lg font-semibold text-slate-900">Choose a level</h2>
-            <p className="mt-1 text-sm text-slate-500">
-              Reach the required level to unlock the next folder.
-            </p>
+            <h2 className="text-lg font-semibold text-slate-900">{t("games.chooseLevel")}</h2>
+            <p className="mt-1 text-sm text-slate-500">{t("games.chooseLevelHint")}</p>
             <div
               className="mt-4 grid gap-3"
               style={{ gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))" }}
             >
-              {LEVELS.map(({ key, label }) => {
+              {LEVELS.map(({ key, labelKey }) => {
                 const unlocked = isCefrUnlocked(key, currentLevel)
                 const count = levelStats.get(key) ?? 0
                 return (
@@ -251,16 +252,18 @@ export default function GamesPage() {
                       ) : (
                         <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-500">
                           <Lock className="h-3 w-3" />
-                          Lvl {requiredLevelFor(key)}
+                          {t("common.lvlN", { n: requiredLevelFor(key) })}
                         </span>
                       )}
                     </div>
                     <div>
-                      <h3 className="text-base font-semibold text-slate-900">{label}</h3>
+                      <h3 className="text-base font-semibold text-slate-900">
+                        {t(labelKey)}
+                      </h3>
                       <p className="mt-0.5 text-xs text-slate-500">
                         {unlocked
-                          ? `${count} game${count === 1 ? "" : "s"}`
-                          : `Reach level ${requiredLevelFor(key)} to unlock`}
+                          ? t("games.nGames", { n: count })
+                          : t("games.reachUnlock", { n: requiredLevelFor(key) })}
                       </p>
                     </div>
                   </button>
@@ -280,19 +283,17 @@ export default function GamesPage() {
               className="gap-1.5"
             >
               <ChevronLeft className="h-4 w-4" />
-              Back to levels
+              {t("games.backLevels")}
             </Button>
             <h2 className="mt-4 text-lg font-semibold text-slate-900">
-              {selectedLevel} games
+              {t("games.levelGames", { level: selectedLevel })}
             </h2>
             {loading ? (
-              <p className="mt-4 text-sm text-slate-400">Loading…</p>
+              <p className="mt-4 text-sm text-slate-400">{t("common.loading")}</p>
             ) : gamesForLevel.length === 0 ? (
               <div className="mt-4 rounded-xl border border-dashed border-slate-200 bg-white px-4 py-12 text-center">
-                <p className="font-medium text-slate-900">No games here yet</p>
-                <p className="text-sm text-slate-500">
-                  More games for this level are coming soon.
-                </p>
+                <p className="font-medium text-slate-900">{t("games.noneYet")}</p>
+                <p className="text-sm text-slate-500">{t("games.noneHint")}</p>
               </div>
             ) : (
               <div
@@ -328,7 +329,7 @@ export default function GamesPage() {
                         </div>
                         <div className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-violet-50 px-3 py-1 text-xs font-semibold text-violet-700">
                           <Gamepad2 className="h-3.5 w-3.5" />
-                          Play
+                          {t("common.play")}
                         </div>
                       </CardContent>
                     </Card>

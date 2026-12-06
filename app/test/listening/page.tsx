@@ -12,9 +12,11 @@ import { TestResultsModal } from "@/components/test-results-modal"
 import { TestConfirmationDialog } from "@/components/test-confirmation-dialog"
 import { testResultsApi } from "@/lib/api"
 import { useToast } from "@/hooks/use-toast"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 
 export default function ListeningTestPage() {
   const { user, isLoading } = useAuth()
+  const { t } = useI18n()
   const router = useRouter()
   const { toast } = useToast()
   const [currentPart, setCurrentPart] = useState(0)
@@ -120,14 +122,14 @@ export default function ListeningTestPage() {
         parts: mockListeningTest.parts,
       })
       toast({
-        title: "Test submitted successfully!",
-        description: "Your results have been saved. View them on your profile page.",
+        title: t("ieltsTest.submittedTitle"),
+        description: t("ieltsTest.submittedDesc"),
         duration: 5000,
       })
     } catch {
       toast({
-        title: "Could not save results",
-        description: "Your score is shown below but wasn't saved to the server.",
+        title: t("ieltsTest.saveFailedTitle"),
+        description: t("ieltsTest.saveFailedDesc"),
         variant: "destructive",
       })
     }
@@ -153,7 +155,7 @@ export default function ListeningTestPage() {
   return (
     <div className="flex flex-col h-screen bg-white overflow-hidden">
       <div className="h-fit flex-shrink-0">
-        <TestHeader testTakerId="Test taker ID" showAudioIndicator={isAudioPlaying} />
+        <TestHeader testTakerId={t("ieltsTest.testTakerId")} showAudioIndicator={isAudioPlaying} />
       </div>
 
       <audio ref={audioRef} src={currentPartData.audioUrl} />
@@ -173,7 +175,7 @@ export default function ListeningTestPage() {
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-4">
             <div className="flex items-center gap-2">
-              <span className="text-sm font-medium">Parts</span>
+              <span className="text-sm font-medium">{t("ieltsTest.parts")}</span>
               <div className="flex gap-1">
                 {mockListeningTest.parts.map((part, index) => {
                   const partAnswers = part.questions.filter((q) => answers[q.id]).length
@@ -192,7 +194,11 @@ export default function ListeningTestPage() {
                         setIsAudioPlaying(true)
                       }}
                     >
-                      Part {part.partNumber} ({partAnswers}/{part.questions.length})
+                      {t("testApp.partWithCount", {
+                        n: part.partNumber,
+                        answered: partAnswers,
+                        total: part.questions.length,
+                      })}
                     </button>
                   )
                 })}
@@ -213,7 +219,7 @@ export default function ListeningTestPage() {
 
             {currentPart === totalParts - 1 ? (
               <Button variant="default" onClick={handleSubmit} loading={submitting} className="bg-primary hover:bg-primary/90">
-                Submit Test
+                {t("testApp.submitTest")}
               </Button>
             ) : (
               <Button variant="default" size="icon" onClick={handleNext} className="bg-black hover:bg-gray-800">
@@ -247,7 +253,7 @@ export default function ListeningTestPage() {
       <div className="fixed bottom-20 right-6 w-48 h-32 bg-white border-2 border-gray-300 rounded shadow-lg overflow-hidden">
         <div className="w-full h-full bg-gradient-to-br from-blue-50 to-blue-100 flex items-center justify-center">
           <div className="text-center text-xs text-muted-foreground">
-            <p>Audio Visualization</p>
+            <p>{t("ieltsTest.audioVisualization")}</p>
             <div className="flex gap-1 justify-center mt-2">
               {[...Array(8)].map((_, i) => (
                 <div

@@ -14,9 +14,11 @@ import { TestResultsModal } from "@/components/test-results-modal"
 import { TestConfirmationDialog } from "@/components/test-confirmation-dialog"
 import { testResultsApi } from "@/lib/api"
 import { useToast } from "@/hooks/use-toast"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 
 export default function ReadingTestPage() {
   const { user, isLoading } = useAuth()
+  const { t } = useI18n()
   const router = useRouter()
   const { toast } = useToast()
   const [currentPart, setCurrentPart] = useState(0)
@@ -168,14 +170,14 @@ export default function ReadingTestPage() {
         parts: mockReadingTest.parts,
       })
       toast({
-        title: "Test submitted successfully!",
-        description: "Your results have been saved. View them on your profile page.",
+        title: t("ieltsTest.submittedTitle"),
+        description: t("ieltsTest.submittedDesc"),
         duration: 5000,
       })
     } catch {
       toast({
-        title: "Could not save results",
-        description: "Your score is shown below but wasn't saved to the server.",
+        title: t("ieltsTest.saveFailedTitle"),
+        description: t("ieltsTest.saveFailedDesc"),
         variant: "destructive",
       })
     }
@@ -193,7 +195,7 @@ export default function ReadingTestPage() {
   return (
     <div className="flex flex-col h-screen bg-white overflow-hidden">
       <div className="h-fit flex-shrink-0" ref={headerRef}>
-        <TestHeader testTakerId="Test taker ID" />
+        <TestHeader testTakerId={t("ieltsTest.testTakerId")} />
       </div>
 
       <div className="h-fit flex-shrink-0 bg-gray-100 px-6 py-4 border-b">
@@ -211,8 +213,10 @@ export default function ReadingTestPage() {
           <div className="p-8">
             <div className="bg-white p-4 rounded border mb-6">
               <h3 className="font-bold mb-2">
-                Questions {currentPartData.questions[0].id}–
-                {currentPartData.questions[currentPartData.questions.length - 1].id}
+                {t("ieltsTest.questionsRange", {
+                  start: currentPartData.questions[0].id,
+                  end: currentPartData.questions[currentPartData.questions.length - 1].id,
+                })}
               </h3>
               <p className="text-sm leading-relaxed">{currentPartData.questionInstruction}</p>
             </div>
@@ -245,9 +249,12 @@ export default function ReadingTestPage() {
                     isCurrentPart ? "bg-blue-500 text-white" : "bg-gray-100 hover:bg-gray-200 text-gray-700"
                   }`}
                 >
-                  <span className="font-bold">Part {part.partNumber}</span>
+                  <span className="font-bold">{t("testApp.part", { n: part.partNumber })}</span>
                   <span className="text-xs">
-                    {answeredCount} of {part.totalQuestions}
+                    {t("ieltsTest.answeredOf", {
+                      answered: answeredCount,
+                      total: part.totalQuestions,
+                    })}
                   </span>
                 </button>
               )
@@ -258,7 +265,7 @@ export default function ReadingTestPage() {
             <div className="flex items-center gap-2 mr-4">
               <Checkbox id="review" checked={showReview} onCheckedChange={(checked) => setShowReview(!!checked)} />
               <Label htmlFor="review" className="text-sm cursor-pointer">
-                Review
+                {t("common.review")}
               </Label>
             </div>
 
@@ -285,7 +292,7 @@ export default function ReadingTestPage() {
                 className="bg-green-600 hover:bg-green-700"
               >
                 <Check className="w-5 h-5" />
-                <span>Submit</span>
+                <span>{t("common.submit")}</span>
               </Button>
             )}
           </div>

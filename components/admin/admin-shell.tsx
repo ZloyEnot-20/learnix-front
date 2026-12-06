@@ -1,16 +1,50 @@
 "use client"
 
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { useRouter } from "next/navigation"
 import { IELTSLogo } from "@/components/ielts-logo"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
-import { ChevronDown, LogOut, Menu } from "lucide-react"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { ChevronDown, LogOut, Menu, PanelLeftClose, PanelLeftOpen } from "lucide-react"
 import { OrgNewsBanner } from "@/components/admin/org-news-banner"
+import { LanguageSwitcher } from "@/components/admin/language-switcher"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 import { cn } from "@/lib/utils"
 
 const NAV_COLLAPSE_STORAGE_KEY = "learnix-admin-nav-collapsed"
+const SIDEBAR_RAIL_STORAGE_KEY = "learnix-admin-sidebar-collapsed"
+const NAV_SCROLL_STORAGE_KEY = "learnix-admin-nav-scroll"
 const NAV_SECTION_ANIMATION_MS = 300
+/** Survives Next.js remounts when /admin/[section] changes. */
+let navScrollTopMemory = 0
+
+function readNavScroll(): number {
+  if (typeof window === "undefined") return navScrollTopMemory
+  try {
+    const raw = sessionStorage.getItem(NAV_SCROLL_STORAGE_KEY)
+    if (raw != null) {
+      const n = Number(raw)
+      if (Number.isFinite(n) && n >= 0) {
+        navScrollTopMemory = n
+        return n
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return navScrollTopMemory
+}
+
+function writeNavScroll(top: number) {
+  navScrollTopMemory = top
+  if (typeof window === "undefined") return
+  try {
+    sessionStorage.setItem(NAV_SCROLL_STORAGE_KEY, String(top))
+  } catch {
+    // ignore
+  }
+}
 
 function readCollapsedSections(): Record<string, boolean> {
   if (typeof window === "undefined") return {}
@@ -19,6 +53,18 @@ function readCollapsedSections(): Record<string, boolean> {
     return raw ? (JSON.parse(raw) as Record<string, boolean>) : {}
   } catch {
     return {}
+  }
+}
+
+function readSidebarCollapsed(): boolean {
+  if (typeof window === "undefined") return true
+  try {
+    const raw = localStorage.getItem(SIDEBAR_RAIL_STORAGE_KEY)
+    // Default collapsed (icon rail) to match CRM reference.
+    if (raw == null) return true
+    return raw === "1"
+  } catch {
+    return true
   }
 }
 
@@ -47,6 +93,8 @@ interface AdminShellProps {
   headerExtras?: ReactNode
   /** Platform news / maintenance strip — mounted once inside the shell layout. */
   showOrgNewsBanner?: boolean
+  /** Pipeline/kanban boards: no bottom padding so the board meets the viewport edge. */
+  flushBottom?: boolean
   onLogout: () => void
   children: ReactNode
 }
@@ -55,98 +103,109 @@ function navSectionKey(section: NavSection, idx: number): string {
   return section.label?.toLowerCase().replace(/\s+/g, "-") ?? `section-${idx}`
 }
 
-export function AdminShell({
-  title,
-  subtitle,
+function NavTooltip({
+  label,
+  enabled,
+  children,
+}: {
+  label: string
+  enabled: boolean
+  children: ReactNode
+}) {
+  if (!enabled) return <>{children}</>
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{children}</TooltipTrigger>
+      <TooltipContent side="right" sideOffset={10}>
+        {label}
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
+interface SideNavProps {
+  sections: NavSection[]
+  active: string
+  collapsedSections: Record<string, boolean>
+  onToggleSection: (key: string) => void
+  onNavigate: (href: string | undefined, id: string) => void
+  user: { name: string; email: string }
+  role: { label: string; icon: React.ComponentType<{ className?: string }>; className: string }
+  onLogout: () => void
+  scrollRef: React.RefObject<HTMLDivElement | null>
+  compactHeader?: boolean
+  /** Desktop icon-rail mode */
+  rail?: boolean
+  onToggleRail?: () => void
+}
+
+function SideNav({
   sections,
   active,
-  onSelect,
+  collapsedSections,
+  onToggleSection,
+  onNavigate,
   user,
   role,
-  headerExtras,
-  showOrgNewsBanner = false,
   onLogout,
-  children,
-}: AdminShellProps) {
-  const router = useRouter()
-  const navScrollRef = useRef<HTMLDivElement>(null)
-  const [mobileOpen, setMobileOpen] = useState(false)
-  const [collapsedSections, setCollapsedSections] = useState(readCollapsedSections)
+  scrollRef,
+  compactHeader = false,
+  rail = false,
+  onToggleRail,
+}: SideNavProps) {
+  const { t } = useI18n()
   const RoleIcon = role.icon
 
-  const navigate = (href: string | undefined, id: string, inSheet: boolean) => {
-    const scrollTop = navScrollRef.current?.scrollTop ?? 0
-    if (href) router.push(href, { scroll: false })
-    else onSelect(id)
-    if (inSheet) setMobileOpen(false)
-    requestAnimationFrame(() => {
-      if (navScrollRef.current) navScrollRef.current.scrollTop = scrollTop
-    })
-  }
-
-  useEffect(() => {
-    localStorage.setItem(NAV_COLLAPSE_STORAGE_KEY, JSON.stringify(collapsedSections))
-  }, [collapsedSections])
-
-  useEffect(() => {
-    sections.forEach((section, idx) => {
-      const key = navSectionKey(section, idx)
-      const hasActive = section.items.some((item) => !item.href && item.id === active)
-      if (!hasActive) return
-      setCollapsedSections((prev) => {
-        if (!prev[key]) return prev
-        const next = { ...prev }
-        delete next[key]
-        return next
-      })
-    })
-  }, [active, sections])
-
-  useEffect(() => {
-    const el = navScrollRef.current
-    if (!el) return
-    const scrollTop = el.scrollTop
-    requestAnimationFrame(() => {
-      if (navScrollRef.current) navScrollRef.current.scrollTop = scrollTop
-    })
-  }, [active, collapsedSections])
-
-  const toggleSection = (key: string) => {
-    setCollapsedSections((prev) => {
-      const next = { ...prev }
-      if (next[key]) delete next[key]
-      else next[key] = true
-      return next
-    })
-  }
-
-  const Nav = ({ inSheet = false }: { inSheet?: boolean }) => (
+  return (
     <nav className="flex h-full flex-col">
-      <div className={cn("flex items-center gap-3 px-5 py-5", inSheet && "px-4")}>
-        <IELTSLogo />
-        <span
-          className={cn(
-            "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold",
-            role.className,
-          )}
-        >
-          <RoleIcon className="h-3 w-3" />
-          {role.label}
-        </span>
+      <div
+        className={cn(
+          "flex items-center gap-3 px-5 py-5",
+          compactHeader && "px-4",
+          rail && "justify-center px-2 py-4",
+        )}
+      >
+        {rail ? (
+          <span
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-sm font-bold text-primary-foreground"
+            aria-hidden
+          >
+            L
+          </span>
+        ) : (
+          <>
+            <IELTSLogo />
+            <span
+              className={cn(
+                "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold",
+                role.className,
+              )}
+            >
+              <RoleIcon className="h-3 w-3" />
+              {role.label}
+            </span>
+          </>
+        )}
       </div>
 
-      <div ref={navScrollRef} className="flex-1 overflow-y-auto px-3 pb-4">
+      <div
+        ref={scrollRef}
+        className={cn("flex-1 overflow-y-auto pb-4", rail ? "px-2" : "px-3")}
+        onScroll={(e) => {
+          writeNavScroll(e.currentTarget.scrollTop)
+        }}
+      >
         {sections.map((section, idx) => {
           const key = navSectionKey(section, idx)
-          const isOpen = !collapsedSections[key]
-          const collapsible = !!section.label
+          const isOpen = rail || !collapsedSections[key]
+          const collapsible = !!section.label && !rail
 
           return (
-            <div key={key} className={cn(idx > 0 && "mt-3")}>
+            <div key={key} className={cn(idx > 0 && (rail ? "mt-0.5" : "mt-3"))}>
               {collapsible ? (
                 <button
                   type="button"
-                  onClick={() => toggleSection(key)}
+                  onClick={() => onToggleSection(key)}
                   aria-expanded={isOpen}
                   className="flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-left transition-colors hover:bg-slate-50"
                 >
@@ -167,37 +226,59 @@ export function AdminShell({
                   const Icon = item.icon
                   const isActive = !item.href && active === item.id
                   return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => navigate(item.href, item.id, inSheet)}
-                      className={cn(
-                        "group flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm transition-colors",
-                        isActive
-                          ? "bg-slate-900 text-white shadow-sm"
-                          : "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
-                      )}
-                    >
-                      <Icon
+                    <NavTooltip key={item.id} label={item.label} enabled={rail}>
+                      <button
+                        type="button"
+                        // Prevent focus scroll-into-view from jumping the nav list.
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => onNavigate(item.href, item.id)}
+                        title={rail ? item.label : undefined}
+                        aria-label={item.label}
                         className={cn(
-                          "h-4 w-4 shrink-0",
-                          isActive ? "text-white" : "text-slate-400 group-hover:text-slate-700",
+                          "group relative flex w-full items-center transition-colors",
+                          rail
+                            ? "justify-center rounded-xl p-2.5"
+                            : "gap-3 rounded-xl px-3 py-2 text-sm",
+                          isActive
+                            ? rail
+                              ? "bg-emerald-50 text-emerald-700"
+                              : "bg-slate-900 text-white shadow-sm"
+                            : "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
                         )}
-                      />
-                      <span className="flex-1 text-left">{item.label}</span>
-                      {item.badge !== undefined && (
-                        <span
+                      >
+                        <Icon
                           className={cn(
-                            "rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums",
+                            "h-4 w-4 shrink-0",
                             isActive
-                              ? "bg-white/15 text-white"
-                              : "bg-slate-100 text-slate-600 group-hover:bg-slate-200",
+                              ? rail
+                                ? "text-emerald-600"
+                                : "text-white"
+                              : "text-slate-400 group-hover:text-slate-700",
                           )}
-                        >
-                          {item.badge}
-                        </span>
-                      )}
-                    </button>
+                        />
+                        {!rail && <span className="flex-1 text-left">{item.label}</span>}
+                        {!rail && item.badge !== undefined && (
+                          <span
+                            className={cn(
+                              "rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums",
+                              isActive
+                                ? "bg-white/15 text-white"
+                                : "bg-slate-100 text-slate-600 group-hover:bg-slate-200",
+                            )}
+                          >
+                            {item.badge}
+                          </span>
+                        )}
+                        {rail && (isActive || item.badge !== undefined) && (
+                          <span
+                            className={cn(
+                              "absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full",
+                              isActive ? "bg-emerald-500" : "bg-emerald-500/80",
+                            )}
+                          />
+                        )}
+                      </button>
+                    </NavTooltip>
                   )
                 })}
               </CollapsibleNavItems>
@@ -206,47 +287,222 @@ export function AdminShell({
         })}
       </div>
 
-      <div className="border-t border-slate-200 px-3 py-3">
-        <div className="flex items-center gap-3 rounded-xl px-2 py-2">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-primary to-blue-600 text-xs font-bold text-white">
-            {initials(user.name)}
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold text-slate-900">{user.name}</p>
-            <p className="truncate text-xs text-slate-500">{user.email}</p>
-          </div>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Log out"
-            onClick={onLogout}
-            className="h-8 w-8 text-slate-400 hover:text-slate-900"
+      <div className={cn("border-t border-slate-200 py-3", rail ? "px-2" : "px-3")}>
+        {onToggleRail ? (
+          <NavTooltip
+            label={rail ? t("common.expandSidebar") : t("common.collapseSidebar")}
+            enabled={rail}
           >
-            <LogOut className="h-4 w-4" />
-          </Button>
+            <button
+              type="button"
+              onClick={onToggleRail}
+              aria-label={rail ? t("common.expandSidebar") : t("common.collapseSidebar")}
+              className={cn(
+                "mb-2 flex w-full items-center rounded-xl text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800",
+                rail ? "justify-center p-2.5" : "gap-3 px-3 py-2 text-sm",
+              )}
+            >
+              {rail ? (
+                <PanelLeftOpen className="h-4 w-4 shrink-0" />
+              ) : (
+                <>
+                  <PanelLeftClose className="h-4 w-4 shrink-0" />
+                  <span>{t("common.collapseSidebar")}</span>
+                </>
+              )}
+            </button>
+          </NavTooltip>
+        ) : null}
+
+        <div
+          className={cn(
+            "flex items-center rounded-xl",
+            rail ? "flex-col gap-2 px-0 py-1" : "gap-3 px-2 py-2",
+          )}
+        >
+          <NavTooltip label={user.name} enabled={rail}>
+            <div
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-primary to-blue-600 text-xs font-bold text-white"
+              aria-hidden={rail ? undefined : true}
+              title={rail ? user.name : undefined}
+            >
+              {initials(user.name)}
+            </div>
+          </NavTooltip>
+          {!rail && (
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-semibold text-slate-900">{user.name}</p>
+              <p className="truncate text-xs text-slate-500">{user.email}</p>
+            </div>
+          )}
+          <NavTooltip label={t("common.logOut")} enabled={rail}>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={t("common.logOut")}
+              onClick={onLogout}
+              className="h-8 w-8 text-slate-400 hover:text-slate-900"
+            >
+              <LogOut className="h-4 w-4" />
+            </Button>
+          </NavTooltip>
         </div>
       </div>
     </nav>
   )
+}
+
+export function AdminShell({
+  title,
+  subtitle,
+  sections,
+  active,
+  onSelect,
+  user,
+  role,
+  headerExtras,
+  showOrgNewsBanner = false,
+  flushBottom = false,
+  onLogout,
+  children,
+}: AdminShellProps) {
+  const { t } = useI18n()
+  const router = useRouter()
+  const desktopScrollRef = useRef<HTMLDivElement>(null)
+  const mobileScrollRef = useRef<HTMLDivElement>(null)
+  const [mobileOpen, setMobileOpen] = useState(false)
+  const [collapsedSections, setCollapsedSections] = useState(readCollapsedSections)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed)
+
+  const applyScroll = (top = readNavScroll()) => {
+    if (desktopScrollRef.current) desktopScrollRef.current.scrollTop = top
+    if (mobileScrollRef.current) mobileScrollRef.current.scrollTop = top
+  }
+
+  const navigate = (href: string | undefined, id: string) => {
+    const top =
+      mobileScrollRef.current?.scrollTop ??
+      desktopScrollRef.current?.scrollTop ??
+      readNavScroll()
+    writeNavScroll(top)
+
+    if (href) router.push(href, { scroll: false })
+    else onSelect(id)
+    setMobileOpen(false)
+
+    // Restore after route remount / paint (Next soft-nav can remount the page).
+    requestAnimationFrame(() => {
+      applyScroll(top)
+      requestAnimationFrame(() => applyScroll(top))
+    })
+    window.setTimeout(() => applyScroll(top), 0)
+    window.setTimeout(() => applyScroll(top), 50)
+  }
+
+  useEffect(() => {
+    localStorage.setItem(NAV_COLLAPSE_STORAGE_KEY, JSON.stringify(collapsedSections))
+  }, [collapsedSections])
+
+  useEffect(() => {
+    localStorage.setItem(SIDEBAR_RAIL_STORAGE_KEY, sidebarCollapsed ? "1" : "0")
+  }, [sidebarCollapsed])
+
+  useEffect(() => {
+    sections.forEach((section, idx) => {
+      const key = navSectionKey(section, idx)
+      const hasActive = section.items.some((item) => !item.href && item.id === active)
+      if (!hasActive) return
+      setCollapsedSections((prev) => {
+        if (!prev[key]) return prev
+        const next = { ...prev }
+        delete next[key]
+        return next
+      })
+    })
+  }, [active, sections])
+
+  useLayoutEffect(() => {
+    applyScroll()
+  }, [active, collapsedSections, mobileOpen, sidebarCollapsed])
+
+  useEffect(() => {
+    applyScroll()
+    const t1 = window.setTimeout(() => applyScroll(), 0)
+    const t2 = window.setTimeout(() => applyScroll(), 80)
+    return () => {
+      window.clearTimeout(t1)
+      window.clearTimeout(t2)
+    }
+  }, [active])
+
+  const toggleSection = (key: string) => {
+    setCollapsedSections((prev) => {
+      const next = { ...prev }
+      if (next[key]) delete next[key]
+      else next[key] = true
+      return next
+    })
+  }
+
+  const toggleRail = () => setSidebarCollapsed((v) => !v)
 
   return (
     <div className="min-h-screen bg-slate-50">
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 border-r border-slate-200 bg-white lg:block">
-        <Nav />
+      <aside
+        className={cn(
+          "fixed inset-y-0 left-0 z-30 hidden border-r border-slate-200/80 transition-[width] duration-200 ease-linear lg:block",
+          sidebarCollapsed ? "w-[4.25rem] bg-slate-50" : "w-64 bg-white",
+        )}
+      >
+        <SideNav
+          sections={sections}
+          active={active}
+          collapsedSections={collapsedSections}
+          onToggleSection={toggleSection}
+          onNavigate={navigate}
+          user={user}
+          role={role}
+          onLogout={onLogout}
+          scrollRef={desktopScrollRef}
+          rail={sidebarCollapsed}
+          onToggleRail={toggleRail}
+        />
       </aside>
 
-      <div className="lg:pl-64">
+      <div
+        className={cn(
+          "flex min-h-dvh flex-col transition-[padding] duration-200 ease-linear",
+          sidebarCollapsed ? "lg:pl-[4.25rem]" : "lg:pl-64",
+          flushBottom && "h-dvh overflow-hidden",
+        )}
+      >
         {showOrgNewsBanner ? <OrgNewsBanner /> : null}
-        <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-slate-200 bg-white/80 px-4 py-3 backdrop-blur lg:px-8">
+        <header className="sticky top-0 z-20 flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white/80 px-4 py-3 backdrop-blur lg:px-8">
           <div className="flex items-center gap-3">
             <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
               <SheetTrigger asChild>
-                <Button variant="outline" size="icon" className="lg:hidden" aria-label="Open menu">
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="lg:hidden"
+                  aria-label={t("common.openMenu")}
+                >
                   <Menu className="h-4 w-4" />
                 </Button>
               </SheetTrigger>
               <SheetContent side="left" className="w-72 p-0 sm:max-w-xs">
-                <Nav inSheet />
+                <SideNav
+                  sections={sections}
+                  active={active}
+                  collapsedSections={collapsedSections}
+                  onToggleSection={toggleSection}
+                  onNavigate={navigate}
+                  user={user}
+                  role={role}
+                  onLogout={onLogout}
+                  scrollRef={mobileScrollRef}
+                  compactHeader
+                />
               </SheetContent>
             </Sheet>
             <div>
@@ -256,10 +512,20 @@ export function AdminShell({
               )}
             </div>
           </div>
-          <div className="flex items-center gap-2">{headerExtras}</div>
+          <div className="flex items-center gap-2">
+            <LanguageSwitcher />
+            {headerExtras}
+          </div>
         </header>
 
-        <main className="w-full p-4 lg:p-8">{children}</main>
+        <main
+          className={cn(
+            "w-full flex-1 bg-white p-4 lg:p-8",
+            flushBottom && "flex min-h-0 flex-col overflow-hidden pb-0 lg:pb-0",
+          )}
+        >
+          {children}
+        </main>
       </div>
     </div>
   )

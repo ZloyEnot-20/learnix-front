@@ -12,10 +12,12 @@ import type { LessonStep, LiveLessonState } from "@/lib/books/types"
 import { liveLessonsApi } from "@/lib/live-lessons-api"
 import { useLiveLessonSocket } from "@/lib/use-live-lesson-socket"
 import { CardGridSkeleton } from "@/components/admin/skeletons"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 
 /** Student live lesson — joins via group membership, no code. */
 export default function StudentLiveLessonPage() {
   const { user, isLoading: authLoading } = useAuth()
+  const { t } = useI18n()
   const router = useRouter()
 
   const [live, setLive] = useState<LiveLessonState | null>(null)
@@ -47,12 +49,12 @@ export default function StudentLiveLessonPage() {
       const joined = await liveLessonsApi.joinActive()
       setLive(joined)
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not join lesson")
+      setError(e instanceof Error ? e.message : t("live.joinError"))
       setLive(null)
     } finally {
       setJoining(false)
     }
-  }, [user])
+  }, [user, t])
 
   useEffect(() => {
     if (!user || user.type !== "student") {
@@ -73,13 +75,13 @@ export default function StudentLiveLessonPage() {
         const flow = await fetchLessonSteps(live.bookId, live.currentUnit!)
         if (!cancelled) setSteps(flow)
       } catch (e) {
-        if (!cancelled) setError(e instanceof Error ? e.message : "Failed to load exercise")
+        if (!cancelled) setError(e instanceof Error ? e.message : t("live.loadError"))
       }
     })()
     return () => {
       cancelled = true
     }
-  }, [live?.bookId, live?.currentUnit])
+  }, [live?.bookId, live?.currentUnit, t])
 
   const onState = useCallback((state: LiveLessonState) => {
     setLive(state)
@@ -124,7 +126,7 @@ export default function StudentLiveLessonPage() {
         setLive(next)
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to update progress")
+      setError(e instanceof Error ? e.message : t("live.progressError"))
     } finally {
       setSubmitting(false)
     }
@@ -141,11 +143,9 @@ export default function StudentLiveLessonPage() {
   if (user && user.type !== "student") {
     return (
       <div className="mx-auto max-w-lg p-8 text-center">
-        <p className="text-slate-700">
-          Live lesson join is for students. Teachers use Admin → Live lessons.
-        </p>
+        <p className="text-slate-700">{t("live.staffOnly")}</p>
         <Button className="mt-4" onClick={() => router.push("/admin/lessons")}>
-          Open Live lessons
+          {t("live.openAdmin")}
         </Button>
       </div>
     )
@@ -156,12 +156,12 @@ export default function StudentLiveLessonPage() {
       <header className="border-b border-sky-100 bg-white/80 backdrop-blur">
         <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-3 px-4 py-4">
           <div>
-            <p className="text-xs font-medium uppercase tracking-wide text-sky-700">Live lesson</p>
-            <h1 className="text-lg font-semibold text-slate-900">Your group</h1>
+            <p className="text-xs font-medium uppercase tracking-wide text-sky-700">{t("live.title")}</p>
+            <h1 className="text-lg font-semibold text-slate-900">{t("live.yourGroup")}</h1>
           </div>
           <div className="flex flex-wrap gap-2">
             <Badge variant={connected ? "secondary" : "outline"}>
-              {connected ? "Connected" : live ? "Connecting…" : "Idle"}
+              {connected ? t("live.connected") : live ? t("live.connecting") : t("live.idle")}
             </Badge>
             {live?.lessonStatus && (
               <Badge variant="outline" className="capitalize">
@@ -169,7 +169,7 @@ export default function StudentLiveLessonPage() {
               </Badge>
             )}
             <Button size="sm" variant="outline" onClick={() => void joinActive()}>
-              Refresh
+              {t("common.refresh")}
             </Button>
           </div>
         </div>
@@ -184,23 +184,19 @@ export default function StudentLiveLessonPage() {
 
         {(idle || !live) && (
           <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center">
-            <p className="font-medium text-slate-900">No live lesson yet</p>
-            <p className="mt-2 text-sm text-slate-500">
-              When your teacher starts a lesson for your group, it will appear here automatically.
-            </p>
+            <p className="font-medium text-slate-900">{t("live.noLesson")}</p>
+            <p className="mt-2 text-sm text-slate-500">{t("live.noLessonHint")}</p>
           </div>
         )}
 
         {live && !open && (
           <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center">
             <Loader2 className="mx-auto h-8 w-8 animate-spin text-sky-600" />
-            <p className="mt-4 font-medium text-slate-900">Waiting for teacher</p>
-            <p className="mt-1 text-sm text-slate-500">
-              You are in the lesson. The teacher will open an exercise for the class.
-            </p>
+            <p className="mt-4 font-medium text-slate-900">{t("live.waitingTeacher")}</p>
+            <p className="mt-1 text-sm text-slate-500">{t("live.waitingHint")}</p>
             {me && (
               <p className="mt-3 text-xs text-slate-400">
-                You are {me.status} · progress {me.progress}%
+                {t("live.youAre", { status: me.status, progress: me.progress })}
               </p>
             )}
           </div>
@@ -211,9 +207,11 @@ export default function StudentLiveLessonPage() {
             <div className="mb-4 flex flex-wrap items-center gap-2">
               <Badge className="gap-1 bg-emerald-600">
                 <Radio className="h-3 w-3" />
-                Open for students
+                {t("live.openForStudents")}
               </Badge>
-              <span className="text-sm text-slate-500">Unit {live?.currentUnit}</span>
+              <span className="text-sm text-slate-500">
+                {t("live.unit", { n: live?.currentUnit ?? "" })}
+              </span>
             </div>
             <BookExerciseRenderer step={currentStep} showAnswers={false} />
             <div className="mt-6 flex flex-wrap gap-2 border-t border-slate-100 pt-4">
@@ -223,7 +221,7 @@ export default function StudentLiveLessonPage() {
                   disabled={submitting}
                   onClick={() => void markWorking(Math.min(90, localProgress || 50), "working")}
                 >
-                  Change answers
+                  {t("live.changeAnswers")}
                 </Button>
               ) : (
                 <>
@@ -232,11 +230,11 @@ export default function StudentLiveLessonPage() {
                     disabled={submitting}
                     onClick={() => void markWorking(Math.min(90, localProgress + 25))}
                   >
-                    I&apos;m working ({Math.min(90, localProgress + 25)}%)
+                    {t("live.imWorking", { pct: Math.min(90, localProgress + 25) })}
                   </Button>
                   <Button disabled={submitting} onClick={() => void markWorking(100, "done")}>
                     <CheckCircle2 className="mr-1 h-4 w-4" />
-                    Mark complete
+                    {t("live.markComplete")}
                   </Button>
                 </>
               )}

@@ -27,6 +27,7 @@ import { useAdminData } from "@/lib/admin-data-context"
 import { useToast } from "@/hooks/use-toast"
 import { cn } from "@/lib/utils"
 import type { AssignableExercisePayload } from "@/components/admin/exercise-assign-table"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 
 interface BulkAssignDialogProps {
   items: AssignableExercisePayload[]
@@ -55,6 +56,7 @@ export function BulkAssignDialog({
   onAssigned,
   createdByName,
 }: BulkAssignDialogProps) {
+  const { t } = useI18n()
   const { toast } = useToast()
   const { students } = useAdminData()
   const [groupId, setGroupId] = useState("")
@@ -93,11 +95,11 @@ export function BulkAssignDialog({
   const submit = async () => {
     if (items.length === 0) return
     if (!groupId) {
-      toast({ title: "Pick a group", variant: "destructive" })
+      toast({ title: t("homework.toast.pickGroup"), variant: "destructive" })
       return
     }
     if (!dueDate) {
-      toast({ title: "Pick a due date", variant: "destructive" })
+      toast({ title: t("homework.toast.pickDueDate"), variant: "destructive" })
       return
     }
 
@@ -105,8 +107,8 @@ export function BulkAssignDialog({
       const invalid = timedItems.find((item) => resolveTimeLimitMinutes(item) == null)
       if (invalid) {
         toast({
-          title: "Enter a valid time limit",
-          description: `Check the time for “${invalid.title}”.`,
+          title: t("homework.toast.validTimeLimit"),
+          description: t("homework.toast.checkTimeFor", { title: invalid.title }),
           variant: "destructive",
         })
         return
@@ -131,18 +133,19 @@ export function BulkAssignDialog({
           }),
         ),
       )
+      const groupName = groups.find((g) => g.id === groupId)?.name ?? ""
       toast({
         title:
           items.length === 1
-            ? "Exercise assigned to group"
-            : `${items.length} exercises assigned to group`,
+            ? t("homework.toast.bulkAssignedOne", { group: groupName })
+            : t("homework.toast.bulkAssignedOther", { n: items.length, group: groupName }),
       })
       onAssigned()
       onOpenChange(false)
     } catch (err) {
       toast({
-        title: "Could not assign",
-        description: err instanceof Error ? err.message : "Please try again.",
+        title: t("homework.toast.bulkAssignFailed"),
+        description: err instanceof Error ? err.message : t("homework.common.pleaseTryAgain"),
         variant: "destructive",
       })
     } finally {
@@ -156,26 +159,29 @@ export function BulkAssignDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <UserPlus className="h-4 w-4 text-slate-500" />
-            Assign to group
+            {t("homework.bulk.title")}
           </DialogTitle>
           <DialogDescription>
             {items.length === 1 ? (
               <span className="font-medium text-slate-900">{items[0]?.title}</span>
             ) : (
-              <>
-                <span className="font-medium text-slate-900">{items.length} exercises</span>
-                <span className="text-slate-500"> will be assigned as separate homework tasks.</span>
-              </>
+              <>{t("homework.bulk.multiDesc", { n: items.length })}</>
             )}
           </DialogDescription>
         </DialogHeader>
 
         <div className="flex-1 space-y-3 overflow-y-auto pr-0.5">
           <div className="space-y-1.5">
-            <Label>Group *</Label>
+            <Label>{t("homework.bulk.groupRequired")}</Label>
             <Select value={groupId} onValueChange={setGroupId}>
               <SelectTrigger>
-                <SelectValue placeholder={groups.length === 0 ? "No groups yet" : "Pick a group"} />
+                <SelectValue
+                  placeholder={
+                    groups.length === 0
+                      ? t("homework.bulk.noGroupsYet")
+                      : t("homework.common.pickGroup")
+                  }
+                />
               </SelectTrigger>
               <SelectContent>
                 {groups.map((g) => (
@@ -184,8 +190,7 @@ export function BulkAssignDialog({
                       <Users className="h-3.5 w-3.5 text-slate-400" />
                       {g.name}
                       <span className="text-xs text-slate-500">
-                        · {groupMemberCount(students, g.id)} student
-                        {groupMemberCount(students, g.id) === 1 ? "" : "s"}
+                        · {t("homework.common.studentsCount", { n: groupMemberCount(students, g.id) })}
                       </span>
                     </span>
                   </SelectItem>
@@ -195,7 +200,7 @@ export function BulkAssignDialog({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="bulk-assign-due">Due date *</Label>
+            <Label htmlFor="bulk-assign-due">{t("homework.bulk.dueDateRequired")}</Label>
             <Input
               id="bulk-assign-due"
               type="date"
@@ -206,7 +211,7 @@ export function BulkAssignDialog({
 
           {supportsTimeLimit && (
             <div className="space-y-2">
-              <Label>Time limit</Label>
+              <Label>{t("homework.bulk.timeLimit")}</Label>
 
               {unlimited ? (
                 <div className="space-y-2">
@@ -220,12 +225,12 @@ export function BulkAssignDialog({
                     )}
                   >
                     <Infinity className="h-3.5 w-3.5" />
-                    Unlimited for all
+                    {t("homework.bulk.unlimitedForAll")}
                   </button>
                   <p className="text-[11px] text-slate-500">
                     {multipleTimed
-                      ? "Click to set an individual time limit for each exercise."
-                      : "Click to set a time limit for this exercise."}
+                      ? t("homework.bulk.clickSetIndividual")
+                      : t("homework.bulk.clickSetOne")}
                   </p>
                   {items.length > 1 && (
                     <div className="max-h-28 space-y-1 overflow-y-auto rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2">
@@ -244,7 +249,7 @@ export function BulkAssignDialog({
                     onClick={() => setUnlimited(true)}
                     className="text-xs font-medium text-slate-600 underline-offset-2 hover:text-slate-900 hover:underline"
                   >
-                    Use unlimited time for all
+                    {t("homework.bulk.useUnlimited")}
                   </button>
 
                   <div className="max-h-52 overflow-y-auto rounded-lg border border-slate-200 divide-y divide-slate-100">
@@ -265,10 +270,10 @@ export function BulkAssignDialog({
                               value={perItemLimits[item.id] ?? ""}
                               onChange={(e) => updateItemLimit(item.id, e.target.value)}
                               className="h-9 w-20 pl-8 sm:w-24"
-                              aria-label={`Time limit for ${item.title}`}
+                              aria-label={t("homework.bulk.timeLimitFor", { title: item.title })}
                             />
                           </div>
-                          <span className="text-xs text-slate-500">min</span>
+                          <span className="text-xs text-slate-500">{t("homework.bulk.min")}</span>
                         </div>
                       </div>
                     ))}
@@ -276,8 +281,9 @@ export function BulkAssignDialog({
 
                   {items.length > timedItems.length && (
                     <p className="text-[11px] text-slate-500">
-                      {items.length - timedItems.length} selected task
-                      {items.length - timedItems.length === 1 ? "" : "s"} without a time limit.
+                      {t("homework.bulk.tasksWithoutLimit", {
+                        n: items.length - timedItems.length,
+                      })}
                     </p>
                   )}
                 </div>
@@ -288,14 +294,14 @@ export function BulkAssignDialog({
 
         <DialogFooter className="flex-row justify-end gap-2 sm:space-x-0">
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={assigning}>
-            Cancel
+            {t("common.cancel")}
           </Button>
           <Button onClick={() => void submit()} loading={assigning} disabled={items.length === 0}>
             {assigning
-              ? "Assigning…"
+              ? t("homework.bulk.assigning")
               : items.length === 1
-                ? "Assign"
-                : `Assign ${items.length} tasks`}
+                ? t("homework.bulk.assign")
+                : t("homework.bulk.assignN", { n: items.length })}
           </Button>
         </DialogFooter>
       </DialogContent>

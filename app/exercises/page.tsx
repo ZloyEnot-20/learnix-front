@@ -45,6 +45,7 @@ import {
 } from "@/lib/podcast-data"
 import { LevelFolderCardsSkeleton, CardGridSkeleton } from "@/components/admin/skeletons"
 import { cn } from "@/lib/utils"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 import {
   fetchReadingSummaries,
   filterCefrReadingsByLevel,
@@ -110,6 +111,16 @@ const LEVEL_LABELS: Record<string, string> = {
   C1: "Advanced",
   C2: "Expert",
   Other: "Other",
+}
+
+const LEVEL_I18N_KEY: Record<string, string> = {
+  A1: "beginner",
+  A2: "elementary",
+  B1: "intermediate",
+  B2: "upperIntermediate",
+  C1: "advanced",
+  C2: "expert",
+  Other: "other",
 }
 
 interface SubjectFolder {
@@ -195,6 +206,7 @@ function summariseLevels(levels: string[]): { display: string; cls: string } {
 
 export default function ExercisesIndexPage() {
   const { user } = useAuth()
+  const { t } = useI18n()
   const [topics, setTopics] = useState<TopicSummary[]>([])
   const [loading, setLoading] = useState(true)
   const [studentLevel, setStudentLevel] = useState<StudentLevel | null>(null)
@@ -364,7 +376,32 @@ export default function ExercisesIndexPage() {
     categoryId: string,
   ): { count: number; lines: string[] } => {
     if (isIeltsLevel(level)) {
-      return ieltsCategoryStats(categoryId, readings, listenings)
+      const raw = ieltsCategoryStats(categoryId, readings, listenings)
+      if (categoryId === "reading") {
+        return {
+          count: raw.count,
+          lines: [
+            t("appExercises.countPassages", { n: raw.count }),
+            t("appExercises.ieltsStyleQuestions"),
+          ],
+        }
+      }
+      if (categoryId === "listening") {
+        const books = new Set(listenings.map((item) => item.book).filter(Boolean))
+        return {
+          count: raw.count,
+          lines: [
+            t("appExercises.countTests", { n: raw.count }),
+            books.size > 0
+              ? t("appExercises.booksRange", {
+                  min: Math.min(...books),
+                  max: Math.max(...books),
+                })
+              : t("appExercises.questionsEach", { n: 40 }),
+          ],
+        }
+      }
+      return raw
     }
     if (categoryId === "vocabulary") {
       const decks = vocabDecks.filter((d) => clampToFixedLevel(primaryLevel([d.level])) === level)
@@ -372,8 +409,8 @@ export default function ExercisesIndexPage() {
       return {
         count: decks.length,
         lines: [
-          `${decks.length} deck${decks.length === 1 ? "" : "s"}`,
-          `${words} word${words === 1 ? "" : "s"}`,
+          t("appExercises.nDecks", { n: decks.length }),
+          t("appExercises.nWords", { n: words }),
         ],
       }
     }
@@ -383,13 +420,20 @@ export default function ExercisesIndexPage() {
       return {
         count: episodes.length,
         lines: [
-          `${episodes.length} episode${episodes.length === 1 ? "" : "s"}`,
-          withWords > 0 ? `${withWords} with words` : "Listening",
+          t("appExercises.nEpisodes", { n: episodes.length }),
+          withWords > 0 ? t("appExercises.withWords", { n: withWords }) : t("appExercises.listening"),
         ],
       }
     }
     if (categoryId === "reading") {
-      return cefrReadingStats(level, readings)
+      const raw = cefrReadingStats(level, readings)
+      return {
+        count: raw.count,
+        lines: [
+          t("appExercises.countPassages", { n: raw.count }),
+          t("appExercises.readingComprehension"),
+        ],
+      }
     }
     const bucket = levelFolders.find((f) => f.level === level)
     const topics = bucket?.topics.filter((t) => t.category === categoryId) ?? []
@@ -398,9 +442,9 @@ export default function ExercisesIndexPage() {
     return {
       count: topics.length,
       lines: [
-        `${topics.length} topic${topics.length === 1 ? "" : "s"}`,
-        `${exercises} exercise${exercises === 1 ? "" : "s"}`,
-        `${questions} question${questions === 1 ? "" : "s"}`,
+        t("appExercises.nTopics", { n: topics.length }),
+        t("appExercises.nExercises", { n: exercises }),
+        t("appExercises.nQuestions", { n: questions }),
       ],
     }
   }
@@ -416,14 +460,12 @@ export default function ExercisesIndexPage() {
             className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-900"
           >
             <ChevronLeft className="h-3.5 w-3.5" />
-            Dashboard
+            {t("common.dashboard")}
           </Link>
           <div className="mt-2 flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h1 className="text-2xl font-bold text-slate-900">Exercises</h1>
-              <p className="mt-1 text-sm text-slate-500">
-                Practice exercises grouped by topic. Pick a topic to see all available exercises.
-              </p>
+              <h1 className="text-2xl font-bold text-slate-900">{t("appExercises.title")}</h1>
+              <p className="mt-1 text-sm text-slate-500">{t("appExercises.subtitle")}</p>
             </div>
           </div>
         </div>
@@ -446,10 +488,8 @@ export default function ExercisesIndexPage() {
 
         {!loading && hasContent && !selectedLevel && (
           <section>
-            <h2 className="text-lg font-semibold text-slate-900">Choose a level</h2>
-            <p className="mt-1 text-sm text-slate-500">
-              Topics are organised into folders by CEFR level. Open IELTS for exam-style practice.
-            </p>
+            <h2 className="text-lg font-semibold text-slate-900">{t("appExercises.chooseLevel")}</h2>
+            <p className="mt-1 text-sm text-slate-500">{t("appExercises.chooseLevelHint")}</p>
             <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {levelFolders.map((folder) => {
                 const locked = !levelUnlocked(folder.level)
@@ -457,7 +497,7 @@ export default function ExercisesIndexPage() {
                   <LevelFolderCard
                     key={folder.level}
                     level={folder.level}
-                    label={folder.label}
+                    label={t(`appExercises.level.${LEVEL_I18N_KEY[folder.level] ?? "other"}`)}
                     topicCount={folder.topics.length}
                     exerciseCount={folder.exerciseCount}
                     questionCount={folder.questionCount}
@@ -486,7 +526,7 @@ export default function ExercisesIndexPage() {
           <section>
             <Breadcrumbs
               items={[
-                { label: "Exercises", onClick: () => setSelectedLevel(null) },
+                { label: t("nav.exercises"), onClick: () => setSelectedLevel(null) },
                 { label: isIeltsLevel(selectedLevel) ? IELTS_LEVEL.label : selectedLevel! },
               ]}
             />
@@ -497,13 +537,18 @@ export default function ExercisesIndexPage() {
                 <>
                   {selectedLevel}{" "}
                   <span className="text-base font-medium text-slate-500">
-                    · {LEVEL_LABELS[selectedLevel!] ?? ""}
+                    ·{" "}
+                    {t(
+                      `appExercises.level.${LEVEL_I18N_KEY[selectedLevel!] ?? "other"}`,
+                    )}
                   </span>
                 </>
               )}
             </h2>
             <p className="mt-1 text-sm text-slate-500">
-              {isIeltsLevel(selectedLevel) ? "Choose an exam skill" : "Choose a section"}
+              {isIeltsLevel(selectedLevel)
+                ? t("appExercises.chooseExamSkill")
+                : t("appExercises.chooseSection")}
             </p>
             <Button
               type="button"
@@ -513,7 +558,7 @@ export default function ExercisesIndexPage() {
               className="mt-4 gap-1.5"
             >
               <ChevronLeft className="h-4 w-4" />
-              Back
+              {t("common.back")}
             </Button>
             <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {subjectFolders.map((folder) => {
@@ -559,18 +604,28 @@ export default function ExercisesIndexPage() {
                   <Breadcrumbs
                     items={[
                       {
-                        label: "Exercises",
+                        label: t("nav.exercises"),
                         onClick: () => {
                           setSelectedLevel(null)
                           setSelectedCategory(null)
                         },
                       },
                       { label: levelLabel, onClick: () => setSelectedCategory(null) },
-                      { label: subject?.label ?? selectedCategory },
+                      {
+                        label: subject
+                          ? t(`appExercises.subject.${subject.id}`)
+                          : selectedCategory
+                            ? t(`appExercises.subject.${selectedCategory}`)
+                            : selectedCategory,
+                      },
                     ]}
                   />
                   <h2 className="mt-4 text-lg font-semibold text-slate-900">
-                    {subject?.label ?? selectedCategory}
+                    {subject
+                      ? t(`appExercises.subject.${subject.id}`)
+                      : selectedCategory
+                        ? t(`appExercises.subject.${selectedCategory}`)
+                        : selectedCategory}
                   </h2>
                   <p className="mt-1 text-sm text-slate-500">
                     {isReading && readingsLoading ? (
@@ -581,20 +636,24 @@ export default function ExercisesIndexPage() {
                       <>
                         {levelLabel} ·{" "}
                         {isReading && readingTypeFilter
-                          ? `${filteredReadings.length} of ${activeReadings.length} passages`
+                          ? t("appExercises.filteredPassages", {
+                              filtered: filteredReadings.length,
+                              total: activeReadings.length,
+                            })
                           : isListening && listeningTypeFilter
-                            ? `${filteredListenings.length} of ${listenings.length} tests`
-                            : `${count} ${
-                              isVocab
-                                ? "deck"
-                                : isPodcasts
-                                  ? "podcast"
-                                  : isReading
-                                    ? "passage"
-                                    : isListening
-                                      ? "test"
-                                      : "topic"
-                            }${count === 1 ? "" : "s"}`}
+                            ? t("appExercises.filteredTests", {
+                                filtered: filteredListenings.length,
+                                total: listenings.length,
+                              })
+                            : isVocab
+                              ? t("appExercises.countDecks", { n: count })
+                              : isPodcasts
+                                ? t("appExercises.countPodcasts", { n: count })
+                                : isReading
+                                  ? t("appExercises.countPassages", { n: count })
+                                  : isListening
+                                    ? t("appExercises.countTests", { n: count })
+                                    : t("appExercises.countTopics", { n: count })}
                         {isReading && readingTypeFilter ? (
                           <>
                             {" "}
@@ -618,13 +677,15 @@ export default function ExercisesIndexPage() {
                     className="mt-4 gap-1.5"
                   >
                     <ChevronLeft className="h-4 w-4" />
-                    Back
+                    {t("common.back")}
                   </Button>
                   {count === 0 && !(isReading && readingsLoading) && !(isListening && listeningsLoading) ? (
                     <div className="mt-4 rounded-xl border border-dashed border-slate-200 bg-white px-4 py-12 text-center">
-                      <p className="font-medium text-slate-900">Coming soon</p>
+                      <p className="font-medium text-slate-900">{t("appExercises.comingSoon")}</p>
                       <p className="text-sm text-slate-500">
-                        {subject?.label ?? "These"} exercises haven&apos;t been added yet.
+                        {t("appExercises.comingSoonSection", {
+                          label: subject?.label ?? t("appExercises.these"),
+                        })}
                       </p>
                     </div>
                   ) : isVocab ? (
@@ -664,11 +725,13 @@ export default function ExercisesIndexPage() {
                         ) : null}
                         {filteredReadings.length === 0 ? (
                           <div className="mt-4 rounded-xl border border-dashed border-slate-200 bg-white px-4 py-12 text-center">
-                            <p className="font-medium text-slate-900">No passages found</p>
+                            <p className="font-medium text-slate-900">{t("appExercises.noPassages")}</p>
                             <p className="text-sm text-slate-500">
                               {readingTypeFilter
-                                ? `No tests with “${readingQuestionTypeLabel(readingTypeFilter)}” questions.`
-                                : "Reading passages haven't been added yet."}
+                                ? t("appExercises.noPassagesFilter", {
+                                    type: readingQuestionTypeLabel(readingTypeFilter),
+                                  })
+                                : t("appExercises.noPassagesYet")}
                             </p>
                             {readingTypeFilter ? (
                               <Button
@@ -678,7 +741,7 @@ export default function ExercisesIndexPage() {
                                 className="mt-4"
                                 onClick={() => setReadingTypeFilter(null)}
                               >
-                                Show all passages
+                                {t("appExercises.showAllPassages")}
                               </Button>
                             ) : null}
                           </div>
@@ -711,11 +774,13 @@ export default function ExercisesIndexPage() {
                         />
                         {filteredListenings.length === 0 ? (
                           <div className="mt-4 rounded-xl border border-dashed border-slate-200 bg-white px-4 py-12 text-center">
-                            <p className="font-medium text-slate-900">No listening tests found</p>
+                            <p className="font-medium text-slate-900">{t("appExercises.noListening")}</p>
                             <p className="text-sm text-slate-500">
                               {listeningTypeFilter
-                                ? `No tests with “${listeningQuestionTypeLabel(listeningTypeFilter)}” questions.`
-                                : "Listening tests haven't been added yet."}
+                                ? t("appExercises.noPassagesFilter", {
+                                    type: listeningQuestionTypeLabel(listeningTypeFilter),
+                                  })
+                                : t("appExercises.noListeningYet")}
                             </p>
                             {listeningTypeFilter ? (
                               <Button
@@ -725,7 +790,7 @@ export default function ExercisesIndexPage() {
                                 className="mt-4"
                                 onClick={() => setListeningTypeFilter(null)}
                               >
-                                Show all tests
+                                {t("appExercises.showAllTests")}
                               </Button>
                             ) : null}
                           </div>
@@ -753,9 +818,9 @@ export default function ExercisesIndexPage() {
 
         {!loading && !hasContent && (
           <div className="rounded-xl border border-dashed border-slate-200 bg-white px-4 py-12 text-center">
-            <p className="font-medium text-slate-900">No exercises yet</p>
+            <p className="font-medium text-slate-900">{t("appExercises.noExercisesYet")}</p>
             <p className="text-sm text-slate-500">
-              Add exercises to grammar storage to see topic cards here.
+              {t("appExercises.noExercisesYetHint")}
             </p>
           </div>
         )}
@@ -823,6 +888,7 @@ function LevelFolderCard({
   requiredLevel?: number
   onOpen: () => void
 }) {
+  const { t } = useI18n()
   const cls = colorCls ?? LEVEL_PALETTE[level] ?? "bg-slate-100 text-slate-700"
   const disabled = comingSoon || locked
   return (
@@ -857,7 +923,7 @@ function LevelFolderCard({
           )}
           {comingSoon && (
             <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wide text-slate-500">
-              Soon
+              {t("common.soon")}
             </span>
           )}
           {(badge || (!comingSoon && !locked)) && (
@@ -873,16 +939,16 @@ function LevelFolderCard({
         </h3>
         <p className="mt-0.5 text-xs text-slate-500">
           {comingSoon
-            ? "Coming soon"
+            ? t("appExercises.comingSoon")
             : locked
-              ? `Reach level ${requiredLevel} to unlock`
-              : `${topicCount} topic${topicCount === 1 ? "" : "s"} · ${exerciseCount} exercise${
-                  exerciseCount === 1 ? "" : "s"
-                } · ${questionCount} question${questionCount === 1 ? "" : "s"}`}
+              ? t("appExercises.reachToUnlock", { n: requiredLevel })
+              : `${t("appExercises.nTopics", { n: topicCount })} · ${t("appExercises.nExercises", {
+                  n: exerciseCount,
+                })} · ${t("appExercises.nQuestions", { n: questionCount })}`}
         </p>
         {!disabled && wordCount > 0 && (
           <p className="mt-0.5 text-xs text-slate-500">
-            {wordCount} vocabulary word{wordCount === 1 ? "" : "s"}
+            {t("appExercises.vocabWords", { n: wordCount })}
           </p>
         )}
       </div>
@@ -901,6 +967,7 @@ function SubjectFolderCard({
   lines: string[]
   onOpen: () => void
 }) {
+  const { t } = useI18n()
   const Icon = folder.icon
   const empty = count === 0
   return (
@@ -928,14 +995,14 @@ function SubjectFolderCard({
         </span>
         {empty && (
           <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-            Soon
+            {t("common.soon")}
           </span>
         )}
       </div>
       <div>
-        <h3 className="text-base font-semibold text-slate-900">{folder.label}</h3>
+        <h3 className="text-base font-semibold text-slate-900">{t(`appExercises.subject.${folder.id}`)}</h3>
         {empty ? (
-          <p className="mt-0.5 text-xs text-slate-500">Coming soon</p>
+          <p className="mt-0.5 text-xs text-slate-500">{t("appExercises.comingSoon")}</p>
         ) : (
           <div className="mt-1.5 flex flex-wrap gap-1.5">
             {lines.map((line) => (
@@ -954,6 +1021,7 @@ function SubjectFolderCard({
 }
 
 function VocabDeckCard({ deck }: { deck: VocabDeck }) {
+  const { t } = useI18n()
   return (
     <Link href={`/vocabulary/${deck.slug}`} className="group block h-full">
       <Card className="relative h-full rounded-2xl border-slate-200/80 bg-white transition-all duration-200 group-hover:-translate-y-1 group-hover:shadow-lg sm:rounded-3xl">
@@ -970,10 +1038,10 @@ function VocabDeckCard({ deck }: { deck: VocabDeck }) {
                 <h3 className="text-base font-semibold text-slate-900 sm:text-lg">{deck.title}</h3>
                 <div className="flex flex-wrap gap-2 text-xs text-slate-600">
                   <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-1 font-medium">
-                    {deck.words.length} words
+                    {t("appExercises.nWords", { n: deck.words.length })}
                   </span>
                   <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-1 font-medium">
-                    Flashcards · Quiz
+                    {t("appExercises.flashcardsQuiz")}
                   </span>
                 </div>
               </div>
@@ -990,6 +1058,7 @@ function VocabDeckCard({ deck }: { deck: VocabDeck }) {
 }
 
 function PodcastCard({ episode }: { episode: PodcastEpisode }) {
+  const { t } = useI18n()
   const hasWords = podcastHasWords(episode)
   return (
     <Card className="relative h-full rounded-2xl border-slate-200/80 bg-white sm:rounded-3xl">
@@ -1013,7 +1082,7 @@ function PodcastCard({ episode }: { episode: PodcastEpisode }) {
                 </span>
                 {hasWords && (
                   <span className="rounded-full bg-slate-100 px-2.5 py-1 font-medium">
-                    {episode.words.length} words
+                    {t("appExercises.nWords", { n: episode.words.length })}
                   </span>
                 )}
               </div>
@@ -1024,16 +1093,16 @@ function PodcastCard({ episode }: { episode: PodcastEpisode }) {
           </span>
         </div>
         <p className="mt-4 text-sm leading-relaxed text-slate-600">
-          {episode.description || "Listen to this podcast episode."}
+          {episode.description || t("appExercises.podcastFallback")}
         </p>
         {episode.audioUrl && (
           <audio controls className="mt-4 w-full" src={episode.audioUrl} preload="none">
-            Your browser does not support audio playback.
+            {t("appExercises.audioUnsupported")}
           </audio>
         )}
         {hasWords && (
           <p className="mt-3 text-xs text-slate-500">
-            Finish listening to see {episode.words.length} words.
+            {t("appExercises.finishListening", { n: episode.words.length })}
           </p>
         )}
       </CardContent>
@@ -1147,6 +1216,8 @@ function ReadingPracticeCard({ test }: { test: IeltsReadingSummary }) {
 }
 
 function TopicCard({ topic }: { topic: TopicSummary }) {
+  const { t } = useI18n()
+
   const lvl = summariseLevels(topic.levels)
   const empty = topic.exerciseCount === 0
   const disabled = empty || topic.comingSoon
@@ -1164,7 +1235,7 @@ function TopicCard({ topic }: { topic: TopicSummary }) {
       >
         {(topic.comingSoon || empty) && (
           <span className="absolute -top-2 left-6 inline-flex items-center rounded-full bg-slate-900 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white shadow-sm">
-            {topic.comingSoon ? "Coming soon" : "Empty"}
+            {topic.comingSoon ? t("appExercises.comingSoon") : t("appExercises.empty")}
           </span>
         )}
         <CardContent className="p-4 sm:p-6">
@@ -1189,12 +1260,10 @@ function TopicCard({ topic }: { topic: TopicSummary }) {
                 <h3 className="text-base font-semibold text-slate-900 sm:text-lg">{topic.title}</h3>
                 <div className="flex flex-wrap gap-2 text-xs text-slate-600">
                   <Badge>
-                    {topic.exerciseCount} exercise
-                    {topic.exerciseCount === 1 ? "" : "s"}
+                    {t("appExercises.nExercises", { n: topic.exerciseCount })}
                   </Badge>
                   <Badge>
-                    {topic.questionCount} question
-                    {topic.questionCount === 1 ? "" : "s"}
+                    {t("appExercises.nQuestions", { n: topic.questionCount })}
                   </Badge>
                   <Badge>{formatDuration(topic.totalMinutes)}</Badge>
                 </div>
@@ -1211,15 +1280,15 @@ function TopicCard({ topic }: { topic: TopicSummary }) {
           </div>
           <p className="mt-3 line-clamp-3 text-sm leading-relaxed text-slate-600 sm:mt-4">
             {topic.description ??
-              `${topic.exerciseCount} exercise${
-                topic.exerciseCount === 1 ? "" : "s"
-              } and ${topic.questionCount} question${
-                topic.questionCount === 1 ? "" : "s"
-              } focused on ${topic.title}${
-                topic.levels.length > 0
-                  ? `, for ${topic.levels.join(", ")} learners.`
-                  : "."
-              }`}
+              t("appExercises.topicFallbackDesc", {
+                exercises: topic.exerciseCount,
+                questions: topic.questionCount,
+                title: topic.title,
+                levels:
+                  topic.levels.length > 0
+                    ? t("appExercises.forLearners", { levels: topic.levels.join(", ") })
+                    : "",
+              })}
           </p>
         </CardContent>
       </Card>

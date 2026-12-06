@@ -79,11 +79,16 @@ export async function apiFetch<T = unknown>(
     if (token) headers.Authorization = `Bearer ${token}`
   }
 
-  const res = await fetch(`${API_URL}${path}`, {
-    method,
-    headers,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  })
+  let res: Response
+  try {
+    res = await fetch(`${API_URL}${path}`, {
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    })
+  } catch {
+    throw new ApiError(0, "Failed to fetch — is the backend running?")
+  }
 
   // Attempt a single transparent refresh on 401.
   if (res.status === 401 && auth && !_retry) {
@@ -94,7 +99,17 @@ export async function apiFetch<T = unknown>(
   }
 
   const text = await res.text()
-  const data = text ? JSON.parse(text) : null
+  let data: { error?: string; message?: string; details?: unknown } | null = null
+  if (text) {
+    try {
+      data = JSON.parse(text) as { error?: string; message?: string; details?: unknown }
+    } catch {
+      if (!res.ok) {
+        throw new ApiError(res.status, res.statusText || "Request failed")
+      }
+      throw new ApiError(res.status, "Invalid JSON response from API")
+    }
+  }
 
   if (!res.ok) {
     const message = (data && (data.error || data.message)) || res.statusText

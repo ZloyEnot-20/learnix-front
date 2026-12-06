@@ -1,17 +1,19 @@
 "use client"
 
-import { useEffect, useMemo, useState, type ReactNode } from "react"
-import { Card, CardContent } from "@/components/ui/card"
+import { useEffect, useMemo, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Textarea } from "@/components/ui/textarea"
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -23,16 +25,17 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import {
-  AtSign,
-  ClipboardCopy,
+  Check,
+  ChevronsUpDown,
+  Copy,
   KeyRound,
-  Phone,
+  MessageSquare,
   RefreshCw,
   Send,
   Ticket,
   Trash2,
-  UserCheck,
   Users,
+  X,
 } from "lucide-react"
 import { useToast } from "@/hooks/use-toast"
 import { cn } from "@/lib/utils"
@@ -41,69 +44,212 @@ import {
   studentsApi,
   type BotInvite,
   type BotSubscriber,
+  type ParentBotMessage,
   type StudentClaim,
 } from "@/lib/api"
+import type { Student } from "@/lib/admin-storage"
 import { useAdminData } from "@/lib/admin-data-context"
+import { useI18n } from "@/lib/i18n/i18n-provider"
+import { Skeleton } from "@/components/ui/skeleton"
 
-const TTL_OPTIONS = [
-  { value: "24", label: "24 hours" },
-  { value: "72", label: "3 days" },
-  { value: "168", label: "7 days" },
-  { value: "720", label: "30 days" },
-]
+const DEFAULT_TTL_HOURS = 72
 
-const STATUS_META: Record<BotInvite["status"], { label: string; cls: string }> = {
-  active: { label: "Active", cls: "bg-emerald-100 text-emerald-700" },
-  used: { label: "Used", cls: "bg-slate-100 text-slate-600" },
-  expired: { label: "Expired", cls: "bg-rose-100 text-rose-700" },
-}
-
-function formatDate(value: string | null): string {
-  if (!value) return "—"
-  return new Date(value).toLocaleString(undefined, {
-    day: "2-digit",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  })
-}
-
-/** Small pill showing a contact value; click to copy it to the clipboard. */
-function CopyChip({
-  icon,
+function StudentCombobox({
+  id,
+  students,
+  groupNameById,
   value,
-  onCopy,
+  onChange,
 }: {
-  icon: ReactNode
+  id: string
+  students: Student[]
+  groupNameById: Map<string, string>
   value: string
+  onChange: (id: string) => void
+}) {
+  const { t } = useI18n()
+  const [open, setOpen] = useState(false)
+  const selected = students.find((s) => s.id === value)
+
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={id}>{t("bot.student")}</Label>
+      <div className="relative">
+        <Popover open={open} onOpenChange={setOpen}>
+          <PopoverTrigger asChild>
+            <button
+              id={id}
+              type="button"
+              role="combobox"
+              aria-expanded={open}
+              disabled={students.length === 0}
+              className={cn(
+                "relative flex h-11 w-full cursor-pointer items-center gap-2 border bg-white px-3 text-left text-sm transition-colors",
+                "hover:border-slate-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900",
+                "disabled:cursor-not-allowed disabled:opacity-60",
+                selected ? "pr-16" : "pr-9",
+                open ? "border-slate-900" : "border-slate-200",
+              )}
+            >
+              <span className="min-w-0 flex-1 truncate">
+                {selected ? (
+                  <span className="font-medium text-slate-900">{selected.name}</span>
+                ) : (
+                  <span className="text-slate-500">
+                    {students.length === 0 ? t("bot.noStudents") : t("bot.searchStudent")}
+                  </span>
+                )}
+              </span>
+              <ChevronsUpDown
+                className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+                aria-hidden="true"
+              />
+            </button>
+          </PopoverTrigger>
+          <PopoverContent
+            align="start"
+            className="w-[var(--radix-popover-trigger-width)] p-0"
+            onOpenAutoFocus={(e) => e.preventDefault()}
+          >
+            <Command>
+              <CommandInput placeholder={t("bot.searchStudentPlaceholder")} />
+              <CommandList>
+                <CommandEmpty>{t("bot.studentNotFound")}</CommandEmpty>
+                <CommandGroup>
+                  {students.map((s) => {
+                    const groupName = s.groupId ? groupNameById.get(s.groupId) : null
+                    return (
+                      <CommandItem
+                        key={s.id}
+                        value={`${s.name} ${s.login} ${groupName ?? ""}`}
+                        onSelect={() => {
+                          onChange(s.id === value ? "" : s.id)
+                          setOpen(false)
+                        }}
+                        className="cursor-pointer"
+                      >
+                        <span className="min-w-0 flex-1 truncate">
+                          <span className="font-medium">{s.name}</span>
+                          <span className="ml-2 text-xs text-slate-500">
+                            {s.login}
+                            {groupName ? ` · ${groupName}` : ""}
+                          </span>
+                        </span>
+                        <Check
+                          className={cn(
+                            "h-4 w-4 shrink-0",
+                            value === s.id ? "opacity-100" : "opacity-0",
+                          )}
+                          aria-hidden="true"
+                        />
+                      </CommandItem>
+                    )
+                  })}
+                </CommandGroup>
+              </CommandList>
+            </Command>
+          </PopoverContent>
+        </Popover>
+        {selected ? (
+          <button
+            type="button"
+            aria-label={t("bot.clearStudent")}
+            className="absolute right-9 top-1/2 z-10 -translate-y-1/2 cursor-pointer p-1 text-slate-400 hover:text-slate-700"
+            onClick={() => onChange("")}
+          >
+            <X className="h-4 w-4" />
+          </button>
+        ) : null}
+      </div>
+    </div>
+  )
+}
+
+function CodeRow({
+  code,
+  meta,
+  onCopy,
+  onRemove,
+  copyLabel,
+  removeLabel,
+}: {
+  code: string
+  meta?: string
   onCopy: () => void
+  onRemove?: () => void
+  copyLabel: string
+  removeLabel?: string
 }) {
   return (
-    <button
-      type="button"
-      onClick={onCopy}
-      title="Click to copy"
-      className="group inline-flex max-w-full items-center gap-1 rounded-md bg-slate-100 px-2 py-1 text-[11px] font-medium text-slate-700 transition-colors hover:bg-sky-100 hover:text-sky-700"
-    >
-      <span className="shrink-0 text-slate-400 group-hover:text-sky-600">{icon}</span>
-      <span className="truncate">{value}</span>
-      <ClipboardCopy className="h-3 w-3 shrink-0 text-slate-300 group-hover:text-sky-500" />
-    </button>
+    <div className="flex items-center gap-2 py-2">
+      <div className="inline-flex items-center gap-1">
+        <code className="bg-slate-900 px-2.5 py-1 font-mono text-sm font-semibold tracking-widest text-white">
+          {code}
+        </code>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="h-8 w-8 shrink-0 cursor-pointer text-slate-500 hover:text-slate-900"
+          onClick={onCopy}
+          aria-label={copyLabel}
+        >
+          <Copy className="h-4 w-4" />
+        </Button>
+      </div>
+      {meta ? (
+        <span className="min-w-0 flex-1 truncate text-xs text-slate-500">{meta}</span>
+      ) : (
+        <span className="flex-1" />
+      )}
+      {onRemove ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="h-8 w-8 cursor-pointer text-slate-400 hover:text-rose-600"
+          onClick={onRemove}
+          aria-label={removeLabel}
+        >
+          <Trash2 className="h-4 w-4" />
+        </Button>
+      ) : null}
+    </div>
+  )
+}
+
+function PanelSkeleton() {
+  return (
+    <div className="space-y-3" aria-busy="true">
+      <Skeleton className="h-11 w-full" />
+      <Skeleton className="h-28 w-full" />
+      <Skeleton className="h-28 w-full" />
+    </div>
   )
 }
 
 export default function TelegramBotSection() {
   const { toast } = useToast()
-  const { students } = useAdminData()
-  const [studentId, setStudentId] = useState<string>("")
-  const [ttl, setTtl] = useState<string>("72")
+  const { t, formatRelativeTime } = useI18n()
+  const { students, groups } = useAdminData()
+
+  // Left: codes
+  const [codeStudentId, setCodeStudentId] = useState("")
   const [invites, setInvites] = useState<BotInvite[]>([])
-  const [subscribers, setSubscribers] = useState<BotSubscriber[]>([])
   const [claims, setClaims] = useState<StudentClaim[]>([])
-  const [loading, setLoading] = useState(false)
+  const [codesLoading, setCodesLoading] = useState(false)
   const [creating, setCreating] = useState(false)
   const [regenerating, setRegenerating] = useState(false)
   const [pendingRevoke, setPendingRevoke] = useState<BotInvite | null>(null)
+
+  // Right: parent chat
+  const [msgStudentId, setMsgStudentId] = useState("")
+  const [subscribers, setSubscribers] = useState<BotSubscriber[]>([])
+  const [messages, setMessages] = useState<ParentBotMessage[]>([])
+  const [msgLoading, setMsgLoading] = useState(false)
+  const [title, setTitle] = useState("")
+  const [body, setBody] = useState("")
+  const [sending, setSending] = useState(false)
   const [pendingRemove, setPendingRemove] = useState<BotSubscriber | null>(null)
 
   const sortedStudents = useMemo(
@@ -114,61 +260,103 @@ export default function TelegramBotSection() {
     [students],
   )
 
-  const studentName = useMemo(
-    () => students.find((s) => s.id === studentId)?.name ?? "",
-    [students, studentId],
+  const groupNameById = useMemo(
+    () => new Map(groups.map((g) => [g.id, g.name])),
+    [groups],
   )
 
-  const refresh = async (sid: string) => {
+  const activeClaim = useMemo(
+    () => claims.find((c) => c.status === "active") ?? null,
+    [claims],
+  )
+
+  const activeInvites = useMemo(
+    () => invites.filter((i) => i.status === "active"),
+    [invites],
+  )
+
+  const parentsConnected = subscribers.length > 0
+
+  const refreshCodes = async (sid: string) => {
     if (!sid) {
       setInvites([])
-      setSubscribers([])
       setClaims([])
       return
     }
-    setLoading(true)
+    setCodesLoading(true)
     try {
-      const [inv, subs, cls] = await Promise.all([
+      const [inv, cls] = await Promise.all([
         botApi.listInvites(sid),
-        botApi.listSubscribers(sid),
         botApi.listClaims(sid),
       ])
       setInvites(inv)
-      setSubscribers(subs)
       setClaims(cls)
     } catch (err) {
       toast({
-        title: "Could not load bot data",
-        description: err instanceof Error ? err.message : "Please try again.",
+        title: t("bot.loadError"),
+        description: err instanceof Error ? err.message : t("bot.tryAgain"),
         variant: "destructive",
       })
     } finally {
-      setLoading(false)
+      setCodesLoading(false)
+    }
+  }
+
+  const refreshMessages = async (sid: string) => {
+    if (!sid) {
+      setSubscribers([])
+      setMessages([])
+      return
+    }
+    setMsgLoading(true)
+    try {
+      // Load independently: history endpoint is newer and must not block parents list.
+      const subsResult = await botApi.listSubscribers(sid).catch((err: unknown) => {
+        toast({
+          title: t("bot.loadError"),
+          description: err instanceof Error ? err.message : t("bot.tryAgain"),
+          variant: "destructive",
+        })
+        return [] as BotSubscriber[]
+      })
+      setSubscribers(subsResult)
+
+      const history = await botApi.listParentMessages(sid).catch(() => [] as ParentBotMessage[])
+      setMessages(history)
+    } finally {
+      setMsgLoading(false)
     }
   }
 
   useEffect(() => {
-    void refresh(studentId)
+    void refreshCodes(codeStudentId)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [studentId])
+  }, [codeStudentId])
+
+  useEffect(() => {
+    void refreshMessages(msgStudentId)
+    setTitle("")
+    setBody("")
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [msgStudentId])
 
   const createInvite = async () => {
-    if (!studentId) {
-      toast({ title: "Pick a student first", variant: "destructive" })
+    if (!codeStudentId) {
+      toast({ title: t("bot.pickStudentFirst"), variant: "destructive" })
       return
     }
     setCreating(true)
     try {
-      const invite = await botApi.createInvite(studentId, Number(ttl))
+      const invite = await botApi.createInvite(codeStudentId, DEFAULT_TTL_HOURS)
       setInvites((prev) => [invite, ...prev])
       toast({
-        title: "Invite code generated",
-        description: `Code ${invite.code} — share it with the parent.`,
+        title: t("bot.inviteCreated"),
+        description: t("bot.inviteCreatedHint", { code: invite.code }),
       })
     } catch (err) {
       toast({
-        title: "Could not generate invite",
-        description: err instanceof Error ? err.message : "Please try again.",
+        title: t("bot.inviteCreateError"),
+        description: err instanceof Error ? err.message : t("bot.tryAgain"),
         variant: "destructive",
       })
     } finally {
@@ -177,22 +365,22 @@ export default function TelegramBotSection() {
   }
 
   const regenerateClaim = async () => {
-    if (!studentId) {
-      toast({ title: "Pick a student first", variant: "destructive" })
+    if (!codeStudentId) {
+      toast({ title: t("bot.pickStudentFirst"), variant: "destructive" })
       return
     }
     setRegenerating(true)
     try {
-      const res = await studentsApi.regenerateClaim(studentId)
-      await refresh(studentId)
+      const res = await studentsApi.regenerateClaim(codeStudentId)
+      await refreshCodes(codeStudentId)
       toast({
-        title: "New access code generated",
-        description: `Code ${res.code} — the student enters it in the bot.`,
+        title: t("bot.claimCreated"),
+        description: t("bot.claimCreatedHint", { code: res.code }),
       })
     } catch (err) {
       toast({
-        title: "Could not generate code",
-        description: err instanceof Error ? err.message : "Please try again.",
+        title: t("bot.claimCreateError"),
+        description: err instanceof Error ? err.message : t("bot.tryAgain"),
         variant: "destructive",
       })
     } finally {
@@ -200,15 +388,51 @@ export default function TelegramBotSection() {
     }
   }
 
-  const copyText = async (value: string, label = "Copied") => {
+  const copyCode = async (code: string) => {
     try {
-      await navigator.clipboard.writeText(value)
-      toast({ title: label })
+      await navigator.clipboard.writeText(code)
+      toast({ title: t("bot.codeCopied") })
     } catch {
-      toast({ title: "Could not copy", variant: "destructive" })
+      toast({ title: t("bot.copyError"), variant: "destructive" })
     }
   }
-  const copyCode = (code: string) => copyText(code, "Code copied")
+
+  const sendParentMessage = async () => {
+    if (!msgStudentId) {
+      toast({ title: t("bot.pickStudentFirst"), variant: "destructive" })
+      return
+    }
+    if (!parentsConnected) {
+      toast({ title: t("bot.noParentsToMessage"), variant: "destructive" })
+      return
+    }
+    const trimmedTitle = title.trim()
+    const trimmedBody = body.trim()
+    if (!trimmedTitle || !trimmedBody) {
+      toast({ title: t("bot.messageFieldsRequired"), variant: "destructive" })
+      return
+    }
+    setSending(true)
+    try {
+      const row = await botApi.sendParentMessage({
+        studentId: msgStudentId,
+        title: trimmedTitle,
+        message: trimmedBody,
+      })
+      setMessages((prev) => [row, ...prev])
+      setTitle("")
+      setBody("")
+      toast({ title: t("bot.messageSent") })
+    } catch (err) {
+      toast({
+        title: t("bot.messageSendError"),
+        description: err instanceof Error ? err.message : t("bot.tryAgain"),
+        variant: "destructive",
+      })
+    } finally {
+      setSending(false)
+    }
+  }
 
   const confirmRevoke = async () => {
     if (!pendingRevoke) return
@@ -217,11 +441,11 @@ export default function TelegramBotSection() {
     try {
       await botApi.revokeInvite(id)
       setInvites((prev) => prev.filter((i) => i.id !== id))
-      toast({ title: "Invite revoked" })
+      toast({ title: t("bot.inviteRevoked") })
     } catch (err) {
       toast({
-        title: "Could not revoke",
-        description: err instanceof Error ? err.message : "Please try again.",
+        title: t("bot.revokeError"),
+        description: err instanceof Error ? err.message : t("bot.tryAgain"),
         variant: "destructive",
       })
     }
@@ -234,307 +458,212 @@ export default function TelegramBotSection() {
     try {
       await botApi.removeSubscriber(id)
       setSubscribers((prev) => prev.filter((s) => s.id !== id))
-      toast({ title: "Subscriber removed" })
+      toast({ title: t("bot.subscriberRemoved") })
     } catch (err) {
       toast({
-        title: "Could not remove",
-        description: err instanceof Error ? err.message : "Please try again.",
+        title: t("bot.removeError"),
+        description: err instanceof Error ? err.message : t("bot.tryAgain"),
         variant: "destructive",
       })
     }
   }
 
   return (
-    <div className="space-y-5">
-      <div className="rounded-2xl border border-slate-200 bg-white px-4 py-4">
-        <div className="flex items-start gap-3">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-sky-500 to-blue-600 text-white shadow-sm">
-            <Send className="h-5 w-5" />
-          </span>
+    <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
+      {/* LEFT — codes */}
+      <section className="space-y-4 border border-slate-200 bg-white p-4 sm:p-5">
+        <div className="flex items-start justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold text-slate-900">Telegram bot</h2>
-            <p className="mt-0.5 text-sm text-slate-500">
-              Generate one-time invite codes so parents can subscribe to a student&apos;s
-              activity in the Telegram bot. Codes are single-use and expire automatically.
-            </p>
+            <h2 className="text-sm font-semibold text-slate-900">{t("bot.codesPanelTitle")}</h2>
+            <p className="mt-0.5 text-xs text-slate-500">{t("bot.codesPanelSubtitle")}</p>
           </div>
-        </div>
-      </div>
-
-      <Card className="border-slate-200">
-        <CardContent className="space-y-4 p-5">
-          <div className="grid gap-3 sm:grid-cols-[1fr_auto_auto] sm:items-end">
-            <div className="space-y-1.5">
-              <Label>Student</Label>
-              <Select value={studentId} onValueChange={setStudentId}>
-                <SelectTrigger>
-                  <SelectValue
-                    placeholder={students.length === 0 ? "No students yet" : "Pick a student"}
-                  />
-                </SelectTrigger>
-                <SelectContent>
-                  {sortedStudents.map((s) => (
-                    <SelectItem key={s.id} value={s.id}>
-                      {s.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1.5">
-              <Label>Valid for</Label>
-              <Select value={ttl} onValueChange={setTtl}>
-                <SelectTrigger className="sm:w-36">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {TTL_OPTIONS.map((o) => (
-                    <SelectItem key={o.value} value={o.value}>
-                      {o.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+          {codeStudentId ? (
             <Button
-              onClick={createInvite}
-              loading={creating}
-              disabled={!studentId}
-              className="gap-1.5 bg-sky-600 hover:bg-sky-700"
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="cursor-pointer"
+              onClick={() => void refreshCodes(codeStudentId)}
+              disabled={codesLoading}
+              aria-label={t("bot.refresh")}
             >
-              <Ticket className="h-4 w-4" />
-              Generate code
+              <RefreshCw
+                className={cn("h-4 w-4", codesLoading && "animate-spin")}
+                aria-hidden="true"
+              />
             </Button>
-          </div>
-          {studentName && (
-            <p className="text-xs text-slate-500">
-              Tell the parent to open the bot, press <b>Start</b>, and send the code.
-            </p>
-          )}
-        </CardContent>
-      </Card>
-
-      {!studentId ? (
-        <div className="rounded-xl border border-dashed border-slate-200 bg-white px-4 py-12 text-center">
-          <KeyRound className="mx-auto h-6 w-6 text-slate-300" />
-          <p className="mt-2 font-medium text-slate-900">Pick a student</p>
-          <p className="text-sm text-slate-500">
-            Choose a student to manage their invite codes and subscribers.
-          </p>
+          ) : null}
         </div>
-      ) : (
-        <div className="space-y-5">
-        {/* Student access codes */}
-        <Card className="border-slate-200">
-          <CardContent className="space-y-3 p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <KeyRound className="h-4 w-4 text-slate-500" />
-                <h3 className="text-sm font-semibold text-slate-900">
-                  Student access codes
-                  <span className="ml-1.5 text-slate-400">({claims.length})</span>
-                </h3>
-              </div>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={regenerateClaim}
-                loading={regenerating}
-                className="gap-1.5"
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-                New code
-              </Button>
-            </div>
-            <p className="text-[11px] text-slate-500">
-              A 6-digit one-time code the student enters in the bot to receive their
-              login and password. Generating a new code resets the student&apos;s password.
-            </p>
-            {loading && claims.length === 0 ? (
-              <p className="py-6 text-center text-sm text-slate-400">Loading…</p>
-            ) : claims.length === 0 ? (
-              <p className="py-6 text-center text-sm text-slate-400">
-                No access codes yet — generate one above.
-              </p>
-            ) : (
-              <ul className="space-y-2">
-                {claims.map((c) => {
-                  const meta = STATUS_META[c.status]
-                  return (
-                    <li
-                      key={c.id}
-                      className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-3"
-                    >
-                      <code className="rounded-lg bg-slate-900 px-2.5 py-1 font-mono text-sm font-bold tracking-[0.25em] text-white">
-                        {c.code}
-                      </code>
-                      <div className="min-w-0 flex-1">
-                        <span
-                          className={cn(
-                            "inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
-                            meta.cls,
-                          )}
-                        >
-                          {meta.label}
-                        </span>
-                        <p className="mt-0.5 text-[11px] text-slate-500">
-                          {c.status === "used"
-                            ? `Used ${formatDate(c.usedAt)}`
-                            : `Expires ${formatDate(c.expiresAt)}`}
-                        </p>
-                      </div>
-                      {c.status === "active" && (
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => copyCode(c.code)}
-                          aria-label="Copy code"
-                          className="h-8 w-8 text-slate-400 hover:text-slate-900"
-                        >
-                          <ClipboardCopy className="h-4 w-4" />
-                        </Button>
-                      )}
-                    </li>
-                  )
-                })}
-              </ul>
-            )}
-          </CardContent>
-        </Card>
 
-        <div className="grid gap-5 lg:grid-cols-2">
-          {/* Invites */}
-          <Card className="border-slate-200">
-            <CardContent className="space-y-3 p-5">
-              <div className="flex items-center gap-2">
-                <Ticket className="h-4 w-4 text-slate-500" />
-                <h3 className="text-sm font-semibold text-slate-900">
-                  Invite codes
-                  <span className="ml-1.5 text-slate-400">({invites.length})</span>
-                </h3>
+        <StudentCombobox
+          id="bot-code-student"
+          students={sortedStudents}
+          groupNameById={groupNameById}
+          value={codeStudentId}
+          onChange={setCodeStudentId}
+        />
+
+        {!codeStudentId ? (
+          <p className="border border-dashed border-slate-200 px-4 py-8 text-center text-sm text-slate-500">
+            {t("bot.pickStudentHint")}
+          </p>
+        ) : codesLoading && claims.length === 0 && invites.length === 0 ? (
+          <PanelSkeleton />
+        ) : (
+          <div className="divide-y divide-slate-100 border border-slate-200">
+            <div className="space-y-3 p-4">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-slate-900">
+                    {t("bot.studentCodeCardTitle")}
+                  </p>
+                  <p className="text-xs text-slate-500">{t("bot.studentCodeShort")}</p>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="shrink-0 cursor-pointer gap-1.5"
+                  onClick={regenerateClaim}
+                  loading={regenerating}
+                >
+                  <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+                  {activeClaim ? t("bot.regenerateStudentCode") : t("bot.generateStudentCode")}
+                </Button>
               </div>
-              {loading && invites.length === 0 ? (
-                <p className="py-6 text-center text-sm text-slate-400">Loading…</p>
-              ) : invites.length === 0 ? (
-                <p className="py-6 text-center text-sm text-slate-400">
-                  No codes yet — generate one above.
-                </p>
+              {activeClaim ? (
+                <CodeRow
+                  code={activeClaim.code}
+                  meta={t("bot.expiresAt", { time: formatRelativeTime(activeClaim.expiresAt) })}
+                  onCopy={() => void copyCode(activeClaim.code)}
+                  copyLabel={t("bot.copyCode")}
+                />
               ) : (
-                <ul className="space-y-2">
-                  {invites.map((inv) => {
-                    const meta = STATUS_META[inv.status]
-                    return (
-                      <li
-                        key={inv.id}
-                        className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-3"
-                      >
-                        <code className="rounded-lg bg-slate-900 px-2.5 py-1 font-mono text-sm font-bold tracking-widest text-white">
-                          {inv.code}
-                        </code>
-                        <div className="min-w-0 flex-1">
-                          <span
-                            className={cn(
-                              "inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
-                              meta.cls,
-                            )}
-                          >
-                            {meta.label}
-                          </span>
-                          <p className="mt-0.5 text-[11px] text-slate-500">
-                            {inv.status === "used"
-                              ? `Used ${formatDate(inv.usedAt)}${inv.parentName ? ` · ${inv.parentName}` : ""}`
-                              : `Expires ${formatDate(inv.expiresAt)}`}
-                          </p>
-                        </div>
-                        {inv.status === "active" && (
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => copyCode(inv.code)}
-                            aria-label="Copy code"
-                            className="h-8 w-8 text-slate-400 hover:text-slate-900"
-                          >
-                            <ClipboardCopy className="h-4 w-4" />
-                          </Button>
-                        )}
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => setPendingRevoke(inv)}
-                          aria-label="Revoke code"
-                          className="h-8 w-8 text-slate-400 hover:text-rose-600"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </li>
-                    )
-                  })}
+                <p className="text-xs text-slate-400">{t("bot.claimsEmptyHint")}</p>
+              )}
+            </div>
+
+            <div className="space-y-3 p-4">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-slate-900">
+                    {t("bot.parentCodeCardTitle")}
+                  </p>
+                  <p className="text-xs text-slate-500">{t("bot.parentCodeShort")}</p>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="shrink-0 cursor-pointer gap-1.5"
+                  onClick={createInvite}
+                  loading={creating}
+                >
+                  <Ticket className="h-3.5 w-3.5" aria-hidden="true" />
+                  {t("bot.generateParentCode")}
+                </Button>
+              </div>
+              {activeInvites.length === 0 ? (
+                <p className="text-xs text-slate-400">{t("bot.invitesEmptyHint")}</p>
+              ) : (
+                <ul className="divide-y divide-slate-100">
+                  {activeInvites.map((inv) => (
+                    <li key={inv.id}>
+                      <CodeRow
+                        code={inv.code}
+                        meta={t("bot.expiresAt", {
+                          time: formatRelativeTime(inv.expiresAt),
+                        })}
+                        onCopy={() => void copyCode(inv.code)}
+                        onRemove={() => setPendingRevoke(inv)}
+                        copyLabel={t("bot.copyCode")}
+                        removeLabel={t("bot.revokeInvite")}
+                      />
+                    </li>
+                  ))}
                 </ul>
               )}
-            </CardContent>
-          </Card>
+            </div>
+          </div>
+        )}
+      </section>
 
-          {/* Subscribers */}
-          <Card className="border-slate-200">
-            <CardContent className="space-y-3 p-5">
-              <div className="flex items-center gap-2">
-                <Users className="h-4 w-4 text-slate-500" />
-                <h3 className="text-sm font-semibold text-slate-900">
-                  Subscribed parents
+      {/* RIGHT — parent messaging */}
+      <section className="flex min-h-[420px] flex-col border border-slate-200 bg-white p-4 sm:p-5">
+        <div className="mb-4 flex items-start justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">{t("bot.parentsPanelTitle")}</h2>
+            <p className="mt-0.5 text-xs text-slate-500">{t("bot.parentsPanelSubtitle")}</p>
+          </div>
+          {msgStudentId ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="cursor-pointer"
+              onClick={() => void refreshMessages(msgStudentId)}
+              disabled={msgLoading}
+              aria-label={t("bot.refresh")}
+            >
+              <RefreshCw
+                className={cn("h-4 w-4", msgLoading && "animate-spin")}
+                aria-hidden="true"
+              />
+            </Button>
+          ) : null}
+        </div>
+
+        <StudentCombobox
+          id="bot-msg-student"
+          students={sortedStudents}
+          groupNameById={groupNameById}
+          value={msgStudentId}
+          onChange={setMsgStudentId}
+        />
+
+        {!msgStudentId ? (
+          <p className="mt-4 border border-dashed border-slate-200 px-4 py-8 text-center text-sm text-slate-500">
+            {t("bot.pickStudentForParents")}
+          </p>
+        ) : msgLoading && subscribers.length === 0 && messages.length === 0 ? (
+          <div className="mt-4">
+            <PanelSkeleton />
+          </div>
+        ) : (
+          <div className="mt-4 flex min-h-0 flex-1 flex-col gap-4">
+            <div>
+              <div className="mb-2 flex items-center gap-2">
+                <Users className="h-4 w-4 text-slate-400" aria-hidden="true" />
+                <p className="text-sm font-medium text-slate-900">
+                  {t("bot.parentsTitle")}
                   <span className="ml-1.5 text-slate-400">({subscribers.length})</span>
-                </h3>
+                </p>
               </div>
               {subscribers.length === 0 ? (
-                <p className="py-6 text-center text-sm text-slate-400">
-                  No parents subscribed yet.
+                <p className="border border-dashed border-slate-200 px-3 py-4 text-center text-xs text-slate-500">
+                  {t("bot.parentsEmptyHint")}
                 </p>
               ) : (
-                <ul className="space-y-2">
+                <ul className="divide-y divide-slate-100 border border-slate-200">
                   {subscribers.map((sub) => (
-                    <li
-                      key={sub.id}
-                      className="flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-3"
-                    >
-                      <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-sky-100 text-sky-700">
-                        <UserCheck className="h-4 w-4" />
-                      </span>
-                      <div className="min-w-0 flex-1 space-y-1.5">
-                        <div>
-                          <p className="truncate text-sm font-medium text-slate-900">
-                            {sub.parentName || "Parent"}
-                          </p>
-                          <p className="text-[11px] text-slate-500">
-                            Since {formatDate(sub.createdAt)}
-                          </p>
-                        </div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {sub.phone ? (
-                            <CopyChip
-                              icon={<Phone className="h-3 w-3" />}
-                              value={sub.phone}
-                              onCopy={() => copyText(sub.phone!, "Phone copied")}
-                            />
-                          ) : (
-                            <span className="inline-flex items-center gap-1 rounded-md bg-slate-50 px-2 py-1 text-[11px] text-slate-400">
-                              <Phone className="h-3 w-3" />
-                              No phone shared
-                            </span>
-                          )}
-                          {sub.username && (
-                            <CopyChip
-                              icon={<AtSign className="h-3 w-3" />}
-                              value={sub.username}
-                              onCopy={() => copyText(sub.username!, "Username copied")}
-                            />
-                          )}
-                        </div>
+                    <li key={sub.id} className="flex items-center gap-3 px-3 py-2">
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium text-slate-900">
+                          {sub.parentName || t("bot.parentFallback")}
+                        </p>
+                        <p className="truncate text-xs text-slate-500">
+                          {[sub.phone, sub.username].filter(Boolean).join(" · ") ||
+                            t("bot.subscribedSince", {
+                              time: formatRelativeTime(sub.createdAt),
+                            })}
+                        </p>
                       </div>
                       <Button
+                        type="button"
                         variant="ghost"
                         size="icon"
+                        className="h-8 w-8 shrink-0 cursor-pointer text-slate-400 hover:text-rose-600"
                         onClick={() => setPendingRemove(sub)}
-                        aria-label="Remove subscriber"
-                        className="h-8 w-8 shrink-0 text-slate-400 hover:text-rose-600"
+                        aria-label={t("bot.removeSubscriber")}
                       >
                         <Trash2 className="h-4 w-4" />
                       </Button>
@@ -542,28 +671,100 @@ export default function TelegramBotSection() {
                   ))}
                 </ul>
               )}
-            </CardContent>
-          </Card>
-        </div>
-        </div>
-      )}
+            </div>
+
+            <div className="space-y-2 border border-slate-200 p-3">
+              <p className="text-sm font-medium text-slate-900">{t("bot.composeMessage")}</p>
+              {!parentsConnected ? (
+                <p className="text-xs text-amber-700">{t("bot.connectParentsFirst")}</p>
+              ) : null}
+              <Input
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder={t("bot.messageTitlePlaceholder")}
+                disabled={!parentsConnected || sending}
+                maxLength={120}
+              />
+              <Textarea
+                value={body}
+                onChange={(e) => setBody(e.target.value)}
+                placeholder={t("bot.messageBodyPlaceholder")}
+                disabled={!parentsConnected || sending}
+                rows={3}
+                maxLength={2000}
+                className="resize-none"
+              />
+              <Button
+                type="button"
+                className="w-full cursor-pointer gap-1.5 sm:w-auto"
+                onClick={sendParentMessage}
+                loading={sending}
+                disabled={!parentsConnected}
+              >
+                <Send className="h-4 w-4" aria-hidden="true" />
+                {t("bot.sendToParents")}
+              </Button>
+            </div>
+
+            <div className="min-h-0 flex-1">
+              <div className="mb-2 flex items-center gap-2">
+                <MessageSquare className="h-4 w-4 text-slate-400" aria-hidden="true" />
+                <p className="text-sm font-medium text-slate-900">
+                  {t("bot.messageHistory")}
+                  <span className="ml-1.5 text-slate-400">({messages.length})</span>
+                </p>
+              </div>
+              {messages.length === 0 ? (
+                <p className="border border-dashed border-slate-200 px-3 py-6 text-center text-xs text-slate-500">
+                  {t("bot.messageHistoryEmpty")}
+                </p>
+              ) : (
+                <ul className="max-h-64 divide-y divide-slate-100 overflow-y-auto border border-slate-200">
+                  {messages.map((m) => (
+                    <li key={m.id} className="space-y-1 px-3 py-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="text-sm font-medium text-slate-900">{m.title}</p>
+                        <time
+                          className="shrink-0 text-[11px] tabular-nums text-slate-400"
+                          dateTime={m.createdAt}
+                        >
+                          {formatRelativeTime(m.createdAt)}
+                        </time>
+                      </div>
+                      <p className="whitespace-pre-wrap text-xs leading-relaxed text-slate-600">
+                        {m.message}
+                      </p>
+                      <p className="text-[11px] text-slate-400">
+                        {m.sentByName ? `${m.sentByName}` : t("bot.parentFallback")}
+                        {typeof m.parentCount === "number"
+                          ? ` · ${t("bot.sentToParentsCount", { n: m.parentCount })}`
+                          : ""}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        )}
+      </section>
 
       <AlertDialog open={!!pendingRevoke} onOpenChange={(o) => !o && setPendingRevoke(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Revoke this invite code?</AlertDialogTitle>
+            <AlertDialogTitle>{t("bot.revokeTitle")}</AlertDialogTitle>
             <AlertDialogDescription>
-              The code <b>{pendingRevoke?.code}</b> will stop working immediately.
+              {t("bot.revokeBody", { code: pendingRevoke?.code ?? "" })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter className="flex-row justify-end gap-2 sm:space-x-0">
             <AlertDialogAction
               onClick={confirmRevoke}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              className="cursor-pointer bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              Revoke
+              {t("bot.revokeConfirm")}
             </AlertDialogAction>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel className="cursor-pointer">{t("bot.cancel")}</AlertDialogCancel>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -571,20 +772,21 @@ export default function TelegramBotSection() {
       <AlertDialog open={!!pendingRemove} onOpenChange={(o) => !o && setPendingRemove(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Remove this subscriber?</AlertDialogTitle>
+            <AlertDialogTitle>{t("bot.removeTitle")}</AlertDialogTitle>
             <AlertDialogDescription>
-              {pendingRemove?.parentName || "This parent"} will stop receiving updates about the
-              student in Telegram.
+              {t("bot.removeBody", {
+                name: pendingRemove?.parentName || t("bot.parentFallback"),
+              })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter className="flex-row justify-end gap-2 sm:space-x-0">
             <AlertDialogAction
               onClick={confirmRemove}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              className="cursor-pointer bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              Remove
+              {t("bot.removeConfirm")}
             </AlertDialogAction>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel className="cursor-pointer">{t("bot.cancel")}</AlertDialogCancel>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

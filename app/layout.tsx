@@ -4,6 +4,7 @@ import { GeistSans } from "geist/font/sans"
 import { GeistMono } from "geist/font/mono"
 import { Analytics } from "@vercel/analytics/next"
 import { AuthProvider } from "@/lib/auth-context"
+import { I18nProvider } from "@/lib/i18n/i18n-provider"
 import { OrgBlockedGuard } from "@/components/org-blocked-guard"
 import { StudentWebBlockedGuard } from "@/components/student-web-blocked-guard"
 import { Toaster } from "@/components/ui/toaster"
@@ -45,11 +46,13 @@ export default function RootLayout({
         className={`font-sans ${GeistSans.variable} ${GeistMono.variable}`}
       >
         <AuthProvider>
-          <OrgBlockedGuard>
-            <StudentWebBlockedGuard>
-              <Suspense>{children}</Suspense>
-            </StudentWebBlockedGuard>
-          </OrgBlockedGuard>
+          <I18nProvider>
+            <OrgBlockedGuard>
+              <StudentWebBlockedGuard>
+                <Suspense>{children}</Suspense>
+              </StudentWebBlockedGuard>
+            </OrgBlockedGuard>
+          </I18nProvider>
         </AuthProvider>
         <Toaster />
         <Analytics />

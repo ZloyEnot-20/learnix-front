@@ -69,12 +69,14 @@ export function buildHomeworkStudentRows(
 
 export function hasSubmissionResults(sub?: HomeworkSubmission): boolean {
   if (!sub) return false
+  if (sub.status === "needs_retry") return true
   const attempt = sub.attempt
   if (attempt) {
     return (
       (attempt.totalQuestions ?? 0) > 0 ||
       (attempt.mistakes?.length ?? 0) > 0 ||
       (attempt.readingAnswers?.length ?? 0) > 0 ||
+      (attempt.items?.length ?? 0) > 0 ||
       attempt.timedOut ||
       attempt.failedDueToCheating ||
       typeof attempt.answeredCount === "number" ||

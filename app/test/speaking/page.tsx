@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
 import { useAuth } from "@/lib/auth-context"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 import { IELTSLogo } from "@/components/ielts-logo"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -19,6 +20,7 @@ interface TimeSlot {
 
 export default function SpeakingBookingPage() {
   const { user, isLoading } = useAuth()
+  const { t } = useI18n()
   const router = useRouter()
   const [selectedDate, setSelectedDate] = useState<Date | undefined>(new Date())
   const [selectedTime, setSelectedTime] = useState<string | null>(null)
@@ -59,13 +61,17 @@ export default function SpeakingBookingPage() {
 
   const handleBooking = () => {
     if (!selectedDate || !selectedTime) {
-      alert("Please select a date and time slot")
+      alert(t("testApp.selectSlot"))
       return
     }
 
     const slot = timeSlots.find((s) => s.time === selectedTime)
     alert(
-      `Booking confirmed!\n\nDate: ${selectedDate.toLocaleDateString()}\nTime: ${selectedTime}\nExaminer: ${slot?.examiner}\n\nYou will receive a confirmation email shortly.`,
+      t("testApp.bookingConfirmed", {
+        date: selectedDate.toLocaleDateString(),
+        time: selectedTime,
+        examiner: slot?.examiner ?? "",
+      }),
     )
     router.push("/dashboard")
   }
@@ -79,7 +85,7 @@ export default function SpeakingBookingPage() {
             <Link href="/dashboard">
               <Button variant="outline">
                 <ArrowLeft className="w-4 h-4 mr-2" />
-                Back to Dashboard
+                {t("common.backToDashboard")}
               </Button>
             </Link>
           </div>
@@ -90,29 +96,29 @@ export default function SpeakingBookingPage() {
             <CardHeader>
               <div className="flex items-center gap-3 mb-2">
                 <AlertCircle className="w-8 h-8 text-orange-500" />
-                <CardTitle>Complete Other Tests First</CardTitle>
+                <CardTitle>{t("testApp.speakingCompleteFirst")}</CardTitle>
               </div>
-              <CardDescription>
-                You need to complete the Reading, Listening, and Writing tests before booking a Speaking test session.
-              </CardDescription>
+              <CardDescription>{t("testApp.speakingCompleteHint")}</CardDescription>
             </CardHeader>
             <CardContent>
               <div className="space-y-3 mb-6">
                 <div className="flex items-center gap-2">
                   <CheckCircle2 className="w-5 h-5 text-green-600" />
-                  <span>Reading Test - Not Completed</span>
+                  <span>{t("testApp.readingNotDone")}</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <CheckCircle2 className="w-5 h-5 text-green-600" />
-                  <span>Listening Test - Not Completed</span>
+                  <span>{t("testApp.listeningNotDone")}</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <CheckCircle2 className="w-5 h-5 text-green-600" />
-                  <span>Writing Test - Not Completed</span>
+                  <span>{t("testApp.writingNotDone")}</span>
                 </div>
               </div>
               <Link href="/dashboard">
-                <Button className="w-full bg-primary hover:bg-primary/90">Go to Dashboard</Button>
+                <Button className="w-full bg-primary hover:bg-primary/90">
+                  {t("common.goToDashboard")}
+                </Button>
               </Link>
             </CardContent>
           </Card>
@@ -129,7 +135,7 @@ export default function SpeakingBookingPage() {
           <Link href="/dashboard">
             <Button variant="outline">
               <ArrowLeft className="w-4 h-4 mr-2" />
-              Back to Dashboard
+              {t("common.backToDashboard")}
             </Button>
           </Link>
         </div>
@@ -137,8 +143,8 @@ export default function SpeakingBookingPage() {
 
       <main className="container mx-auto px-6 py-8 max-w-6xl">
         <div className="mb-8">
-          <h1 className="text-3xl font-bold mb-2">Book Speaking Test Session</h1>
-          <p className="text-muted-foreground">Schedule a one-on-one speaking test with a certified IELTS examiner</p>
+          <h1 className="text-3xl font-bold mb-2">{t("testApp.speakingTitle")}</h1>
+          <p className="text-muted-foreground">{t("testApp.speakingSubtitle")}</p>
         </div>
 
         {/* Test Information */}
@@ -146,22 +152,22 @@ export default function SpeakingBookingPage() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Clock className="w-5 h-5" />
-              Speaking Test Information
+              {t("testApp.speakingInfo")}
             </CardTitle>
           </CardHeader>
           <CardContent>
             <div className="grid md:grid-cols-3 gap-4">
               <div>
-                <p className="text-sm text-muted-foreground">Duration</p>
-                <p className="font-semibold">11-14 minutes</p>
+                <p className="text-sm text-muted-foreground">{t("testApp.duration")}</p>
+                <p className="font-semibold">{t("testApp.durationValue")}</p>
               </div>
               <div>
-                <p className="text-sm text-muted-foreground">Format</p>
-                <p className="font-semibold">3 parts (Interview, Speech, Discussion)</p>
+                <p className="text-sm text-muted-foreground">{t("testApp.format")}</p>
+                <p className="font-semibold">{t("testApp.formatValue")}</p>
               </div>
               <div>
-                <p className="text-sm text-muted-foreground">Mode</p>
-                <p className="font-semibold">Video Call</p>
+                <p className="text-sm text-muted-foreground">{t("testApp.mode")}</p>
+                <p className="font-semibold">{t("testApp.modeValue")}</p>
               </div>
             </div>
           </CardContent>
@@ -171,8 +177,8 @@ export default function SpeakingBookingPage() {
           {/* Calendar Section */}
           <Card>
             <CardHeader>
-              <CardTitle>Select Date</CardTitle>
-              <CardDescription>Choose a date for your speaking test</CardDescription>
+              <CardTitle>{t("testApp.selectDate")}</CardTitle>
+              <CardDescription>{t("testApp.selectDateHint")}</CardDescription>
             </CardHeader>
             <CardContent className="flex justify-center">
               <Calendar
@@ -188,9 +194,11 @@ export default function SpeakingBookingPage() {
           {/* Time Slots Section */}
           <Card>
             <CardHeader>
-              <CardTitle>Available Time Slots</CardTitle>
+              <CardTitle>{t("testApp.availableSlots")}</CardTitle>
               <CardDescription>
-                {selectedDate ? selectedDate.toLocaleDateString() : "Select a date to view available slots"}
+                {selectedDate
+                  ? selectedDate.toLocaleDateString()
+                  : t("testApp.selectDateForSlots")}
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -224,11 +232,11 @@ export default function SpeakingBookingPage() {
                         </div>
                         {slot.available ? (
                           <Badge variant="secondary" className="bg-green-100 text-green-700">
-                            Available
+                            {t("testApp.available")}
                           </Badge>
                         ) : (
                           <Badge variant="secondary" className="bg-gray-200 text-gray-600">
-                            Booked
+                            {t("testApp.booked")}
                           </Badge>
                         )}
                       </div>
@@ -238,7 +246,7 @@ export default function SpeakingBookingPage() {
               ) : (
                 <div className="text-center py-12 text-muted-foreground">
                   <Calendar className="w-12 h-12 mx-auto mb-3 opacity-50" />
-                  <p>Please select a date to view available time slots</p>
+                  <p>{t("testApp.selectDatePrompt")}</p>
                 </div>
               )}
             </CardContent>
@@ -249,25 +257,25 @@ export default function SpeakingBookingPage() {
         {selectedDate && selectedTime && (
           <Card className="mt-8 border-primary">
             <CardHeader>
-              <CardTitle>Booking Summary</CardTitle>
+              <CardTitle>{t("testApp.bookingSummary")}</CardTitle>
             </CardHeader>
             <CardContent>
               <div className="grid md:grid-cols-3 gap-6 mb-6">
                 <div>
-                  <p className="text-sm text-muted-foreground mb-1">Date</p>
+                  <p className="text-sm text-muted-foreground mb-1">{t("testApp.date")}</p>
                   <p className="font-semibold">{selectedDate.toLocaleDateString()}</p>
                 </div>
                 <div>
-                  <p className="text-sm text-muted-foreground mb-1">Time</p>
+                  <p className="text-sm text-muted-foreground mb-1">{t("testApp.timeLabel")}</p>
                   <p className="font-semibold">{selectedTime}</p>
                 </div>
                 <div>
-                  <p className="text-sm text-muted-foreground mb-1">Examiner</p>
+                  <p className="text-sm text-muted-foreground mb-1">{t("testApp.examiner")}</p>
                   <p className="font-semibold">{timeSlots.find((s) => s.time === selectedTime)?.examiner}</p>
                 </div>
               </div>
               <Button onClick={handleBooking} className="w-full bg-primary hover:bg-primary/90 h-12 text-lg">
-                Confirm Booking
+                {t("testApp.confirmBooking")}
               </Button>
             </CardContent>
           </Card>
@@ -276,29 +284,29 @@ export default function SpeakingBookingPage() {
         {/* Important Notes */}
         <Card className="mt-8">
           <CardHeader>
-            <CardTitle>Important Notes</CardTitle>
+            <CardTitle>{t("testApp.importantNotes")}</CardTitle>
           </CardHeader>
           <CardContent>
             <ul className="space-y-2 text-sm">
               <li className="flex items-start gap-2">
                 <span className="text-primary mt-1">•</span>
-                <span>Please join the video call 5 minutes before your scheduled time</span>
+                <span>{t("testApp.noteJoin")}</span>
               </li>
               <li className="flex items-start gap-2">
                 <span className="text-primary mt-1">•</span>
-                <span>Ensure you have a stable internet connection and a quiet environment</span>
+                <span>{t("testApp.noteConnection")}</span>
               </li>
               <li className="flex items-start gap-2">
                 <span className="text-primary mt-1">•</span>
-                <span>You can reschedule or cancel up to 24 hours before your appointment</span>
+                <span>{t("testApp.noteReschedule")}</span>
               </li>
               <li className="flex items-start gap-2">
                 <span className="text-primary mt-1">•</span>
-                <span>A confirmation email with the video call link will be sent to you</span>
+                <span>{t("testApp.noteEmail")}</span>
               </li>
               <li className="flex items-start gap-2">
                 <span className="text-primary mt-1">•</span>
-                <span>Have a valid ID ready for verification at the start of the test</span>
+                <span>{t("testApp.noteId")}</span>
               </li>
             </ul>
           </CardContent>

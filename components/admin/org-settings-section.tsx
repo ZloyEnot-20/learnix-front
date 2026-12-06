@@ -9,6 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Separator } from "@/components/ui/separator"
 import { Camera, CheckCircle2, Mic, ShieldAlert, Sparkles, XCircle } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 
 function SettingsGroupLabel({ children }: { children: React.ReactNode }) {
   return (
@@ -87,6 +88,7 @@ function OrgSettingsSkeleton() {
 }
 
 export default function OrgSettingsSection() {
+  const { t } = useI18n()
   const [allowScreenshots, setAllowScreenshots] = useState(false)
   const [entryTestAutocomplete, setEntryTestAutocomplete] = useState(false)
   const [failHomeworkOnAppExit, setFailHomeworkOnAppExit] = useState(true)
@@ -111,11 +113,11 @@ export default function OrgSettingsSection() {
         speechStatus ? Boolean(speechStatus.online && speechStatus.loaded) : false,
       )
     } catch {
-      setError("Failed to load settings. Make sure the backend is running.")
+      setError(t("settings.error.load"))
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [t])
 
   useEffect(() => {
     void load()
@@ -133,7 +135,7 @@ export default function OrgSettingsSection() {
       setFailHomeworkOnAppExit(updated.failHomeworkOnAppExit !== false)
     } catch {
       setAllowScreenshots(previous)
-      setError("Could not save settings. Please try again.")
+      setError(t("settings.error.save"))
     } finally {
       setSavingKey(null)
     }
@@ -151,7 +153,7 @@ export default function OrgSettingsSection() {
       setFailHomeworkOnAppExit(updated.failHomeworkOnAppExit !== false)
     } catch {
       setEntryTestAutocomplete(previous)
-      setError("Could not save settings. Please try again.")
+      setError(t("settings.error.save"))
     } finally {
       setSavingKey(null)
     }
@@ -169,7 +171,7 @@ export default function OrgSettingsSection() {
       setFailHomeworkOnAppExit(updated.failHomeworkOnAppExit !== false)
     } catch {
       setFailHomeworkOnAppExit(previous)
-      setError("Could not save settings. Please try again.")
+      setError(t("settings.error.save"))
     } finally {
       setSavingKey(null)
     }
@@ -191,11 +193,11 @@ export default function OrgSettingsSection() {
 
       <Card className="gap-0 py-0 shadow-none">
         <CardContent className="px-4 py-3">
-          <SettingsGroupLabel>Mobile app</SettingsGroupLabel>
+          <SettingsGroupLabel>{t("settings.group.mobile")}</SettingsGroupLabel>
           <SettingsRow
             icon={<Camera className="h-4 w-4" />}
-            title="Allow screenshots"
-            description="Block screenshots during homework on mobile."
+            title={t("settings.allowScreenshots")}
+            description={t("settings.allowScreenshotsDesc")}
             htmlFor="allow-screenshots"
             control={
               <Switch
@@ -212,8 +214,8 @@ export default function OrgSettingsSection() {
           <SettingsRow
             icon={<ShieldAlert className="h-4 w-4 text-rose-600" />}
             iconClassName="bg-rose-50"
-            title="Fail homework on app exit"
-            description="When off, leaving the app only flags the session for review — homework is not auto-failed."
+            title={t("settings.failOnExit")}
+            description={t("settings.failOnExitDesc")}
             htmlFor="fail-homework-on-app-exit"
             control={
               <Switch
@@ -227,12 +229,12 @@ export default function OrgSettingsSection() {
 
           <Separator className="my-2" />
 
-          <SettingsGroupLabel>Entry test</SettingsGroupLabel>
+          <SettingsGroupLabel>{t("settings.group.entryTest")}</SettingsGroupLabel>
           <SettingsRow
             icon={<Sparkles className="h-4 w-4 text-amber-600" />}
             iconClassName="bg-amber-50"
-            title="Autocomplete button"
-            description="Quick-fill answers for demos and internal testing."
+            title={t("settings.autocomplete")}
+            description={t("settings.autocompleteDesc")}
             htmlFor="entry-test-autocomplete"
             control={
               <Switch
@@ -246,11 +248,11 @@ export default function OrgSettingsSection() {
 
           <Separator className="my-2" />
 
-          <SettingsGroupLabel>Speech recognition</SettingsGroupLabel>
+          <SettingsGroupLabel>{t("settings.group.speech")}</SettingsGroupLabel>
           <SettingsRow
             icon={<Mic className="h-4 w-4" />}
-            title="Whisper service"
-            description="Transcribes speaking recordings after submission."
+            title={t("settings.whisper")}
+            description={t("settings.whisperDesc")}
             control={
               <span
                 className={cn(
@@ -265,7 +267,7 @@ export default function OrgSettingsSection() {
                 ) : (
                   <XCircle className="h-3 w-3" />
                 )}
-                {speechOk ? "Online" : "Offline"}
+                {speechOk ? t("common.online") : t("common.offline")}
               </span>
             }
           />

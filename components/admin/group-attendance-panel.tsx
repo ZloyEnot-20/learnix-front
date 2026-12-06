@@ -19,48 +19,85 @@ import { MonthPicker } from "@/components/ui/month-picker"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { TableSkeleton } from "./skeletons"
 import { groupsApi, lessonsApi } from "@/lib/api"
-import { filterLessonsForSchedule, lessonMatchesSchedule, normalizeWeekdays, scheduledDatesInMonth, weekdayFromDate, weekdayFullLabel } from "@/lib/lesson-schedule"
+import { filterLessonsForSchedule, lessonMatchesSchedule, normalizeWeekdays, scheduledDatesInMonth, weekdayFromDate } from "@/lib/lesson-schedule"
 import { LessonScheduleDisplay } from "@/components/lesson-schedule-display"
 import type { AttendanceRecord, AttendanceStatus, Group, LessonSession, Student } from "@/lib/admin-storage"
 import { useToast } from "@/hooks/use-toast"
 import { cn } from "@/lib/utils"
+import { useI18n } from "@/lib/i18n/i18n-provider"
+import type { Locale } from "@/lib/i18n/locales"
 
-const STATUS_OPTIONS: {
-  value: AttendanceStatus
-  label: string
-  short: string
-  cls: string
-  activeCls: string
-}[] = [
-  {
-    value: "present",
-    label: "Present",
-    short: "P",
+const STATUS_STYLE: Record<
+  AttendanceStatus,
+  { shortKey: string; labelKey: string; cls: string; activeCls: string }
+> = {
+  present: {
+    shortKey: "attendance.status.short.P",
+    labelKey: "attendance.status.present",
     cls: "text-emerald-700 border-emerald-200 hover:bg-emerald-50",
     activeCls: "bg-emerald-600 text-white border-emerald-600",
   },
-  {
-    value: "late",
-    label: "Late",
-    short: "L",
+  late: {
+    shortKey: "attendance.status.short.L",
+    labelKey: "attendance.status.late",
     cls: "text-amber-700 border-amber-200 hover:bg-amber-50",
     activeCls: "bg-amber-500 text-white border-amber-500",
   },
-  {
-    value: "excused",
-    label: "Excused",
-    short: "E",
+  excused: {
+    shortKey: "attendance.status.short.E",
+    labelKey: "attendance.status.excused",
     cls: "text-sky-700 border-sky-200 hover:bg-sky-50",
     activeCls: "bg-sky-600 text-white border-sky-600",
   },
-  {
-    value: "absent",
-    label: "Absent",
-    short: "A",
+  absent: {
+    shortKey: "attendance.status.short.A",
+    labelKey: "attendance.status.absent",
     cls: "text-rose-700 border-rose-200 hover:bg-rose-50",
     activeCls: "bg-rose-600 text-white border-rose-600",
   },
-]
+}
+
+const STATUS_ORDER: AttendanceStatus[] = ["present", "late", "excused", "absent"]
+
+const CALENDAR_WEEKDAYS = [1, 2, 3, 4, 5, 6, 0] as const
+
+const WEEKDAY_SHORT_KEY: Record<number, string> = {
+  0: "attendance.weekday.sun",
+  1: "attendance.weekday.mon",
+  2: "attendance.weekday.tue",
+  3: "attendance.weekday.wed",
+  4: "attendance.weekday.thu",
+  5: "attendance.weekday.fri",
+  6: "attendance.weekday.sat",
+}
+
+const WEEKDAY_FULL_KEY: Record<number, string> = {
+  0: "attendance.weekday.full.sun",
+  1: "attendance.weekday.full.mon",
+  2: "attendance.weekday.full.tue",
+  3: "attendance.weekday.full.wed",
+  4: "attendance.weekday.full.thu",
+  5: "attendance.weekday.full.fri",
+  6: "attendance.weekday.full.sat",
+}
+
+function localeDateTag(locale: Locale): string {
+  return locale === "uz" ? "uz-UZ" : locale === "ru" ? "ru-RU" : "en-US"
+}
+
+function formatLessonDateDisplay(
+  date: string,
+  locale: Locale,
+  weekdayName: string,
+): string {
+  const [y, m, d] = date.split("-").map(Number)
+  const dt = new Date(y, m - 1, d)
+  const datePart = new Intl.DateTimeFormat(localeDateTag(locale), {
+    month: "short",
+    day: "numeric",
+  }).format(dt)
+  return `${weekdayName}, ${datePart}`
+}
 
 function currentMonth(): string {
   const now = new Date()
@@ -102,15 +139,6 @@ function lessonDraftIsDirty(
     if (draftStatus !== savedStatus || draftNotesValue !== savedNotesValue) return true
   }
   return false
-}
-
-function formatLessonDate(date: string): string {
-  const [y, m, d] = date.split("-").map(Number)
-  return new Date(y, m - 1, d).toLocaleDateString("en-US", {
-    weekday: "long",
-    month: "short",
-    day: "numeric",
-  })
 }
 
 function pickDefaultDate(
@@ -184,7 +212,19 @@ export function GroupAttendancePanel({
   onLessonsChanged,
   onGroupScheduleChanged,
 }: GroupAttendancePanelProps) {
+  const { t, locale } = useI18n()
   const { toast } = useToast()
+
+  const weekdayFull = useCallback(
+    (day: number) => t(WEEKDAY_FULL_KEY[day] ?? WEEKDAY_FULL_KEY[0]),
+    [t],
+  )
+
+  const formatLessonDate = useCallback(
+    (date: string) =>
+      formatLessonDateDisplay(date, locale, weekdayFull(weekdayFromDate(date))),
+    [locale, weekdayFull],
+  )
   const [month, setMonth] = useState(currentMonth)
   const [lessons, setLessons] = useState<LessonSession[]>([])
   const [loading, setLoading] = useState(true)
@@ -282,8 +322,8 @@ export function GroupAttendancePanel({
       )
     } catch (err) {
       toast({
-        title: "Could not load lessons",
-        description: err instanceof Error ? err.message : "Please try again.",
+        title: t("attendance.toast.loadFailed"),
+        description: err instanceof Error ? err.message : t("homework.common.pleaseTryAgain"),
         variant: "destructive",
       })
       setLessons([])
@@ -291,7 +331,7 @@ export function GroupAttendancePanel({
     } finally {
       setLoading(false)
     }
-  }, [group.id, activeWeekdays, month, scheduleKey, scheduleRevision, toast])
+  }, [group.id, activeWeekdays, month, scheduleKey, scheduleRevision, toast, t])
 
   useEffect(() => {
     void loadLessons()
@@ -378,7 +418,7 @@ export function GroupAttendancePanel({
   }
 
   const createWeekday = weekdayFromDate(createDate)
-  const createWeekdayLabel = weekdayFullLabel(createWeekday)
+  const createWeekdayLabel = weekdayFull(createWeekday)
   const weekdayAlreadyScheduled = activeWeekdays.includes(createWeekday)
 
   const handleCreate = async () => {
@@ -415,15 +455,16 @@ export function GroupAttendancePanel({
         }
         setLessons(sorted)
         if (!lesson) {
-          throw new Error("Could not create lessons for this weekday")
+          toast({ title: t("attendance.toast.createWeekdayFailed"), variant: "destructive" })
+          return
         }
         setShowCreate(false)
         setSelectedDate(createDate)
         onLessonsChanged?.()
         toast({
           title: wasAlreadyScheduled
-            ? "Weekly lessons ready"
-            : `${createWeekdayLabel} added to schedule`,
+            ? t("attendance.toast.weeklyReady")
+            : t("attendance.toast.weekdayAdded", { weekday: createWeekdayLabel }),
         })
         return
       }
@@ -437,11 +478,11 @@ export function GroupAttendancePanel({
       setShowCreate(false)
       setSelectedDate(createDate)
       onLessonsChanged?.()
-      toast({ title: "Lesson created" })
+      toast({ title: t("attendance.toast.lessonCreated") })
     } catch (err) {
       toast({
-        title: "Could not create lesson",
-        description: err instanceof Error ? err.message : "Please try again.",
+        title: t("attendance.toast.createFailed"),
+        description: err instanceof Error ? err.message : t("homework.common.pleaseTryAgain"),
         variant: "destructive",
       })
     } finally {
@@ -453,11 +494,11 @@ export function GroupAttendancePanel({
     if (!selectedLesson || selectedLesson.canceled) return
     if (!lessonDraftIsDirty(selectedLesson, draftTopic, draftNotes, draftAttendance, students)) return
     if (!draftTopic.trim()) {
-      toast({ title: "Topic is required", variant: "destructive" })
+      toast({ title: t("attendance.toast.topicRequired"), variant: "destructive" })
       return
     }
     if (!draftAttendance.every((row) => row.status)) {
-      toast({ title: "Select attendance for every student", variant: "destructive" })
+      toast({ title: t("attendance.toast.selectAll"), variant: "destructive" })
       return
     }
 
@@ -472,11 +513,13 @@ export function GroupAttendancePanel({
       })
       setLessons((prev) => prev.map((l) => (l.id === updated.id ? updated : l)))
       onLessonsChanged?.()
-      toast({ title: isUpdate ? "Attendance updated" : "Attendance saved" })
+      toast({
+        title: isUpdate ? t("attendance.toast.updated") : t("attendance.toast.saved"),
+      })
     } catch (err) {
       toast({
-        title: "Could not save",
-        description: err instanceof Error ? err.message : "Please try again.",
+        title: t("attendance.toast.saveFailed"),
+        description: err instanceof Error ? err.message : t("homework.common.pleaseTryAgain"),
         variant: "destructive",
       })
     } finally {
@@ -494,7 +537,7 @@ export function GroupAttendancePanel({
     if (!selectedLesson) return
     const comment = cancelComment.trim()
     if (!comment) {
-      toast({ title: "Cancellation comment is required", variant: "destructive" })
+      toast({ title: t("attendance.toast.commentRequired"), variant: "destructive" })
       return
     }
     setCanceling(true)
@@ -506,11 +549,11 @@ export function GroupAttendancePanel({
       setLessons((prev) => prev.map((l) => (l.id === updated.id ? updated : l)))
       setShowCancel(false)
       onLessonsChanged?.()
-      toast({ title: "Lesson canceled" })
+      toast({ title: t("attendance.toast.canceled") })
     } catch (err) {
       toast({
-        title: "Could not cancel lesson",
-        description: err instanceof Error ? err.message : "Please try again.",
+        title: t("attendance.toast.cancelFailed"),
+        description: err instanceof Error ? err.message : t("homework.common.pleaseTryAgain"),
         variant: "destructive",
       })
     } finally {
@@ -532,11 +575,11 @@ export function GroupAttendancePanel({
       const updated = await lessonsApi.update(selectedLesson.id, { canceled: false })
       setLessons((prev) => prev.map((l) => (l.id === updated.id ? updated : l)))
       onLessonsChanged?.()
-      toast({ title: "Lesson restored" })
+      toast({ title: t("attendance.toast.restored") })
     } catch (err) {
       toast({
-        title: "Could not restore lesson",
-        description: err instanceof Error ? err.message : "Please try again.",
+        title: t("attendance.toast.restoreFailed"),
+        description: err instanceof Error ? err.message : t("homework.common.pleaseTryAgain"),
         variant: "destructive",
       })
     } finally {
@@ -560,13 +603,13 @@ export function GroupAttendancePanel({
       toast({
         title:
           deleteScope === "weekday-future"
-            ? `${result.deletedCount} lessons deleted`
-            : "Lesson deleted",
+            ? t("attendance.toast.deletedN", { n: result.deletedCount })
+            : t("attendance.toast.deleted"),
       })
     } catch (err) {
       toast({
-        title: "Could not delete lesson",
-        description: err instanceof Error ? err.message : "Please try again.",
+        title: t("attendance.toast.deleteFailed"),
+        description: err instanceof Error ? err.message : t("homework.common.pleaseTryAgain"),
         variant: "destructive",
       })
     } finally {
@@ -575,7 +618,7 @@ export function GroupAttendancePanel({
   }
 
   const deleteWeekdayLabel = selectedLesson
-    ? weekdayFullLabel(weekdayFromDate(selectedLesson.date))
+    ? weekdayFull(weekdayFromDate(selectedLesson.date))
     : ""
 
   const setStudentStatus = (studentId: string, status: AttendanceStatus) => {
@@ -624,10 +667,10 @@ export function GroupAttendancePanel({
             <div>
               <CardTitle className="flex items-center gap-2 text-base">
                 <CalendarDays className="h-4 w-4 text-violet-600" />
-                Lessons & attendance
+                {t("attendance.panel.title")}
               </CardTitle>
               <CardDescription className="mt-1">
-                Select a day on the calendar, then mark attendance for each student.
+                {t("attendance.panel.description")}
               </CardDescription>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -637,7 +680,7 @@ export function GroupAttendancePanel({
                 onClick={() => openCreateDialog()}
               >
                 <Plus className="h-3.5 w-3.5 mr-1" />
-                Extra lesson
+                {t("attendance.panel.extraLesson")}
               </Button>
             </div>
           </div>
@@ -670,9 +713,9 @@ export function GroupAttendancePanel({
               ) : (
                 <div className="rounded-lg border border-slate-200 bg-slate-50/50 p-2.5">
                   <div className="mb-2 grid grid-cols-7 gap-0.5 text-center text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                    {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => (
-                      <div key={d} className="h-6 leading-6">
-                        {d}
+                    {CALENDAR_WEEKDAYS.map((day) => (
+                      <div key={day} className="h-6 leading-6">
+                        {t(WEEKDAY_SHORT_KEY[day])}
                       </div>
                     ))}
                   </div>
@@ -698,12 +741,12 @@ export function GroupAttendancePanel({
                           type="button"
                           title={
                             isCanceled
-                              ? "Lesson canceled"
+                              ? t("attendance.day.canceled")
                               : attendanceMarked
-                                ? "Attendance marked"
+                                ? t("attendance.day.marked")
                                 : isLessonDay
-                                  ? "Attendance not marked yet"
-                                  : "No lesson"
+                                  ? t("attendance.day.notMarked")
+                                  : t("attendance.day.noLesson")
                           }
                           onClick={() => void selectDay(cell.date!)}
                           className={cn(
@@ -762,18 +805,18 @@ export function GroupAttendancePanel({
               ) : !selectedDate ? (
                 <div className="flex min-h-[220px] flex-col items-center justify-center gap-2 px-4 py-10 text-center text-sm text-slate-500">
                   <CalendarDays className="h-8 w-8 text-slate-300" />
-                  <p className="font-medium text-slate-700">Select a lesson day</p>
+                  <p className="font-medium text-slate-700">{t("attendance.empty.selectDay")}</p>
                   <p className="text-xs text-slate-400">
                     {hasSchedule
-                      ? "Click a highlighted day on the calendar."
-                      : "Set weekdays in Edit group, or add an extra lesson."}
+                      ? t("attendance.empty.clickHighlighted")
+                      : t("attendance.empty.setWeekdays")}
                   </p>
                 </div>
               ) : !selectedLesson ? (
                 <div className="flex min-h-[220px] flex-col items-center justify-center gap-4 px-4 py-10 sm:flex-row sm:justify-between sm:px-8">
                   <div className="text-center sm:text-left">
                     <p className="font-medium text-slate-700">{formatLessonDate(selectedDate)}</p>
-                    <p className="mt-1 text-xs text-slate-400">No lesson for this day yet.</p>
+                    <p className="mt-1 text-xs text-slate-400">{t("attendance.empty.noLessonYet")}</p>
                   </div>
                   <Button
                     size="sm"
@@ -781,13 +824,13 @@ export function GroupAttendancePanel({
                     className="shrink-0 bg-primary hover:bg-primary/90"
                   >
                     <Plus className="h-3.5 w-3.5 mr-1" />
-                    Add lesson?
+                    {t("attendance.empty.addLesson")}
                   </Button>
                 </div>
               ) : students.length === 0 ? (
                 <div className="flex min-h-[220px] flex-col items-center justify-center gap-2 px-4 py-10 text-center text-sm text-slate-500">
                   <UserX className="h-8 w-8 text-slate-300" />
-                  <p>No students in this group.</p>
+                  <p>{t("attendance.empty.noStudents")}</p>
                 </div>
               ) : (
                 <>
@@ -797,10 +840,13 @@ export function GroupAttendancePanel({
                         {formatLessonDate(selectedDate)}
                       </p>
                       {selectedLesson.canceled ? (
-                        <p className="text-xs font-medium text-rose-600">Lesson canceled</p>
+                        <p className="text-xs font-medium text-rose-600">{t("attendance.lessonCanceled")}</p>
                       ) : (
                         <p className="text-xs text-slate-500">
-                          {presentCount}/{draftAttendance.length} present or late
+                          {t("attendance.presentOrLate", {
+                            n: presentCount,
+                            total: draftAttendance.length,
+                          })}
                         </p>
                       )}
                     </div>
@@ -813,7 +859,7 @@ export function GroupAttendancePanel({
                           loading={restoring}
                         >
                           <RotateCcw className="h-3.5 w-3.5 mr-1" />
-                          Restore lesson
+                          {t("attendance.restoreLesson")}
                         </Button>
                       ) : (
                         <Button
@@ -823,7 +869,7 @@ export function GroupAttendancePanel({
                           className="text-slate-600 hover:text-slate-800 hover:bg-slate-100"
                         >
                           <Ban className="h-3.5 w-3.5 mr-1" />
-                          Lesson canceled
+                          {t("attendance.markCanceled")}
                         </Button>
                       )}
                       {!selectedLesson.canceled ? (
@@ -835,7 +881,7 @@ export function GroupAttendancePanel({
                           className="bg-primary hover:bg-primary/90"
                         >
                           <Save className="h-3.5 w-3.5 mr-1" />
-                          {attendanceAlreadySaved ? "Update" : "Save"}
+                          {attendanceAlreadySaved ? t("attendance.update") : t("attendance.save")}
                         </Button>
                       ) : null}
                       <Button
@@ -845,7 +891,7 @@ export function GroupAttendancePanel({
                         className="text-rose-600 hover:text-rose-700 hover:bg-rose-50"
                       >
                         <Trash2 className="h-3.5 w-3.5 mr-1" />
-                        Delete
+                        {t("common.delete")}
                       </Button>
                     </div>
                   </div>
@@ -853,7 +899,7 @@ export function GroupAttendancePanel({
                   {selectedLesson.canceled ? (
                     <div className="border-b border-rose-100 bg-rose-50/60 px-4 py-3">
                       <p className="text-xs font-semibold uppercase tracking-wide text-rose-600">
-                        Cancellation comment
+                        {t("attendance.cancellationComment")}
                       </p>
                       <p className="mt-1 text-sm text-slate-700">{selectedLesson.cancelReason}</p>
                     </div>
@@ -862,27 +908,27 @@ export function GroupAttendancePanel({
                   <div className="grid gap-3 border-b border-slate-100 px-4 py-3 sm:grid-cols-2">
                     <div className="space-y-1">
                       <Label htmlFor={`topic-${selectedLesson.id}`} className="text-xs">
-                        Topic *
+                        {t("attendance.topicRequired")}
                       </Label>
                       <Input
                         id={`topic-${selectedLesson.id}`}
                         value={draftTopic}
                         onChange={(e) => setDraftTopic(e.target.value)}
-                        placeholder="Lesson topic"
+                        placeholder={t("attendance.topicPlaceholder")}
                         className="h-8 text-sm"
                         disabled={attendanceLocked}
                       />
                     </div>
                     <div className="space-y-1 sm:col-span-2">
                       <Label htmlFor={`notes-${selectedLesson.id}`} className="text-xs">
-                        Notes
+                        {t("attendance.notes")}
                       </Label>
                       <Textarea
                         id={`notes-${selectedLesson.id}`}
                         rows={2}
                         value={draftNotes}
                         onChange={(e) => setDraftNotes(e.target.value)}
-                        placeholder="Homework, materials…"
+                        placeholder={t("attendance.notesPlaceholder")}
                         className="text-sm"
                         disabled={attendanceLocked}
                       />
@@ -898,7 +944,7 @@ export function GroupAttendancePanel({
                         className="bg-emerald-600 text-white hover:bg-emerald-700"
                       >
                         <Check className="h-3.5 w-3.5 mr-1" />
-                        All present
+                        {t("attendance.allPresent")}
                       </Button>
                     </div>
                   ) : null}
@@ -907,9 +953,9 @@ export function GroupAttendancePanel({
                     <table className="w-full text-sm">
                       <thead>
                         <tr className="border-b border-slate-100 bg-slate-50/60 text-left text-[10px] uppercase tracking-wider text-slate-500">
-                          <th className="py-2.5 px-4 font-semibold">Student</th>
-                          <th className="py-2.5 px-4 font-semibold">Status</th>
-                          <th className="py-2.5 px-4 font-semibold">Note</th>
+                          <th className="py-2.5 px-4 font-semibold">{t("attendance.col.student")}</th>
+                          <th className="py-2.5 px-4 font-semibold">{t("attendance.col.status")}</th>
+                          <th className="py-2.5 px-4 font-semibold">{t("attendance.col.note")}</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -930,7 +976,7 @@ export function GroupAttendancePanel({
                                   </div>
                                   <div className="min-w-0">
                                     <p className="truncate font-medium text-slate-900 text-sm">
-                                      {student?.name ?? "Unknown"}
+                                      {student?.name ?? t("attendance.unknownStudent")}
                                     </p>
                                     {student?.login && (
                                       <p className="truncate text-[11px] text-slate-400">
@@ -942,29 +988,32 @@ export function GroupAttendancePanel({
                               </td>
                               <td className="py-2.5 px-4">
                                 <div className="flex flex-wrap gap-1">
-                                  {STATUS_OPTIONS.map((opt) => (
-                                    <button
-                                      key={opt.value}
-                                      type="button"
-                                      title={opt.label}
-                                      disabled={attendanceLocked}
-                                      onClick={() => setStudentStatus(row.studentId, opt.value)}
-                                      className={cn(
-                                        "h-7 min-w-[1.75rem] rounded-md border px-1.5 text-[11px] font-semibold transition-colors",
-                                        row.status === opt.value ? opt.activeCls : opt.cls,
-                                        attendanceLocked && "cursor-not-allowed",
-                                      )}
-                                    >
-                                      {opt.short}
-                                    </button>
-                                  ))}
+                                  {STATUS_ORDER.map((value) => {
+                                    const opt = STATUS_STYLE[value]
+                                    return (
+                                      <button
+                                        key={value}
+                                        type="button"
+                                        title={t(opt.labelKey)}
+                                        disabled={attendanceLocked}
+                                        onClick={() => setStudentStatus(row.studentId, value)}
+                                        className={cn(
+                                          "h-7 min-w-[1.75rem] rounded-md border px-1.5 text-[11px] font-semibold transition-colors",
+                                          row.status === value ? opt.activeCls : opt.cls,
+                                          attendanceLocked && "cursor-not-allowed",
+                                        )}
+                                      >
+                                        {t(opt.shortKey)}
+                                      </button>
+                                    )
+                                  })}
                                 </div>
                               </td>
                               <td className="py-2.5 px-4">
                                 <Input
                                   value={row.notes ?? ""}
                                   onChange={(e) => setStudentNote(row.studentId, e.target.value)}
-                                  placeholder="Optional"
+                                  placeholder={t("attendance.noteOptional")}
                                   className="h-8 text-xs max-w-[180px]"
                                   disabled={attendanceLocked}
                                 />
@@ -985,14 +1034,14 @@ export function GroupAttendancePanel({
       <Dialog open={showCreate} onOpenChange={setShowCreate}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Add lesson</DialogTitle>
+            <DialogTitle>{t("attendance.create.title")}</DialogTitle>
             <DialogDescription>
-              {formatLessonDate(createDate)} — choose how often this lesson should repeat.
+              {t("attendance.create.desc", { date: formatLessonDate(createDate) })}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
             <div className="space-y-1.5">
-              <Label htmlFor="lesson-date">Date</Label>
+              <Label htmlFor="lesson-date">{t("attendance.create.date")}</Label>
               <Input
                 id="lesson-date"
                 type="date"
@@ -1002,7 +1051,7 @@ export function GroupAttendancePanel({
             </div>
 
             <div className="space-y-2">
-              <Label>Repeat</Label>
+              <Label>{t("attendance.create.repeat")}</Label>
               <RadioGroup
                 value={createRecurrence}
                 onValueChange={(v) => setCreateRecurrence(v as LessonRecurrence)}
@@ -1019,8 +1068,8 @@ export function GroupAttendancePanel({
                 >
                   <RadioGroupItem value="once" id="recurrence-once" className="mt-0.5" />
                   <div>
-                    <p className="text-sm font-medium text-slate-900">This date only</p>
-                    <p className="text-xs text-slate-500">One extra lesson, not part of the weekly schedule.</p>
+                    <p className="text-sm font-medium text-slate-900">{t("attendance.create.onceTitle")}</p>
+                    <p className="text-xs text-slate-500">{t("attendance.create.onceHint")}</p>
                   </div>
                 </label>
                 <label
@@ -1035,12 +1084,12 @@ export function GroupAttendancePanel({
                   <RadioGroupItem value="weekly" id="recurrence-weekly" className="mt-0.5" />
                   <div>
                     <p className="text-sm font-medium text-slate-900">
-                      Every week on {createWeekdayLabel}
+                      {t("attendance.create.weeklyTitle", { weekday: createWeekdayLabel })}
                     </p>
                     <p className="text-xs text-slate-500">
                       {weekdayAlreadyScheduled
-                        ? `Fills all ${createWeekdayLabel}s in this month from the group schedule.`
-                        : `Adds ${createWeekdayLabel} to the group schedule and creates lessons each week.`}
+                        ? t("attendance.create.weeklyHintScheduled", { weekday: createWeekdayLabel })
+                        : t("attendance.create.weeklyHintAdd", { weekday: createWeekdayLabel })}
                     </p>
                   </div>
                 </label>
@@ -1048,21 +1097,21 @@ export function GroupAttendancePanel({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="lesson-topic">Topic (optional)</Label>
+              <Label htmlFor="lesson-topic">{t("attendance.create.topicOptional")}</Label>
               <Input
                 id="lesson-topic"
                 value={createTopic}
                 onChange={(e) => setCreateTopic(e.target.value)}
-                placeholder="e.g. Speaking practice"
+                placeholder={t("attendance.create.topicPlaceholder")}
               />
             </div>
           </div>
           <DialogFooter className="flex-row justify-end gap-2 sm:space-x-0">
             <Button onClick={handleCreate} loading={creating} className="bg-primary hover:bg-primary/90">
-              Create
+              {t("common.create")}
             </Button>
             <Button variant="outline" onClick={() => setShowCreate(false)}>
-              Cancel
+              {t("common.cancel")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1071,15 +1120,15 @@ export function GroupAttendancePanel({
       <Dialog open={showDelete} onOpenChange={setShowDelete}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Delete lesson</DialogTitle>
+            <DialogTitle>{t("attendance.delete.title")}</DialogTitle>
             <DialogDescription>
               {selectedLesson
-                ? `${formatLessonDate(selectedLesson.date)} — choose what to remove.`
-                : "Choose what to remove."}
+                ? t("attendance.delete.desc", { date: formatLessonDate(selectedLesson.date) })
+                : t("attendance.delete.descSimple")}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
-            <Label>Scope</Label>
+            <Label>{t("attendance.delete.scope")}</Label>
             <RadioGroup
               value={deleteScope}
               onValueChange={(v) => setDeleteScope(v as LessonDeleteScope)}
@@ -1096,10 +1145,8 @@ export function GroupAttendancePanel({
               >
                 <RadioGroupItem value="single" id="delete-single" className="mt-0.5" />
                 <div>
-                  <p className="text-sm font-medium text-slate-900">Only this lesson</p>
-                  <p className="text-xs text-slate-500">
-                    Removes attendance for this date only. Other lessons stay.
-                  </p>
+                  <p className="text-sm font-medium text-slate-900">{t("attendance.delete.singleTitle")}</p>
+                  <p className="text-xs text-slate-500">{t("attendance.delete.singleHint")}</p>
                 </div>
               </label>
               <label
@@ -1114,11 +1161,9 @@ export function GroupAttendancePanel({
                 <RadioGroupItem value="weekday-future" id="delete-weekday-future" className="mt-0.5" />
                 <div>
                   <p className="text-sm font-medium text-slate-900">
-                    This and all future {deleteWeekdayLabel} lessons
+                    {t("attendance.delete.futureTitle", { weekday: deleteWeekdayLabel })}
                   </p>
-                  <p className="text-xs text-slate-500">
-                    Deletes this lesson and every later lesson on the same weekday in the group.
-                  </p>
+                  <p className="text-xs text-slate-500">{t("attendance.delete.futureHint")}</p>
                 </div>
               </label>
             </RadioGroup>
@@ -1129,10 +1174,10 @@ export function GroupAttendancePanel({
               onClick={handleDeleteLesson}
               loading={deleting}
             >
-              Delete
+              {t("common.delete")}
             </Button>
             <Button variant="outline" onClick={() => setShowDelete(false)}>
-              Cancel
+              {t("common.cancel")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1141,21 +1186,21 @@ export function GroupAttendancePanel({
       <Dialog open={showCancel} onOpenChange={setShowCancel}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Lesson canceled</DialogTitle>
+            <DialogTitle>{t("attendance.cancel.title")}</DialogTitle>
             <DialogDescription>
               {selectedLesson
-                ? `${formatLessonDate(selectedLesson.date)} — explain why the lesson did not take place.`
-                : "Explain why the lesson did not take place."}
+                ? t("attendance.cancel.desc", { date: formatLessonDate(selectedLesson.date) })
+                : null}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-1.5">
-            <Label htmlFor="cancel-comment">Comment *</Label>
+            <Label htmlFor="cancel-comment">{t("attendance.cancel.commentRequired")}</Label>
             <Textarea
               id="cancel-comment"
               rows={3}
               value={cancelComment}
               onChange={(e) => setCancelComment(e.target.value)}
-              placeholder="e.g. Teacher ill, public holiday, room unavailable…"
+              placeholder={t("attendance.cancel.placeholder")}
               className="text-sm"
             />
           </div>
@@ -1166,10 +1211,10 @@ export function GroupAttendancePanel({
               disabled={!cancelComment.trim()}
               className="bg-slate-700 hover:bg-slate-800"
             >
-              Apply
+              {t("attendance.cancel.apply")}
             </Button>
             <Button variant="outline" onClick={() => setShowCancel(false)}>
-              Back
+              {t("attendance.cancel.back")}
             </Button>
           </DialogFooter>
         </DialogContent>

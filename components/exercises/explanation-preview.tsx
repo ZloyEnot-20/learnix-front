@@ -2,6 +2,7 @@
 
 import Image from "next/image"
 import { Download, Sparkles } from "lucide-react"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 
 /**
  * Coming-soon preview for the topic Explanation tab.
@@ -9,6 +10,7 @@ import { Download, Sparkles } from "lucide-react"
  * can see what the section will look like once written.
  */
 export default function ExplanationPreview() {
+  const { t } = useI18n()
   const imgSrc = "/materials/word-order-adjective-order.png"
 
   const handleDownload = () => {
@@ -24,17 +26,13 @@ export default function ExplanationPreview() {
     <div className="mx-auto w-full max-w-[896px] space-y-4">
       <div className="flex items-center gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3">
         <Sparkles className="h-4 w-4 text-amber-600" />
-        <p className="text-sm text-amber-900">
-          <span className="font-semibold">Coming soon.</span> A detailed
-          written explanation with rules, examples and infographics will live
-          here. Below is a preview of the format.
-        </p>
+        <p className="text-sm text-amber-900">{t("exercises.explanationBanner")}</p>
       </div>
 
       <article className="relative overflow-hidden rounded-2xl bg-white shadow-sm">
         <span className="absolute right-4 top-4 inline-flex items-center gap-1 rounded-full bg-slate-900 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white shadow-sm">
           <Sparkles className="h-3 w-3" />
-          Soon
+          {t("common.soon")}
         </span>
 
         <div className="p-6 md:p-8">

@@ -24,6 +24,7 @@ export function parseDigits(input: string): number {
 }
 
 /** Human-friendly last login for admin tables. */
+/** @deprecated Prefer useI18n().formatRelativeTime for localized UI. */
 export function formatLastLogin(iso: string | null | undefined): string {
   if (!iso) return "Never"
   const date = new Date(iso)

@@ -21,19 +21,25 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import {
+  Atom,
   BookMarked,
   BookOpen,
   BookOpenText,
+  Calculator,
   ChevronLeft,
   ChevronRight,
   Clock,
   Eye,
   FileText,
+  FlaskConical,
   Folder,
   Headphones,
   Infinity,
+  Languages,
+  Leaf,
   ListChecks,
   Mic,
+  Monitor,
   PenLine,
   Search,
   SpellCheck,
@@ -114,9 +120,10 @@ import {
 } from "@/lib/ielts-exercises"
 import type { Group } from "@/lib/admin-storage"
 import { groupMemberCount } from "@/lib/admin-storage"
-import { homeworkApi } from "@/lib/api"
+import { homeworkApi, subjectsApi, type Subject } from "@/lib/api"
 import { useAdminData } from "@/lib/admin-data-context"
 import { selectableGroups } from "@/lib/entry-test-group"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 import { useToast } from "@/hooks/use-toast"
 import { LevelFolderCardsSkeleton } from "./skeletons"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -176,15 +183,51 @@ interface SubjectFolder {
   cls: string
 }
 
-/** Subject folders inside CEFR levels. IELTS skills live under the IELTS folder. */
-const CEFR_SUBJECT_FOLDERS: SubjectFolder[] = [
-  { id: "grammar", label: "Grammar", icon: SpellCheck, cls: "bg-amber-100 text-amber-800 ring-amber-200/70" },
-  { id: "vocabulary", label: "Vocabulary", icon: BookMarked, cls: "bg-violet-100 text-violet-700 ring-violet-200/70" },
-  { id: "reading", label: "Reading", icon: BookOpen, cls: "bg-sky-100 text-sky-700 ring-sky-200/70" },
-  { id: "podcasts", label: "Podcasts", icon: Headphones, cls: "bg-indigo-100 text-indigo-700 ring-indigo-200/70" },
-  { id: "speaking", label: "Speaking", icon: Mic, cls: "bg-sky-100 text-sky-700 ring-sky-200/70" },
-  { id: "writing", label: "Writing", icon: PenLine, cls: "bg-emerald-100 text-emerald-700 ring-emerald-200/70" },
+/** Skill folders inside CEFR levels (English only). IELTS skills live under the IELTS folder. */
+const CEFR_SUBJECT_FOLDER_DEFS: Omit<SubjectFolder, "label">[] = [
+  { id: "grammar", icon: SpellCheck, cls: "bg-amber-100 text-amber-800 ring-amber-200/70" },
+  { id: "vocabulary", icon: BookMarked, cls: "bg-violet-100 text-violet-700 ring-violet-200/70" },
+  { id: "reading", icon: BookOpen, cls: "bg-sky-100 text-sky-700 ring-sky-200/70" },
+  { id: "podcasts", icon: Headphones, cls: "bg-indigo-100 text-indigo-700 ring-indigo-200/70" },
+  { id: "speaking", icon: Mic, cls: "bg-sky-100 text-sky-700 ring-sky-200/70" },
+  { id: "writing", icon: PenLine, cls: "bg-emerald-100 text-emerald-700 ring-emerald-200/70" },
 ]
+
+/** Grade / collection folders for non-English curriculum subjects. */
+const GENERAL_GRADE_FOLDERS: { key: string; label: string; cls: string }[] = [
+  { key: "g1", label: "Grade 1", cls: "bg-emerald-100 text-emerald-700 ring-emerald-200/70" },
+  { key: "g2", label: "Grade 2", cls: "bg-lime-100 text-lime-800 ring-lime-200/70" },
+  { key: "g3", label: "Grade 3", cls: "bg-sky-100 text-sky-700 ring-sky-200/70" },
+  { key: "g4", label: "Grade 4", cls: "bg-cyan-100 text-cyan-800 ring-cyan-200/70" },
+  { key: "g5", label: "Grade 5", cls: "bg-amber-100 text-amber-800 ring-amber-200/70" },
+  { key: "g6", label: "Grade 6", cls: "bg-orange-100 text-orange-800 ring-orange-200/70" },
+  { key: "g7", label: "Grade 7", cls: "bg-rose-100 text-rose-700 ring-rose-200/70" },
+  { key: "g8", label: "Grade 8", cls: "bg-violet-100 text-violet-700 ring-violet-200/70" },
+  { key: "g9", label: "Grade 9", cls: "bg-purple-100 text-purple-700 ring-purple-200/70" },
+  { key: "collection", label: "Collection", cls: "bg-slate-100 text-slate-700 ring-slate-200/70" },
+]
+
+function curriculumIcon(subject: Subject): React.ComponentType<{ className?: string }> {
+  const key = (subject.key ?? "").toLowerCase()
+  if (subject.isEnglish || key === "english") return Languages
+  if (key === "math" || key === "mathematics") return Calculator
+  if (key === "physics") return Atom
+  if (key === "chemistry") return FlaskConical
+  if (key === "biology") return Leaf
+  if (key === "it") return Monitor
+  return BookMarked
+}
+
+function curriculumAccent(subject: Subject): string {
+  const key = (subject.key ?? "").toLowerCase()
+  if (subject.isEnglish || key === "english") return "bg-sky-100 text-sky-700 ring-sky-200/70"
+  if (key === "math" || key === "mathematics") return "bg-violet-100 text-violet-700 ring-violet-200/70"
+  if (key === "physics") return "bg-indigo-100 text-indigo-700 ring-indigo-200/70"
+  if (key === "chemistry") return "bg-emerald-100 text-emerald-700 ring-emerald-200/70"
+  if (key === "biology") return "bg-lime-100 text-lime-800 ring-lime-200/70"
+  if (key === "it") return "bg-slate-100 text-slate-700 ring-slate-200/70"
+  return "bg-amber-100 text-amber-800 ring-amber-200/70"
+}
 
 function levelBadgeClass(level: string): string {
   const key = level.split(/[-–]/)[0].trim().toUpperCase()
@@ -305,6 +348,62 @@ export default function ExercisesSection({
   onHomeworkAssigned,
 }: ExercisesSectionProps) {
   const { toast } = useToast()
+  const { t, locale } = useI18n()
+  const CEFR_SUBJECT_FOLDERS: SubjectFolder[] = useMemo(
+    () =>
+      CEFR_SUBJECT_FOLDER_DEFS.map((f) => ({
+        ...f,
+        label: t(`exercises.cat.${f.id}`),
+      })),
+    [t],
+  )
+  const GENERAL_GRADE_FOLDERS_I18N = useMemo(
+    () =>
+      GENERAL_GRADE_FOLDERS.map((f) => ({
+        ...f,
+        label: t(`exercises.grade.${f.key}`),
+      })),
+    [t],
+  )
+  const LEVELS_I18N = useMemo(
+    () =>
+      LEVELS.map((l) => ({
+        ...l,
+        label: t(
+          ({
+            A1: "exercises.cefr.beginner",
+            A2: "exercises.cefr.elementary",
+            B1: "exercises.cefr.intermediate",
+            B2: "exercises.cefr.upperIntermediate",
+            C1: "exercises.cefr.advanced",
+          } as Record<string, string>)[l.key] ?? "exercises.cefr.other",
+        ),
+      })),
+    [t],
+  )
+  const difficultyMeta = useMemo(
+    () =>
+      (Object.keys(DIFFICULTY_META) as (keyof typeof DIFFICULTY_META)[]).reduce(
+        (acc, key) => {
+          acc[key] = { ...DIFFICULTY_META[key], label: t(`exercises.difficulty.${key}`) }
+          return acc
+        },
+        {} as typeof DIFFICULTY_META,
+      ),
+    [t],
+  )
+  const levelLabels = useMemo(
+    () => ({
+      A1: t("exercises.cefr.beginner"),
+      A2: t("exercises.cefr.elementary"),
+      B1: t("exercises.cefr.intermediate"),
+      B2: t("exercises.cefr.upperIntermediate"),
+      C1: t("exercises.cefr.advanced"),
+      C2: t("exercises.cefr.expert"),
+      Other: t("exercises.cefr.other"),
+    }),
+    [t],
+  )
   const {
     groups,
     exercises,
@@ -312,6 +411,11 @@ export default function ExercisesSection({
     exercisesReady,
   } = useAdminData()
   const assignableGroups = useMemo(() => selectableGroups(groups), [groups])
+
+  /** Org curriculum subject (English, Math, …) — first navigation step. */
+  const [curriculumSubjects, setCurriculumSubjects] = useState<Subject[]>([])
+  const [curriculumLoading, setCurriculumLoading] = useState(true)
+  const [selectedCurriculum, setSelectedCurriculum] = useState<Subject | null>(null)
 
   const [selectedLevel, setSelectedLevel] = useState<string | null>(null)
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null)
@@ -328,6 +432,44 @@ export default function ExercisesSection({
   const [bulkAssignOpen, setBulkAssignOpen] = useState(false)
   const [bulkAssignItems, setBulkAssignItems] = useState<AssignableExercisePayload[]>([])
   const loading = !exercisesReady
+
+  useEffect(() => {
+    let cancelled = false
+    setCurriculumLoading(true)
+    subjectsApi
+      .list()
+      .then((rows) => {
+        if (!cancelled) {
+          setCurriculumSubjects(rows.filter((s) => !s.isHidden).sort((a, b) => a.sortOrder - b.sortOrder))
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setCurriculumSubjects([])
+      })
+      .finally(() => {
+        if (!cancelled) setCurriculumLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const curriculumLabel = (s: Subject) =>
+    locale === "ru" ? s.nameRu : locale === "en" ? s.nameEn : s.nameUz
+
+  const resetInsideCurriculum = () => {
+    setSelectedLevel(null)
+    setSelectedCategory(null)
+    setSelectedTopic(null)
+    setLevelSearch("")
+  }
+
+  const exitCurriculum = () => {
+    setSelectedCurriculum(null)
+    resetInsideCurriculum()
+  }
+
+  const isEnglishCurriculum = selectedCurriculum?.isEnglish === true
 
   const openBulkAssign = (items: AssignableExercisePayload[]) => {
     setBulkAssignItems(items)
@@ -448,7 +590,7 @@ export default function ExercisesSection({
       if (!topicsByLevel.has(lvl)) topicsByLevel.set(lvl, [])
       topicsByLevel.get(lvl)!.push(t)
     }
-    return LEVELS.map(({ key, label }) => {
+    return LEVELS_I18N.map(({ key, label }) => {
       const list = topicsByLevel.get(key) ?? []
       return {
         level: key,
@@ -552,8 +694,163 @@ export default function ExercisesSection({
     return { query, topics, exercises: exerciseHits, podcasts: podcastHits }
   }, [deferredSearch, grammarTopics, exercises, podcasts])
 
-  // ─── Level folders view (top level) ──────────────────────────────────────
-  if (!selectedTopic && !selectedLevel) {
+  // ─── Curriculum subject picker (English, Math, …) ────────────────────────
+  if (!selectedCurriculum) {
+    return (
+      <div className="space-y-6">
+        {curriculumLoading ? (
+          <section className="space-y-4">
+            <div className="space-y-2">
+              <Skeleton className="h-6 w-48" />
+              <Skeleton className="h-4 w-80" />
+            </div>
+            <LevelFolderCardsSkeleton count={6} />
+          </section>
+        ) : curriculumSubjects.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-slate-200 bg-white px-4 py-12 text-center">
+            <p className="font-medium text-slate-900">{t("exercises.empty.noSubjects")}</p>
+            <p className="text-sm text-slate-500">
+              {t("exercises.empty.noSubjectsHint")}
+            </p>
+          </div>
+        ) : (
+          <section className="space-y-4">
+            <div>
+              <h2 className="text-lg font-semibold text-slate-900">{t("exercises.chooseSubject")}</h2>
+              <p className="text-sm text-slate-500">{t("exercises.chooseSubjectHint")}</p>
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {curriculumSubjects.map((subject) => {
+                const Icon = curriculumIcon(subject)
+                const accent = curriculumAccent(subject)
+                return (
+                  <button
+                    key={subject.id}
+                    type="button"
+                    onClick={() => {
+                      resetInsideCurriculum()
+                      setSelectedCurriculum(subject)
+                    }}
+                    className="group flex cursor-pointer items-start gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md sm:p-5"
+                  >
+                    <span
+                      aria-hidden
+                      className={cn(
+                        "flex h-12 w-12 shrink-0 items-center justify-center rounded-xl shadow-sm ring-1",
+                        accent,
+                      )}
+                    >
+                      <Icon className="h-6 w-6" />
+                    </span>
+                    <div className="min-w-0 pt-0.5">
+                      <h3 className="text-base font-semibold text-slate-900">
+                        {curriculumLabel(subject)}
+                      </h3>
+                      <p className="mt-0.5 text-xs text-slate-500">
+                        {subject.isEnglish
+                          ? t("exercises.englishLevelsHint")
+                          : t("exercises.schoolLevelsHint")}
+                      </p>
+                    </div>
+                  </button>
+                )
+              })}
+            </div>
+          </section>
+        )}
+      </div>
+    )
+  }
+
+  // ─── Non-English: grade / collection folders ─────────────────────────────
+  if (!isEnglishCurriculum && !selectedTopic && !selectedLevel) {
+    return (
+      <div className="space-y-5">
+        <Breadcrumbs
+          items={[
+            { label: t("nav.exercises"), onClick: exitCurriculum },
+            { label: curriculumLabel(selectedCurriculum) },
+          ]}
+        />
+        <div>
+          <h2 className="text-lg font-semibold text-slate-900">{t("exercises.chooseLevel")}</h2>
+          <p className="text-sm text-slate-500">
+            Open a grade folder or the collection to browse topics for{" "}
+            {curriculumLabel(selectedCurriculum)}.
+          </p>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={exitCurriculum}
+          className="gap-1.5 border-slate-300 bg-white text-slate-700 shadow-sm hover:bg-slate-50 hover:text-slate-900"
+        >
+          <ChevronLeft className="h-4 w-4" />
+          {t("exercises.back")}
+        </Button>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {GENERAL_GRADE_FOLDERS_I18N.map((folder) => (
+            <LevelFolderCard
+              key={folder.key}
+              level={folder.key}
+              label={folder.label}
+              topicCount={0}
+              exerciseCount={0}
+              questionCount={0}
+              colorCls={folder.cls}
+              onOpen={() => setSelectedLevel(folder.key)}
+            />
+          ))}
+        </div>
+      </div>
+    )
+  }
+
+  if (!isEnglishCurriculum && !selectedTopic && selectedLevel) {
+    const grade =
+      GENERAL_GRADE_FOLDERS.find((f) => f.key === selectedLevel)?.label ?? selectedLevel
+    return (
+      <div className="space-y-5">
+        <Breadcrumbs
+          items={[
+            { label: t("nav.exercises"), onClick: exitCurriculum },
+            {
+              label: curriculumLabel(selectedCurriculum),
+              onClick: () => setSelectedLevel(null),
+            },
+            { label: grade },
+          ]}
+        />
+        <div>
+          <h2 className="text-2xl font-bold text-slate-900">{grade}</h2>
+          <p className="mt-1 text-sm text-slate-500">
+            {curriculumLabel(selectedCurriculum)} · topic folders
+          </p>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => setSelectedLevel(null)}
+          className="gap-1.5 border-slate-300 bg-white text-slate-700 shadow-sm hover:bg-slate-50 hover:text-slate-900"
+        >
+          <ChevronLeft className="h-4 w-4" />
+          {t("exercises.back")}
+        </Button>
+        <div className="rounded-xl border border-dashed border-slate-200 bg-white px-4 py-12 text-center">
+          <p className="font-medium text-slate-900">{t("exercises.comingSoon")}</p>
+          <p className="text-sm text-slate-500">
+            Topic folders for {curriculumLabel(selectedCurriculum)} · {grade} have not been added
+            yet.
+          </p>
+        </div>
+      </div>
+    )
+  }
+
+  // ─── English: CEFR / IELTS level folders ─────────────────────────────────
+  if (isEnglishCurriculum && !selectedTopic && !selectedLevel) {
     const query = searchHits.query
     const topicResults = searchHits.topics
     const exerciseResults = searchHits.exercises
@@ -561,6 +858,12 @@ export default function ExercisesSection({
     const totalMatches = podcastResults.length + topicResults.length + exerciseResults.length
     return (
       <div className="space-y-6">
+        <Breadcrumbs
+          items={[
+            { label: t("nav.exercises"), onClick: exitCurriculum },
+            { label: curriculumLabel(selectedCurriculum) },
+          ]}
+        />
         {loading ? (
           <section className="space-y-4">
             <div className="space-y-2">
@@ -572,23 +875,35 @@ export default function ExercisesSection({
           </section>
         ) : levelFolders.length === 0 ? (
           <div className="rounded-xl border border-dashed border-slate-200 bg-white px-4 py-12 text-center">
-            <p className="font-medium text-slate-900">No exercises yet</p>
+            <p className="font-medium text-slate-900">{t("exercises.empty.noExercises")}</p>
             <p className="text-sm text-slate-500">
-              Add exercises to grammar storage to see topic cards here.
+              {t("exercises.empty.noExercisesHint")}
             </p>
           </div>
         ) : (
           <section className="space-y-4">
             <div className="space-y-3">
-              <div>
-                <h2 className="text-lg font-semibold text-slate-900">
-                  {query ? "Search results" : "Choose a level"}
-                </h2>
-                <p className="text-sm text-slate-500">
-                  {query
-                    ? `${totalMatches} result${totalMatches === 1 ? "" : "s"} matching “${levelSearch.trim()}”`
-                    : "Topics are organised into folders by CEFR level. Open a folder to see its topics."}
-                </p>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-semibold text-slate-900">
+                    {query ? t("exercises.searchResults") : t("exercises.chooseLevel")}
+                  </h2>
+                  <p className="text-sm text-slate-500">
+                    {query
+                      ? t("exercises.search.resultsMatching", { n: totalMatches, q: levelSearch.trim() })
+                      : t("exercises.foldersHint")}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={exitCurriculum}
+                  className="gap-1.5 border-slate-300 bg-white text-slate-700 shadow-sm hover:bg-slate-50 hover:text-slate-900"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                  {t("exercises.subjects")}
+                </Button>
               </div>
               <div className="w-full sm:max-w-md">
                 <div className="relative">
@@ -596,7 +911,7 @@ export default function ExercisesSection({
                   <Input
                     value={levelSearch}
                     onChange={(e) => setLevelSearch(e.target.value)}
-                    placeholder="Search folders & exercises…"
+                    placeholder={t("exercises.searchPlaceholder")}
                     className="pl-9"
                   />
                 </div>
@@ -611,7 +926,7 @@ export default function ExercisesSection({
             {query ? (
               totalMatches === 0 ? (
                 <div className="rounded-xl border border-dashed border-slate-200 bg-white px-4 py-12 text-center duration-200 animate-in fade-in-0">
-                  <p className="font-medium text-slate-900">Nothing found</p>
+                  <p className="font-medium text-slate-900">{t("exercises.search.nothingFound")}</p>
                   <p className="text-sm text-slate-500">
                     Try a different word, or clear the search to browse by level.
                   </p>
@@ -658,7 +973,7 @@ export default function ExercisesSection({
                   {exerciseResults.length > 0 && (
                     <div className="space-y-2.5 duration-300 animate-in fade-in-0 slide-in-from-bottom-1">
                       <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                        Exercises · {exerciseResults.length}
+                        {t("exercises.search.exercisesCount", { n: exerciseResults.length })}
                       </h3>
                       <ExerciseAssignTable
                         rows={exerciseResults.map((ex) =>
@@ -748,8 +1063,8 @@ export default function ExercisesSection({
         return {
           count: vocabDecksForLevel.length,
           lines: [
-            `${vocabDecksForLevel.length} deck${vocabDecksForLevel.length === 1 ? "" : "s"}`,
-            `${words} word${words === 1 ? "" : "s"}`,
+            t("appExercises.nDecks", { n: vocabDecksForLevel.length }),
+            t("appExercises.nWords", { n: words }),
           ],
         }
       }
@@ -758,8 +1073,8 @@ export default function ExercisesSection({
         return {
           count: podcastsForLevel.length,
           lines: [
-            `${podcastsForLevel.length} episode${podcastsForLevel.length === 1 ? "" : "s"}`,
-            withWords > 0 ? `${withWords} with vocabulary` : "Listening practice",
+            t("appExercises.nEpisodes", { n: podcastsForLevel.length }),
+            withWords > 0 ? t("appExercises.withWords", { n: withWords }) : t("exercises.listeningPractice"),
           ],
         }
       }
@@ -774,9 +1089,9 @@ export default function ExercisesSection({
       return {
         count: topics.length,
         lines: [
-          `${topics.length} topic${topics.length === 1 ? "" : "s"}`,
-          `${exercises} exercise${exercises === 1 ? "" : "s"}`,
-          `${questions} question${questions === 1 ? "" : "s"}`,
+          t("appExercises.nTopics", { n: topics.length }),
+          t("appExercises.nExercises", { n: exercises }),
+          t("appExercises.nQuestions", { n: questions }),
         ],
       }
     }
@@ -784,7 +1099,14 @@ export default function ExercisesSection({
       <div className="space-y-5">
         <Breadcrumbs
           items={[
-            { label: "Exercises", onClick: () => setSelectedLevel(null) },
+            { label: t("nav.exercises"), onClick: exitCurriculum },
+            {
+              label: curriculumLabel(selectedCurriculum),
+              onClick: () => {
+                setSelectedLevel(null)
+                setSelectedCategory(null)
+              },
+            },
             { label: isIeltsLevel(selectedLevel) ? IELTS_LEVEL.label : selectedLevel },
           ]}
         />
@@ -802,12 +1124,14 @@ export default function ExercisesSection({
             </span>
             {!isIeltsLevel(selectedLevel) ? (
               <span className="text-base font-medium text-slate-500">
-                {activeLevelFolder?.label ?? LEVEL_LABELS[selectedLevel] ?? ""}
+                {activeLevelFolder?.label ??
+                  levelLabels[selectedLevel as keyof typeof levelLabels] ??
+                  ""}
               </span>
             ) : null}
           </div>
           <p className="mt-1 text-sm text-slate-500">
-            {isIeltsLevel(selectedLevel) ? "Choose an exam skill" : "Choose a section"}
+            {isIeltsLevel(selectedLevel) ? t("exercises.chooseExamSkill") : t("exercises.chooseSection")}
           </p>
         </div>
         <Button
@@ -818,7 +1142,7 @@ export default function ExercisesSection({
           className="gap-1.5 border-slate-300 bg-white text-slate-700 shadow-sm hover:bg-slate-50 hover:text-slate-900"
         >
           <ChevronLeft className="h-4 w-4" />
-          Back
+          {t("exercises.back")}
         </Button>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {subjectFolders.map((folder) => {
@@ -861,8 +1185,9 @@ export default function ExercisesSection({
       <div className="space-y-5">
         <Breadcrumbs
           items={[
+            { label: t("nav.exercises"), onClick: exitCurriculum },
             {
-              label: "Exercises",
+              label: curriculumLabel(selectedCurriculum),
               onClick: () => {
                 setSelectedLevel(null)
                 setSelectedCategory(null)
@@ -888,13 +1213,15 @@ export default function ExercisesSection({
           className="gap-1.5 border-slate-300 bg-white text-slate-700 shadow-sm hover:bg-slate-50 hover:text-slate-900"
         >
           <ChevronLeft className="h-4 w-4" />
-          Back
+          {t("exercises.back")}
         </Button>
         {count === 0 && !(isReading && readingsLoading) && !(isListening && listeningsLoading) ? (
           <div className="rounded-xl border border-dashed border-slate-200 bg-white px-4 py-12 text-center">
-            <p className="font-medium text-slate-900">Coming soon</p>
+            <p className="font-medium text-slate-900">{t("exercises.comingSoon")}</p>
             <p className="text-sm text-slate-500">
-              {subject?.label ?? "These"} exercises haven&apos;t been added yet.
+              {t("appExercises.comingSoonSection", {
+                label: subject?.label ?? t("appExercises.these"),
+              })}
             </p>
           </div>
         ) : isVocab ? (
@@ -909,7 +1236,7 @@ export default function ExercisesSection({
               if (deck) setPreviewDeck(deck)
             }}
             levelBadgeClass={levelBadgeClass}
-            emptyMessage="No vocabulary decks in this level."
+            emptyMessage={t("exercises.empty.noVocabDecks")}
           />
         ) : isPodcasts ? (
           <ExerciseAssignTable
@@ -923,7 +1250,7 @@ export default function ExercisesSection({
               if (episode) setPreviewPodcast(episode)
             }}
             levelBadgeClass={levelBadgeClass}
-            emptyMessage="No podcasts in this level."
+            emptyMessage={t("exercises.empty.noPodcasts")}
           />
         ) : isReading ? (
           <>
@@ -935,11 +1262,13 @@ export default function ExercisesSection({
             />
             {filteredReadings.length === 0 && !readingsLoading ? (
               <div className="mt-4 rounded-xl border border-dashed border-slate-200 bg-white px-4 py-12 text-center">
-                <p className="font-medium text-slate-900">No passages found</p>
+                <p className="font-medium text-slate-900">{t("exercises.empty.noPassages")}</p>
                 <p className="text-sm text-slate-500">
                   {readingTypeFilter
-                    ? `No tests with “${readingQuestionTypeLabel(readingTypeFilter)}” questions.`
-                    : "Reading passages haven't been added yet."}
+                    ? t("exercises.empty.noPassagesFilter", {
+                        type: readingQuestionTypeLabel(readingTypeFilter),
+                      })
+                    : t("exercises.readingNotReady")}
                 </p>
                 {readingTypeFilter ? (
                   <Button
@@ -949,7 +1278,7 @@ export default function ExercisesSection({
                     className="mt-4"
                     onClick={() => setReadingTypeFilter(null)}
                   >
-                    Show all passages
+                    {t("exercises.showAllPassages")}
                   </Button>
                 ) : null}
               </div>
@@ -967,7 +1296,7 @@ export default function ExercisesSection({
                     if (test) setPreviewReading(test)
                   }}
                   levelBadgeClass={levelBadgeClass}
-                  emptyMessage="No reading passages found."
+                  emptyMessage={t("exercises.empty.noReadingPassages")}
                 />
               </div>
             )}
@@ -982,11 +1311,13 @@ export default function ExercisesSection({
             />
             {filteredListenings.length === 0 && !listeningsLoading ? (
               <div className="mt-4 rounded-xl border border-dashed border-slate-200 bg-white px-4 py-12 text-center">
-                <p className="font-medium text-slate-900">No listening tests found</p>
+                <p className="font-medium text-slate-900">{t("exercises.empty.noListening")}</p>
                 <p className="text-sm text-slate-500">
                   {listeningTypeFilter
-                    ? `No tests with “${listeningQuestionTypeLabel(listeningTypeFilter)}” questions.`
-                    : "Listening tests haven't been added yet."}
+                    ? t("exercises.empty.noPassagesFilter", {
+                        type: listeningQuestionTypeLabel(listeningTypeFilter),
+                      })
+                    : t("exercises.listeningNotReady")}
                 </p>
                 {listeningTypeFilter ? (
                   <Button
@@ -996,7 +1327,7 @@ export default function ExercisesSection({
                     className="mt-4"
                     onClick={() => setListeningTypeFilter(null)}
                   >
-                    Show all tests
+                    {t("exercises.showAllTests")}
                   </Button>
                 ) : null}
               </div>
@@ -1010,7 +1341,7 @@ export default function ExercisesSection({
                   onSelectionChange={setSelectedExerciseIds}
                   onBulkAssign={openBulkAssign}
                   levelBadgeClass={levelBadgeClass}
-                  emptyMessage="No listening tests found."
+                  emptyMessage={t("exercises.empty.noListeningTests")}
                 />
               </div>
             )}
@@ -1054,6 +1385,7 @@ export default function ExercisesSection({
   }
 
   // ─── Topic detail view ──────────────────────────────────────────────────
+  if (!selectedTopic) return null
   const title = topicTitle(selectedTopic)
   const totalCount = topicExercises.length
   const topicMaterials = getMaterialsForTopic(selectedTopic)
@@ -1069,14 +1401,19 @@ export default function ExercisesSection({
     <div className="space-y-4">
       <Breadcrumbs
         items={[
-          {
-            label: "Exercises",
-            onClick: () => {
-              setSelectedTopic(null)
-              setSelectedLevel(null)
-              setSelectedCategory(null)
-            },
-          },
+          { label: t("nav.exercises"), onClick: exitCurriculum },
+          ...(selectedCurriculum
+            ? [
+                {
+                  label: curriculumLabel(selectedCurriculum),
+                  onClick: () => {
+                    setSelectedTopic(null)
+                    setSelectedLevel(null)
+                    setSelectedCategory(null)
+                  },
+                },
+              ]
+            : []),
           ...(topicLevel
             ? [
                 {
@@ -1114,7 +1451,7 @@ export default function ExercisesSection({
         className="gap-1.5 border-slate-300 bg-white text-slate-700 shadow-sm hover:bg-slate-50 hover:text-slate-900"
       >
         <ChevronLeft className="h-4 w-4" />
-        Back
+        {t("exercises.back")}
       </Button>
 
       {/* <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100/70 p-1">
@@ -1129,7 +1466,7 @@ export default function ExercisesSection({
           )}
         >
           <ListChecks className="h-4 w-4" />
-          Exercises
+          {t("exercises.tab.exercises")}
           <span className="ml-1 rounded-full bg-slate-200 px-1.5 text-[10px] font-semibold tabular-nums text-slate-700">
             {totalCount}
           </span>
@@ -1179,10 +1516,11 @@ export default function ExercisesSection({
           <div className="space-y-3">
             <h3 className="text-lg font-bold text-slate-900">
               {topicTypeFilter === "all"
-                ? `All ${totalCount} ${title} ${totalCount === 1 ? "Exercise" : "Exercises"}`
-                : `${visibleTopicExercises.length} ${title} ${
-                    visibleTopicExercises.length === 1 ? "Exercise" : "Exercises"
-                  }`}
+                ? t("appExercises.allExercises", { n: totalCount, title })
+                : t("appExercises.filteredExercises", {
+                    n: visibleTopicExercises.length,
+                    title,
+                  })}
             </h3>
             {topicExercises.length > 0 && (
               <ExerciseTypeFilter
@@ -1199,26 +1537,25 @@ export default function ExercisesSection({
             <Folder className="h-6 w-6 text-amber-900 fill-amber-100" />
           </div>
           <p className="mt-3 font-semibold text-slate-900">
-            {selectedTopicMeta?.comingSoon ? "Coming soon" : "No exercises yet"}
+            {selectedTopicMeta?.comingSoon
+              ? t("exercises.comingSoon")
+              : t("exercises.empty.noExercises")}
           </p>
           <p className="mt-1 text-sm text-slate-500">
-            {selectedTopicMeta?.description ??
-              "Exercises for this topic haven't been added yet."}
+            {selectedTopicMeta?.description ?? t("exercises.topicNotReady")}
           </p>
         </div>
       ) : visibleTopicExercises.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-200 bg-white px-4 py-12 text-center">
-          <p className="font-semibold text-slate-900">No exercises of this type</p>
-          <p className="mt-1 text-sm text-slate-500">
-            There are no matching exercises in this topic. Try another type.
-          </p>
+          <p className="font-semibold text-slate-900">{t("exercises.empty.noType")}</p>
+          <p className="mt-1 text-sm text-slate-500">{t("exercises.empty.noTypeHint")}</p>
           <Button
             variant="outline"
             size="sm"
             onClick={() => setTopicTypeFilter("all")}
             className="mt-4 border-slate-300 bg-white text-slate-700 shadow-sm hover:bg-slate-50 hover:text-slate-900"
           >
-            Show all types
+            {t("exercises.showAllTypes")}
           </Button>
         </div>
       ) : (
@@ -1235,7 +1572,7 @@ export default function ExercisesSection({
             if (ex) setPreviewTarget(ex)
           }}
           levelBadgeClass={levelBadgeClass}
-          emptyMessage="No exercises of this type."
+          emptyMessage={t("exercises.empty.noTypeShort")}
         />
           )}
         </>
@@ -1264,8 +1601,10 @@ function Breadcrumbs({
 }: {
   items: { label: string; onClick?: () => void }[]
 }) {
+  const { t } = useI18n()
+
   return (
-    <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1 text-sm">
+    <nav aria-label={t("exercises.breadcrumb")} className="flex flex-wrap items-center gap-1 text-sm">
       {items.map((item, idx) => {
         const isLast = idx === items.length - 1
         return (
@@ -1314,8 +1653,21 @@ function LevelFolderCard({
   comingSoon?: boolean
   onOpen: () => void
 }) {
+  const { t } = useI18n()
   const cls =
     colorCls ?? LEVEL_PALETTE[level] ?? "bg-slate-100 text-slate-700 ring-slate-200/70"
+  const cefrLabel =
+    (
+      {
+        A1: t("exercises.cefr.beginner"),
+        A2: t("exercises.cefr.elementary"),
+        B1: t("exercises.cefr.intermediate"),
+        B2: t("exercises.cefr.upperIntermediate"),
+        C1: t("exercises.cefr.advanced"),
+        C2: t("exercises.cefr.expert"),
+        Other: t("exercises.cefr.other"),
+      } as Record<string, string>
+    )[level] ?? level
   return (
     <button
       type="button"
@@ -1342,7 +1694,7 @@ function LevelFolderCard({
         <div className="flex items-center gap-1.5">
           {comingSoon && (
             <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wide text-slate-500 ring-1 ring-slate-200/70">
-              Soon
+              {t("common.soon")}
             </span>
           )}
           {(badge || !comingSoon) && (
@@ -1353,20 +1705,12 @@ function LevelFolderCard({
         </div>
       </div>
       <div>
-        <h3 className="text-base font-semibold text-slate-900">
-          {label ?? LEVEL_LABELS[level] ?? level}
-        </h3>
+        <h3 className="text-base font-semibold text-slate-900">{label ?? cefrLabel}</h3>
         <p className="mt-0.5 text-xs text-slate-500">
-          {comingSoon
-            ? "Coming soon"
-            : `${topicCount} topic${topicCount === 1 ? "" : "s"} · ${exerciseCount} exercise${
-                exerciseCount === 1 ? "" : "s"
-              } · ${questionCount} question${questionCount === 1 ? "" : "s"}`}
+          {comingSoon ? t("exercises.comingSoon") : `${topicCount} · ${exerciseCount} · ${questionCount}`}
         </p>
         {!comingSoon && wordCount > 0 && (
-          <p className="mt-0.5 text-xs text-slate-500">
-            {wordCount} vocabulary word{wordCount === 1 ? "" : "s"}
-          </p>
+          <p className="mt-0.5 text-xs text-slate-500">{t("exercises.wordsCount", { n: wordCount })}</p>
         )}
       </div>
     </button>
@@ -1384,6 +1728,8 @@ function SubjectFolderCard({
   lines: string[]
   onOpen: () => void
 }) {
+  const { t } = useI18n()
+
   const Icon = folder.icon
   const empty = count === 0
   return (
@@ -1418,7 +1764,7 @@ function SubjectFolderCard({
       <div>
         <h3 className="text-base font-semibold text-slate-900">{folder.label}</h3>
         {empty ? (
-          <p className="mt-0.5 text-xs text-slate-500">Coming soon</p>
+          <p className="mt-0.5 text-xs text-slate-500">{t("exercises.comingSoon")}</p>
         ) : (
           <div className="mt-1.5 flex flex-wrap gap-1.5">
             {lines.map((line) => (
@@ -1447,6 +1793,8 @@ function VocabDeckCard({
   onAssign: () => void
   onPreview: () => void
 }) {
+  const { t } = useI18n()
+
   return (
     <div className="flex h-full flex-col rounded-2xl border border-violet-200/80 bg-white p-4 shadow-sm sm:rounded-3xl sm:p-5">
       <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-4 sm:pb-5">
@@ -1460,8 +1808,8 @@ function VocabDeckCard({
           <div className="min-w-0 space-y-1.5">
             <h3 className="text-base font-semibold text-slate-900 sm:text-lg">{deck.title}</h3>
             <div className="flex flex-wrap gap-1.5 text-xs text-slate-600 sm:gap-2">
-              <span className="rounded-full bg-slate-100 px-2 py-0.5 sm:px-2.5 sm:py-1">{deck.words.length} words</span>
-              <span className="rounded-full bg-slate-100 px-2 py-0.5 sm:px-2.5 sm:py-1">Flashcards · Quiz</span>
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 sm:px-2.5 sm:py-1">{t("exercises.wordsCount", { n: deck.words.length })}</span>
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 sm:px-2.5 sm:py-1">{t("exercises.flashcardsQuiz")}</span>
             </div>
           </div>
         </div>
@@ -1478,7 +1826,7 @@ function VocabDeckCard({
             className="h-9 w-full gap-1.5 bg-blue-500 text-white hover:bg-blue-600 sm:flex-1"
           >
             <UserPlus className="h-4 w-4" />
-            Assign
+            {t("exercises.assign")}
           </Button>
         )}
         <Button
@@ -1488,12 +1836,12 @@ function VocabDeckCard({
           className={cn("h-9 w-full gap-1.5 sm:w-auto", !canAssign && "sm:ml-auto")}
         >
           <Eye className="h-4 w-4" />
-          Preview
+          {t("exercises.preview")}
         </Button>
         <Button asChild size="sm" variant="outline" className="h-9 w-full gap-1.5 sm:w-auto">
           <a href={`/vocabulary/${deck.slug}`} target="_blank" rel="noreferrer">
             <BookOpen className="h-4 w-4" />
-            Open
+            {t("exercises.open")}
           </a>
         </Button>
       </div>
@@ -1511,22 +1859,24 @@ function VocabPreviewDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
+  const { t } = useI18n()
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <BookMarked className="h-4 w-4 text-violet-500" />
-            {deck?.title ?? "Vocabulary deck"}
+            {deck?.title ?? t("exercises.vocabDeck")}
           </DialogTitle>
           <DialogDescription>
             {deck ? (
               <>
-                <span className="font-medium text-slate-900">{deck.words.length} words</span>
+                <span className="font-medium text-slate-900">{t("exercises.wordsCount", { n: deck.words.length })}</span>
                 <span className="text-slate-500"> · {deck.level}</span>
               </>
             ) : (
-              "Deck preview"
+              t("exercises.deckPreview")
             )}
           </DialogDescription>
         </DialogHeader>
@@ -1560,11 +1910,11 @@ function VocabPreviewDialog({
           <Button asChild variant="outline" className="gap-1.5">
             <a href={deck ? `/vocabulary/${deck.slug}` : "#"} target="_blank" rel="noreferrer">
               <BookOpen className="h-4 w-4" />
-              Open deck
+              {t("exercises.openDeck")}
             </a>
           </Button>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Close
+            {t("common.close")}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -1583,6 +1933,8 @@ function PodcastCard({
   onAssign: () => void
   onPreview: () => void
 }) {
+  const { t } = useI18n()
+
   const hasWords = podcastHasWords(episode)
   return (
     <div className="flex h-full flex-col rounded-2xl border border-indigo-200/80 bg-white p-4 shadow-sm sm:rounded-3xl sm:p-5">
@@ -1608,11 +1960,11 @@ function PodcastCard({
               )}
               {hasWords && (
                 <span className="rounded-full bg-violet-100 px-2.5 py-1 text-violet-700">
-                  {episode.words.length} words
+                  {t("exercises.wordsCount", { n: episode.words.length })}
                 </span>
               )}
               {!hasWords && (
-                <span className="rounded-full bg-slate-100 px-2.5 py-1">Listen only</span>
+                <span className="rounded-full bg-slate-100 px-2.5 py-1">{t("exercises.listenOnly")}</span>
               )}
             </div>
           </div>
@@ -1622,7 +1974,7 @@ function PodcastCard({
         </span>
       </div>
       <p className="mt-3 line-clamp-3 flex-1 text-sm leading-relaxed text-slate-600 sm:mt-4">
-        {episode.description || "Listening podcast episode."}
+        {episode.description || t("exercises.podcastEpisode")}
       </p>
       <div className="mt-3 flex flex-col gap-2 sm:mt-4 sm:flex-row">
         {canAssign && (
@@ -1632,12 +1984,12 @@ function PodcastCard({
             className="h-9 w-full gap-1.5 bg-blue-500 text-white hover:bg-blue-600 sm:flex-1"
           >
             <UserPlus className="h-4 w-4" />
-            Assign
+            {t("exercises.assign")}
           </Button>
         )}
         <Button size="sm" variant="outline" onClick={onPreview} className="h-9 w-full gap-1.5 sm:w-auto">
           <Eye className="h-4 w-4" />
-          Preview
+          {t("exercises.preview")}
         </Button>
       </div>
     </div>
@@ -1653,6 +2005,8 @@ function PodcastPreviewDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
+  const { t } = useI18n()
+
   const hasWords = episode ? podcastHasWords(episode) : false
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -1674,13 +2028,13 @@ function PodcastPreviewDialog({
                 )}
               </>
             ) : (
-              "Podcast preview"
+              t("exercises.podcastPreview")
             )}
           </DialogDescription>
         </DialogHeader>
         {episode?.audioUrl && (
           <audio controls className="w-full" src={episode.audioUrl}>
-            Your browser does not support audio playback.
+            {t("exercises.audioUnsupported")}
           </audio>
         )}
         {episode?.description && (
@@ -1689,7 +2043,7 @@ function PodcastPreviewDialog({
         {hasWords && (
           <div className="space-y-2">
             <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-              Words · {episode!.words.length}
+              {t("exercises.wordsCount", { n: episode!.words.length })}
             </h4>
             <div className="max-h-48 space-y-2 overflow-y-auto pr-1">
               {episode!.words.map((entry, i) => (
@@ -1708,7 +2062,7 @@ function PodcastPreviewDialog({
         )}
         <DialogFooter className="flex-row justify-end gap-2 sm:space-x-0">
           <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Close
+            {t("common.close")}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -1725,6 +2079,8 @@ function ReadingPreviewDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
+  const { t } = useI18n()
+
   const [loading, setLoading] = useState(false)
   const [passagePreview, setPassagePreview] = useState<string>("")
   const [partTitles, setPartTitles] = useState<string[]>([])
@@ -1771,14 +2127,14 @@ function ReadingPreviewDialog({
             {test ? (
               <>
                 <span className="font-medium text-slate-900">
-                  {test.questionCount} questions · {test.totalTimeMinutes} min
+                  {t("exercises.questionsCount", { n: test.questionCount })} · {t("exercises.minShort", { n: test.totalTimeMinutes })}
                 </span>
                 {test.subtitle ? (
                   <span className="text-slate-500"> · {test.subtitle}</span>
                 ) : null}
               </>
             ) : (
-              "Reading preview"
+              t("exercises.readingPreview")
             )}
           </DialogDescription>
         </DialogHeader>
@@ -1807,7 +2163,7 @@ function ReadingPreviewDialog({
               {partTitles.length > 0 && (
                 <div className="space-y-1">
                   <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                    Passages
+                    {t("exercises.passages")}
                   </h4>
                   <ul className="space-y-1 text-sm text-slate-700">
                     {partTitles.map((title) => (
@@ -1821,7 +2177,7 @@ function ReadingPreviewDialog({
               {passagePreview ? (
                 <div className="space-y-1">
                   <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                    Passage preview
+                    {t("exercises.passagePreview")}
                   </h4>
                   <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-3 text-sm leading-relaxed text-slate-700 line-clamp-6">
                     {passagePreview}
@@ -1833,7 +2189,7 @@ function ReadingPreviewDialog({
         </div>
         <DialogFooter className="flex-row justify-end gap-2 sm:space-x-0">
           <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Close
+            {t("common.close")}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -1852,6 +2208,8 @@ function ReadingCard({
   onAssign: () => void
   onPreview: () => void
 }) {
+  const { t } = useI18n()
+
   const typeLabels = sortReadingQuestionTypes(test.questionTypes ?? []).map(
     readingQuestionTypeLabel,
   )
@@ -1877,7 +2235,7 @@ function ReadingCard({
                 </span>
               ))}
               <span className="rounded-full bg-slate-100 px-2.5 py-1 font-medium">
-                {test.questionCount} questions
+                {t("exercises.questionsCount", { n: test.questionCount })}
               </span>
             </div>
           </div>
@@ -1897,12 +2255,12 @@ function ReadingCard({
             className="h-9 w-full gap-1.5 bg-blue-500 text-white hover:bg-blue-600 sm:flex-1"
           >
             <UserPlus className="h-4 w-4" />
-            Assign to group
+            {t("exercises.assignToGroup")}
           </Button>
         )}
         <Button size="sm" variant="outline" onClick={onPreview} className="h-9 w-full gap-1.5 sm:w-auto">
           <Eye className="h-4 w-4" />
-          Preview
+          {t("exercises.preview")}
         </Button>
       </div>
     </div>
@@ -1918,6 +2276,8 @@ function ListeningListRow({
   canAssign: boolean
   onAssign: () => void
 }) {
+  const { t } = useI18n()
+
   const typeLabels = sortListeningQuestionTypes(test.questionTypes ?? []).map(
     listeningQuestionTypeLabel,
   )
@@ -1952,7 +2312,7 @@ function ListeningListRow({
               </span>
             ))}
             <span className="rounded-full bg-slate-100 px-2.5 py-1 font-medium">
-              {test.questionCount} questions
+              {t("exercises.questionsCount", { n: test.questionCount })}
             </span>
             <span className="rounded-full bg-slate-100 px-2.5 py-1 font-medium">
               {test.totalTimeMinutes} min
@@ -1967,7 +2327,7 @@ function ListeningListRow({
           className="h-9 shrink-0 gap-1.5 bg-amber-500 text-white hover:bg-amber-600 sm:w-auto"
         >
           <UserPlus className="h-4 w-4" />
-          Assign
+          {t("exercises.assign")}
         </Button>
       ) : null}
     </div>
@@ -1989,6 +2349,8 @@ function AssignListeningDialog({
   onAssigned: () => void
   createdByName: string
 }) {
+  const { t } = useI18n()
+
   const { toast } = useToast()
   const [groupId, setGroupId] = useState<string>("")
   const [dueDate, setDueDate] = useState<string>("")
@@ -2007,16 +2369,16 @@ function AssignListeningDialog({
   const submit = async () => {
     if (!test) return
     if (!groupId) {
-      toast({ title: "Pick a group", variant: "destructive" })
+      toast({ title: t("exercises.toast.pickGroup"), variant: "destructive" })
       return
     }
     if (!dueDate) {
-      toast({ title: "Pick a due date", variant: "destructive" })
+      toast({ title: t("exercises.toast.pickDue"), variant: "destructive" })
       return
     }
     const parsedLimit = Number.parseInt(timeLimit, 10)
     if (!unlimited && (!Number.isFinite(parsedLimit) || parsedLimit <= 0)) {
-      toast({ title: "Enter a valid time limit", variant: "destructive" })
+      toast({ title: t("exercises.toast.validTime"), variant: "destructive" })
       return
     }
     const limitMinutes = unlimited ? undefined : parsedLimit
@@ -2024,8 +2386,11 @@ function AssignListeningDialog({
     setAssigning(true)
     try {
       await homeworkApi.create({
-        title: `Listening: ${test.title}`,
-        description: `Complete the IELTS listening test "${test.title}" (${test.questionCount} questions).`,
+        title: t("exercises.hwTitle.listening", { title: test.title }),
+        description: t("exercises.hwDesc.listening", {
+          title: test.title,
+          questions: t("exercises.questionsCount", { n: test.questionCount }),
+        }),
         subject: "listening",
         groupId,
         dueAt: new Date(dueDate).toISOString(),
@@ -2037,8 +2402,8 @@ function AssignListeningDialog({
       onAssigned()
     } catch (err) {
       toast({
-        title: "Could not assign",
-        description: err instanceof Error ? err.message : "Please try again.",
+        title: t("exercises.toast.assignFailed"),
+        description: err instanceof Error ? err.message : t("common.retry"),
         variant: "destructive",
       })
     } finally {
@@ -2052,25 +2417,25 @@ function AssignListeningDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <UserPlus className="h-4 w-4 text-slate-500" />
-            Assign listening
+            {t("exercises.assignListening")}
           </DialogTitle>
           <DialogDescription>
             {test ? (
               <>
                 <span className="font-medium text-slate-900">{test.title}</span>
-                <span className="text-slate-500"> · {test.questionCount} questions</span>
+                <span className="text-slate-500"> · {t("exercises.questionsCount", { n: test.questionCount })}</span>
               </>
             ) : (
-              "Pick a group and a due date"
+              t("exercises.pickGroupAndDue")
             )}
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
           <div className="space-y-1.5">
-            <Label>Group *</Label>
+            <Label>{t("exercises.groupRequired")}</Label>
             <Select value={groupId} onValueChange={setGroupId}>
               <SelectTrigger>
-                <SelectValue placeholder={groups.length === 0 ? "No groups yet" : "Pick a group"} />
+                <SelectValue placeholder={groups.length === 0 ? t("exercises.noGroupsYet") : t("exercises.toast.pickGroup")} />
               </SelectTrigger>
               <SelectContent>
                 {groups.map((g) => (
@@ -2082,7 +2447,7 @@ function AssignListeningDialog({
             </Select>
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="assign-listening-due">Due date *</Label>
+            <Label htmlFor="assign-listening-due">{t("exercises.dueRequired")}</Label>
             <Input
               id="assign-listening-due"
               type="date"
@@ -2091,7 +2456,7 @@ function AssignListeningDialog({
             />
           </div>
           <div className="space-y-1.5">
-            <Label>Time limit</Label>
+            <Label>{t("exercises.timeLimit")}</Label>
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
@@ -2105,7 +2470,7 @@ function AssignListeningDialog({
                 )}
               >
                 <Infinity className="h-3.5 w-3.5" />
-                Unlimited
+                {t("exercises.unlimited")}
               </button>
               {!unlimited && (
                 <div className="flex items-center gap-1.5">
@@ -2119,23 +2484,23 @@ function AssignListeningDialog({
                       className="h-9 w-24 pl-8"
                     />
                   </div>
-                  <span className="text-xs text-slate-500">minutes</span>
+                  <span className="text-xs text-slate-500">{t("appExercises.minutesUnit")}</span>
                 </div>
               )}
             </div>
             <p className="text-[11px] text-slate-500">
               {unlimited
-                ? "Audio plays once automatically, like the real exam."
-                : "A countdown timer will be shown during the listening task."}
+                ? t("exercises.audioPlaysOnce")
+                : t("exercises.countdownListening")}
             </p>
           </div>
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={assigning}>
-            Cancel
+            {t("common.cancel")}
           </Button>
           <Button onClick={() => void submit()} disabled={assigning || !test}>
-            {assigning ? "Assigning…" : "Assign"}
+            {assigning ? t("exercises.assigning") : t("exercises.assign")}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -2158,6 +2523,8 @@ function AssignReadingDialog({
   onAssigned: () => void
   createdByName: string
 }) {
+  const { t } = useI18n()
+
   const { toast } = useToast()
   const [groupId, setGroupId] = useState<string>("")
   const [dueDate, setDueDate] = useState<string>("")
@@ -2176,16 +2543,16 @@ function AssignReadingDialog({
   const submit = async () => {
     if (!test) return
     if (!groupId) {
-      toast({ title: "Pick a group", variant: "destructive" })
+      toast({ title: t("exercises.toast.pickGroup"), variant: "destructive" })
       return
     }
     if (!dueDate) {
-      toast({ title: "Pick a due date", variant: "destructive" })
+      toast({ title: t("exercises.toast.pickDue"), variant: "destructive" })
       return
     }
     const parsedLimit = Number.parseInt(timeLimit, 10)
     if (!unlimited && (!Number.isFinite(parsedLimit) || parsedLimit <= 0)) {
-      toast({ title: "Enter a valid time limit", variant: "destructive" })
+      toast({ title: t("exercises.toast.validTime"), variant: "destructive" })
       return
     }
     const limitMinutes = unlimited ? undefined : parsedLimit
@@ -2193,8 +2560,11 @@ function AssignReadingDialog({
     setAssigning(true)
     try {
       await homeworkApi.create({
-        title: `Reading: ${test.title}`,
-        description: `Complete the IELTS reading passage "${test.title}" (${test.questionCount} questions).`,
+        title: t("exercises.hwTitle.reading", { title: test.title }),
+        description: t("exercises.hwDesc.reading", {
+          title: test.title,
+          questions: t("exercises.questionsCount", { n: test.questionCount }),
+        }),
         subject: "reading",
         groupId,
         dueAt: new Date(dueDate).toISOString(),
@@ -2206,8 +2576,8 @@ function AssignReadingDialog({
       onAssigned()
     } catch (err) {
       toast({
-        title: "Could not assign",
-        description: err instanceof Error ? err.message : "Please try again.",
+        title: t("exercises.toast.assignFailed"),
+        description: err instanceof Error ? err.message : t("common.retry"),
         variant: "destructive",
       })
     } finally {
@@ -2221,25 +2591,25 @@ function AssignReadingDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <UserPlus className="h-4 w-4 text-slate-500" />
-            Assign reading
+            {t("exercises.assignReading")}
           </DialogTitle>
           <DialogDescription>
             {test ? (
               <>
                 <span className="font-medium text-slate-900">{test.title}</span>
-                <span className="text-slate-500"> · {test.questionCount} questions</span>
+                <span className="text-slate-500"> · {t("exercises.questionsCount", { n: test.questionCount })}</span>
               </>
             ) : (
-              "Pick a group and a due date"
+              t("exercises.pickGroupAndDue")
             )}
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
           <div className="space-y-1.5">
-            <Label>Group *</Label>
+            <Label>{t("exercises.groupRequired")}</Label>
             <Select value={groupId} onValueChange={setGroupId}>
               <SelectTrigger>
-                <SelectValue placeholder={groups.length === 0 ? "No groups yet" : "Pick a group"} />
+                <SelectValue placeholder={groups.length === 0 ? t("exercises.noGroupsYet") : t("exercises.toast.pickGroup")} />
               </SelectTrigger>
               <SelectContent>
                 {groups.map((g) => (
@@ -2251,7 +2621,7 @@ function AssignReadingDialog({
             </Select>
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="assign-reading-due">Due date *</Label>
+            <Label htmlFor="assign-reading-due">{t("exercises.dueRequired")}</Label>
             <Input
               id="assign-reading-due"
               type="date"
@@ -2261,7 +2631,7 @@ function AssignReadingDialog({
           </div>
 
           <div className="space-y-1.5">
-            <Label>Time limit</Label>
+            <Label>{t("exercises.timeLimit")}</Label>
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
@@ -2275,7 +2645,7 @@ function AssignReadingDialog({
                 )}
               >
                 <Infinity className="h-3.5 w-3.5" />
-                Unlimited
+                {t("exercises.unlimited")}
               </button>
               {!unlimited && (
                 <div className="flex items-center gap-1.5">
@@ -2289,23 +2659,23 @@ function AssignReadingDialog({
                       className="h-9 w-24 pl-8"
                     />
                   </div>
-                  <span className="text-xs text-slate-500">minutes</span>
+                  <span className="text-xs text-slate-500">{t("appExercises.minutesUnit")}</span>
                 </div>
               )}
             </div>
             <p className="text-[11px] text-slate-500">
               {unlimited
-                ? "Students can take as long as they need."
-                : "A countdown timer will be shown during the reading task."}
+                ? t("exercises.studentsUnlimitedTime")
+                : t("exercises.countdownReading")}
             </p>
           </div>
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={assigning}>
-            Cancel
+            {t("common.cancel")}
           </Button>
           <Button onClick={() => void submit()} disabled={assigning || !test}>
-            {assigning ? "Assigning…" : "Assign"}
+            {assigning ? t("exercises.assigning") : t("exercises.assign")}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -2328,6 +2698,8 @@ function AssignPodcastDialog({
   onAssigned: () => void
   createdByName: string
 }) {
+  const { t } = useI18n()
+
   const { toast } = useToast()
   const { students } = useAdminData()
   const [groupId, setGroupId] = useState<string>("")
@@ -2343,23 +2715,20 @@ function AssignPodcastDialog({
   const submit = async () => {
     if (!episode) return
     if (!groupId) {
-      toast({ title: "Pick a group", variant: "destructive" })
+      toast({ title: t("exercises.toast.pickGroup"), variant: "destructive" })
       return
     }
     if (!dueDate) {
-      toast({ title: "Pick a due date", variant: "destructive" })
+      toast({ title: t("exercises.toast.pickDue"), variant: "destructive" })
       return
     }
     setAssigning(true)
     try {
-      const extras: string[] = []
-      if (podcastHasWords(episode)) extras.push("vocabulary review")
       await homeworkApi.create({
-        title: `Podcast: ${episode.title}`,
-        description:
-          extras.length > 0
-            ? `Listen to the episode, then review the vocabulary.`
-            : `Listen to the podcast episode "${episode.title}".`,
+        title: t("exercises.hwTitle.podcast", { title: episode.title }),
+        description: podcastHasWords(episode)
+          ? t("exercises.hwDesc.podcastWithVocab")
+          : t("exercises.hwDesc.podcast", { title: episode.title }),
         subject: "listening",
         groupId,
         dueAt: new Date(dueDate).toISOString(),
@@ -2370,8 +2739,8 @@ function AssignPodcastDialog({
       onAssigned()
     } catch (err) {
       toast({
-        title: "Could not assign",
-        description: err instanceof Error ? err.message : "Please try again.",
+        title: t("exercises.toast.assignFailed"),
+        description: err instanceof Error ? err.message : t("common.retry"),
         variant: "destructive",
       })
     } finally {
@@ -2385,7 +2754,7 @@ function AssignPodcastDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <UserPlus className="h-4 w-4 text-slate-500" />
-            Assign podcast
+            {t("exercises.assignPodcast")}
           </DialogTitle>
           <DialogDescription>
             {episode ? (
@@ -2394,16 +2763,16 @@ function AssignPodcastDialog({
                 <span className="text-slate-500"> · {episode.level}</span>
               </>
             ) : (
-              "Pick a group and a due date"
+              t("exercises.pickGroupAndDue")
             )}
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
           <div className="space-y-1.5">
-            <Label>Group *</Label>
+            <Label>{t("exercises.groupRequired")}</Label>
             <Select value={groupId} onValueChange={setGroupId}>
               <SelectTrigger>
-                <SelectValue placeholder={groups.length === 0 ? "No groups yet" : "Pick a group"} />
+                <SelectValue placeholder={groups.length === 0 ? t("exercises.noGroupsYet") : t("exercises.toast.pickGroup")} />
               </SelectTrigger>
               <SelectContent>
                 {groups.map((g) => (
@@ -2422,7 +2791,7 @@ function AssignPodcastDialog({
             </Select>
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="assign-podcast-due">Due date *</Label>
+            <Label htmlFor="assign-podcast-due">{t("exercises.dueRequired")}</Label>
             <Input
               id="assign-podcast-due"
               type="date"
@@ -2437,7 +2806,7 @@ function AssignPodcastDialog({
             disabled={assigning || !episode}
             className="gap-1.5 bg-blue-500 hover:bg-blue-600"
           >
-            {assigning ? "Assigning…" : "Assign to group"}
+            {assigning ? t("exercises.assigning") : t("exercises.assignToGroup")}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -2457,7 +2826,9 @@ function PodcastSearchCard({
   onPreview: () => void
   onAssign?: () => void
 }) {
-  const diff = DIFFICULTY_META[episode.difficulty as GrammarExercise["difficulty"]] ?? DIFFICULTY_META.easy
+  const { t } = useI18n()
+  const base = DIFFICULTY_META[episode.difficulty as GrammarExercise["difficulty"]] ?? DIFFICULTY_META.easy
+  const diff = { ...base, label: t(`exercises.difficulty.${episode.difficulty}`) }
   const hasWords = podcastHasWords(episode)
   return (
     <Card className="h-full overflow-hidden border-indigo-200/80 transition-all duration-200 hover:-translate-y-0.5 hover:border-indigo-300 hover:shadow-md">
@@ -2468,7 +2839,7 @@ function PodcastSearchCard({
             onClick={onOpenFolder}
             className="text-left text-[11px] font-medium uppercase tracking-wider text-indigo-600 hover:text-indigo-900"
           >
-            Podcast
+            {t("exercises.podcast")}
           </button>
           <span
             className={cn(
@@ -2487,12 +2858,12 @@ function PodcastSearchCard({
           {episode.durationMinutes > 0 && (
             <span className="inline-flex items-center gap-1 rounded-md bg-slate-50 px-2 py-0.5">
               <Clock className="h-3 w-3 text-slate-400" />
-              <span className="tabular-nums">{episode.durationMinutes} min</span>
+              <span className="tabular-nums">{t("exercises.minShort", { n: episode.durationMinutes })}</span>
             </span>
           )}
           {hasWords && (
             <span className="rounded-md bg-violet-50 px-2 py-0.5 text-violet-700">
-              {episode.words.length} words
+              {t("exercises.wordsCount", { n: episode.words.length })}
             </span>
           )}
           <span
@@ -2514,7 +2885,7 @@ function PodcastSearchCard({
               className="h-8 w-full gap-1.5 bg-blue-500 text-white hover:bg-blue-600 sm:flex-1"
             >
               <UserPlus className="h-3.5 w-3.5" />
-              Assign
+              {t("exercises.assign")}
             </Button>
           )}
           <Button
@@ -2524,7 +2895,7 @@ function PodcastSearchCard({
             className={cn("h-8 w-full gap-1.5 sm:w-auto", !onAssign && "sm:ml-auto")}
           >
             <Eye className="h-3.5 w-3.5" />
-            Preview
+            {t("exercises.preview")}
           </Button>
         </div>
       </CardContent>
@@ -2543,7 +2914,10 @@ function ExerciseSearchCard({
   onPreview: () => void
   onAssign?: () => void
 }) {
-  const diff = DIFFICULTY_META[ex.difficulty]
+  const { t } = useI18n()
+
+  const baseDiff = DIFFICULTY_META[ex.difficulty]
+  const diff = baseDiff ? { ...baseDiff, label: t(`exercises.difficulty.${ex.difficulty}`) } : baseDiff
   return (
     <Card className="h-full overflow-hidden border-slate-200/80 transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md">
       <CardContent className="flex h-full flex-col gap-3 p-4">
@@ -2578,7 +2952,7 @@ function ExerciseSearchCard({
           {onAssign && (
             <Button size="sm" onClick={onAssign} className="h-8 w-full gap-1.5 bg-blue-500 text-white hover:bg-blue-600 sm:flex-1">
               <UserPlus className="h-3.5 w-3.5" />
-              Assign
+              {t("exercises.assign")}
             </Button>
           )}
           <Button
@@ -2588,7 +2962,7 @@ function ExerciseSearchCard({
             className={cn("h-8 w-full gap-1.5 sm:w-auto", !onAssign && "sm:ml-auto")}
           >
             <Eye className="h-3.5 w-3.5" />
-            Preview
+            {t("exercises.preview")}
           </Button>
         </div>
       </CardContent>
@@ -2597,15 +2971,17 @@ function ExerciseSearchCard({
 }
 
 function TopicHubCard({
-  topic: t,
+  topic,
   onSelect,
 }: {
   topic: TopicSummary
   onSelect: () => void
 }) {
-  const lvl = summariseLevels(t.levels)
-  const empty = t.exerciseCount === 0
-  const disabled = empty || t.comingSoon
+  const { t } = useI18n()
+
+  const lvl = summariseLevels(topic.levels)
+  const empty = topic.exerciseCount === 0
+  const disabled = empty || topic.comingSoon
   return (
     <button
       type="button"
@@ -2620,9 +2996,9 @@ function TopicHubCard({
           disabled ? "opacity-60" : "group-hover:-translate-y-1 group-hover:shadow-lg",
         )}
       >
-        {(t.comingSoon || empty) && (
+        {(topic.comingSoon || empty) && (
           <span className="absolute -top-2 left-4 inline-flex items-center rounded-full bg-slate-900 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white shadow-sm sm:left-6">
-            {t.comingSoon ? "Coming soon" : "Empty"}
+            {topic.comingSoon ? t("exercises.comingSoon") : t("exercises.empty.noExercises")}
           </span>
         )}
         <div className="flex flex-col space-y-1.5 border-b border-slate-100 p-4 pb-4 sm:p-6 sm:pb-5">
@@ -2635,16 +3011,12 @@ function TopicHubCard({
                 <Folder className="h-4 w-4 text-amber-900 fill-amber-100 sm:h-5 sm:w-5" />
               </span>
               <div className="min-w-0 space-y-1.5">
-                <h3 className="text-base font-semibold text-slate-900 sm:text-lg">{t.title}</h3>
+                <h3 className="text-base font-semibold text-slate-900 sm:text-lg">{topic.title}</h3>
                 <div className="flex flex-wrap gap-1.5 text-xs text-slate-600 sm:gap-2">
+                  <span className="rounded-full bg-slate-100 px-2.5 py-1">{topic.exerciseCount}</span>
+                  <span className="rounded-full bg-slate-100 px-2.5 py-1">{topic.questionCount}</span>
                   <span className="rounded-full bg-slate-100 px-2.5 py-1">
-                    {t.exerciseCount} exercise{t.exerciseCount === 1 ? "" : "s"}
-                  </span>
-                  <span className="rounded-full bg-slate-100 px-2.5 py-1">
-                    {t.questionCount} question{t.questionCount === 1 ? "" : "s"}
-                  </span>
-                  <span className="rounded-full bg-slate-100 px-2.5 py-1">
-                    {formatDuration(t.totalMinutes)}
+                    {formatDuration(topic.totalMinutes)}
                   </span>
                 </div>
               </div>
@@ -2661,11 +3033,9 @@ function TopicHubCard({
         </div>
         <div className="p-4 pt-4 sm:p-6 sm:pt-5">
           <p className="line-clamp-3 text-sm leading-relaxed text-slate-600">
-            {t.description ??
-              `${t.exerciseCount} exercise${t.exerciseCount === 1 ? "" : "s"} and ${
-                t.questionCount
-              } question${t.questionCount === 1 ? "" : "s"} focused on ${t.title}${
-                t.levels.length > 0 ? `, for ${t.levels.join(", ")} learners.` : "."
+            {topic.description ??
+              `${topic.exerciseCount} · ${topic.questionCount} · ${topic.title}${
+                topic.levels.length > 0 ? ` · ${topic.levels.join(", ")}` : ""
               }`}
           </p>
         </div>
@@ -2689,6 +3059,8 @@ function AssignVocabDialog({
   onAssigned: () => void
   createdByName: string
 }) {
+  const { t } = useI18n()
+
   const { toast } = useToast()
   const { students } = useAdminData()
   const [groupId, setGroupId] = useState<string>("")
@@ -2704,18 +3076,21 @@ function AssignVocabDialog({
   const submit = async () => {
     if (!deck) return
     if (!groupId) {
-      toast({ title: "Pick a group", variant: "destructive" })
+      toast({ title: t("exercises.toast.pickGroup"), variant: "destructive" })
       return
     }
     if (!dueDate) {
-      toast({ title: "Pick a due date", variant: "destructive" })
+      toast({ title: t("exercises.toast.pickDue"), variant: "destructive" })
       return
     }
     setAssigning(true)
     try {
       await homeworkApi.create({
-        title: `Vocabulary: ${deck.title}`,
-        description: `Review and quiz the ${deck.words.length} words in the ${deck.title} deck.`,
+        title: t("exercises.hwTitle.vocabulary", { title: deck.title }),
+        description: t("exercises.hwDesc.vocab", {
+          title: deck.title,
+          n: deck.words.length,
+        }),
         subject: "vocabulary",
         groupId,
         dueAt: new Date(dueDate).toISOString(),
@@ -2726,8 +3101,8 @@ function AssignVocabDialog({
       onAssigned()
     } catch (err) {
       toast({
-        title: "Could not assign",
-        description: err instanceof Error ? err.message : "Please try again.",
+        title: t("exercises.toast.assignFailed"),
+        description: err instanceof Error ? err.message : t("common.retry"),
         variant: "destructive",
       })
     } finally {
@@ -2741,25 +3116,25 @@ function AssignVocabDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <UserPlus className="h-4 w-4 text-slate-500" />
-            Assign vocabulary repetition
+            {t("exercises.assignVocab")}
           </DialogTitle>
           <DialogDescription>
             {deck ? (
               <>
                 <span className="font-medium text-slate-900">{deck.title}</span>
-                <span className="text-slate-500"> · {deck.words.length} words</span>
+                <span className="text-slate-500"> · {t("exercises.wordsCount", { n: deck.words.length })}</span>
               </>
             ) : (
-              "Pick a group and a due date"
+              t("exercises.pickGroupAndDue")
             )}
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
           <div className="space-y-1.5">
-            <Label>Group *</Label>
+            <Label>{t("exercises.groupRequired")}</Label>
             <Select value={groupId} onValueChange={setGroupId}>
               <SelectTrigger>
-                <SelectValue placeholder={groups.length === 0 ? "No groups yet" : "Pick a group"} />
+                <SelectValue placeholder={groups.length === 0 ? t("exercises.noGroupsYet") : t("exercises.toast.pickGroup")} />
               </SelectTrigger>
               <SelectContent>
                 {groups.map((g) => (
@@ -2777,7 +3152,7 @@ function AssignVocabDialog({
             </Select>
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="assign-vocab-due">Due date *</Label>
+            <Label htmlFor="assign-vocab-due">{t("exercises.dueRequired")}</Label>
             <Input
               id="assign-vocab-due"
               type="date"
@@ -2794,10 +3169,10 @@ function AssignVocabDialog({
             className="bg-blue-500 hover:bg-blue-600 gap-1.5"
           >
             <UserPlus className="h-4 w-4" />
-            Assign
+            {t("exercises.assign")}
           </Button>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Cancel
+            {t("common.cancel")}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -2820,6 +3195,8 @@ function AssignDialog({
   onAssigned: () => void
   createdByName: string
 }) {
+  const { t } = useI18n()
+
   const { toast } = useToast()
   const { students } = useAdminData()
   const [groupId, setGroupId] = useState<string>("")
@@ -2841,16 +3218,16 @@ function AssignDialog({
   const submit = async () => {
     if (!exercise) return
     if (!groupId) {
-      toast({ title: "Pick a group", variant: "destructive" })
+      toast({ title: t("exercises.toast.pickGroup"), variant: "destructive" })
       return
     }
     if (!dueDate) {
-      toast({ title: "Pick a due date", variant: "destructive" })
+      toast({ title: t("exercises.toast.pickDue"), variant: "destructive" })
       return
     }
     const parsedLimit = Number.parseInt(timeLimit, 10)
     if (!unlimited && (!Number.isFinite(parsedLimit) || parsedLimit <= 0)) {
-      toast({ title: "Enter a valid time limit", variant: "destructive" })
+      toast({ title: t("exercises.toast.validTime"), variant: "destructive" })
       return
     }
     setAssigning(true)
@@ -2869,8 +3246,8 @@ function AssignDialog({
       onAssigned()
     } catch (err) {
       toast({
-        title: "Could not assign",
-        description: err instanceof Error ? err.message : "Please try again.",
+        title: t("exercises.toast.assignFailed"),
+        description: err instanceof Error ? err.message : t("common.retry"),
         variant: "destructive",
       })
     } finally {
@@ -2884,26 +3261,26 @@ function AssignDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <UserPlus className="h-4 w-4 text-slate-500" />
-            Assign exercise
+            {t("exercises.assignExercise")}
           </DialogTitle>
           <DialogDescription>
             {exercise ? (
               <>
                 <span className="font-medium text-slate-900">{exercise.title}</span>
-                <span className="text-slate-500"> · {exercise.totalQuestions} questions</span>
+                <span className="text-slate-500"> · {t("exercises.questionsCount", { n: exercise.totalQuestions })}</span>
               </>
             ) : (
-              "Pick a group and a due date"
+              t("exercises.pickGroupAndDue")
             )}
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
           <div className="space-y-1.5">
-            <Label>Group *</Label>
+            <Label>{t("exercises.groupRequired")}</Label>
             <Select value={groupId} onValueChange={setGroupId}>
               <SelectTrigger>
                 <SelectValue
-                  placeholder={groups.length === 0 ? "No groups yet" : "Pick a group"}
+                  placeholder={groups.length === 0 ? t("exercises.noGroupsYet") : t("exercises.toast.pickGroup")}
                 />
               </SelectTrigger>
               <SelectContent>
@@ -2923,7 +3300,7 @@ function AssignDialog({
             </Select>
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="assign-due">Due date *</Label>
+            <Label htmlFor="assign-due">{t("exercises.dueRequired")}</Label>
             <Input
               id="assign-due"
               type="date"
@@ -2933,7 +3310,7 @@ function AssignDialog({
           </div>
 
           <div className="space-y-1.5">
-            <Label>Time limit</Label>
+            <Label>{t("exercises.timeLimit")}</Label>
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
@@ -2947,7 +3324,7 @@ function AssignDialog({
                 )}
               >
                 <Infinity className="h-3.5 w-3.5" />
-                Unlimited
+                {t("exercises.unlimited")}
               </button>
               {!unlimited && (
                 <div className="flex items-center gap-1.5">
@@ -2961,14 +3338,14 @@ function AssignDialog({
                       className="h-9 w-24 pl-8"
                     />
                   </div>
-                  <span className="text-xs text-slate-500">minutes</span>
+                  <span className="text-xs text-slate-500">{t("appExercises.minutesUnit")}</span>
                 </div>
               )}
             </div>
             <p className="text-[11px] text-slate-500">
               {unlimited
-                ? "Students can take as long as they need."
-                : "A countdown timer will be shown on the exercise page."}
+                ? t("exercises.studentsUnlimitedTime")
+                : t("exercises.countdownExercise")}
             </p>
           </div>
         </div>
@@ -2980,10 +3357,10 @@ function AssignDialog({
             className="bg-blue-500 hover:bg-blue-600 gap-1.5"
           >
             <UserPlus className="h-4 w-4" />
-            Assign
+            {t("exercises.assign")}
           </Button>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Cancel
+            {t("common.cancel")}
           </Button>
         </DialogFooter>
       </DialogContent>

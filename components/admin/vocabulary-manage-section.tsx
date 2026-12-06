@@ -16,29 +16,27 @@ import { useToast } from "@/hooks/use-toast"
 import { cn } from "@/lib/utils"
 import { exercisesApi, type VocabDeckSummary } from "@/lib/api"
 import { invalidateVocabDecks } from "@/lib/vocabulary-data"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 import { CEFR_LEVELS, type CefrLevel } from "./manage-exercises-section"
 import { CardGridSkeleton } from "./skeletons"
 
-const DIFFICULTY_OPTIONS = [
-  { value: "easy", label: "Easy" },
-  { value: "medium", label: "Medium" },
-  { value: "hard", label: "Hard" },
-] as const
+const DIFFICULTY_VALUES = ["easy", "medium", "hard"] as const
 
-const TOPIC_PRESETS = [
-  "Personal information",
-  "Family",
-  "Friends",
-  "Food & drink",
-  "Travel",
-  "Work & study",
-  "Health",
-  "Shopping",
-  "Home",
-  "Hobbies",
-] as const
+/** Stable English values stored on decks; UI labels come from `vocab.topic.*`. */
+const TOPIC_PRESETS: { value: string; key: string }[] = [
+  { value: "Personal information", key: "personal" },
+  { value: "Family", key: "family" },
+  { value: "Friends", key: "friends" },
+  { value: "Food & drink", key: "food" },
+  { value: "Travel", key: "travel" },
+  { value: "Work & study", key: "work" },
+  { value: "Health", key: "health" },
+  { value: "Shopping", key: "shopping" },
+  { value: "Home", key: "home" },
+  { value: "Hobbies", key: "hobbies" },
+]
 
-type Difficulty = (typeof DIFFICULTY_OPTIONS)[number]["value"]
+type Difficulty = (typeof DIFFICULTY_VALUES)[number]
 type DeckMode = "create" | "append"
 
 interface WordDraft {
@@ -69,12 +67,13 @@ interface VocabularyManageSectionProps {
 
 export function VocabularyManageSection({ onChanged }: VocabularyManageSectionProps) {
   const { toast } = useToast()
+  const { t } = useI18n()
   const [loadingDecks, setLoadingDecks] = useState(true)
   const [orgDecks, setOrgDecks] = useState<VocabDeckSummary[]>([])
   const [mode, setMode] = useState<DeckMode>("create")
   const [level, setLevel] = useState<CefrLevel>("A1")
   const [difficulty, setDifficulty] = useState<Difficulty>("medium")
-  const [topicPreset, setTopicPreset] = useState<string>(TOPIC_PRESETS[0])
+  const [topicPreset, setTopicPreset] = useState<string>(TOPIC_PRESETS[0].value)
   const [customTopic, setCustomTopic] = useState("")
   const [deckTitle, setDeckTitle] = useState("")
   const [selectedDeckSlug, setSelectedDeckSlug] = useState("")
@@ -82,7 +81,10 @@ export function VocabularyManageSection({ onChanged }: VocabularyManageSectionPr
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const topic = topicPreset === "__custom__" ? customTopic.trim() : topicPreset
+  const topic =
+    topicPreset === "__custom__"
+      ? customTopic.trim()
+      : TOPIC_PRESETS.find((p) => p.value === topicPreset)?.value ?? topicPreset
   const decksForLevel = useMemo(
     () => orgDecks.filter((d) => d.level === level),
     [orgDecks, level],
@@ -166,11 +168,18 @@ export function VocabularyManageSection({ onChanged }: VocabularyManageSectionPr
       }
       const result = await exercisesApi.manageVocab(payload)
       toast({
-        title: mode === "create" ? "Deck created" : "Words added",
+        title: mode === "create" ? t("vocab.toast.deckCreated") : t("vocab.toast.wordsAdded"),
         description:
           mode === "create"
-            ? `"${result.deck.title}" · ${level} (${result.wordsAdded} words)`
-            : `${result.wordsAdded} word${result.wordsAdded === 1 ? "" : "s"} added to "${result.deck.title}".`,
+            ? t("vocab.toast.createdDesc", {
+                title: result.deck.title,
+                level,
+                n: result.wordsAdded,
+              })
+            : t("vocab.toast.addedDesc", {
+                title: result.deck.title,
+                n: result.wordsAdded,
+              }),
       })
       invalidateVocabDecks()
       onChanged?.()
@@ -181,9 +190,9 @@ export function VocabularyManageSection({ onChanged }: VocabularyManageSectionPr
       }
       resetRows()
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Could not save vocabulary."
+      const msg = err instanceof Error ? err.message : t("vocab.err.save")
       setError(msg)
-      toast({ title: "Save failed", description: msg, variant: "destructive" })
+      toast({ title: t("vocab.toast.saveFailed"), description: msg, variant: "destructive" })
     } finally {
       setSaving(false)
     }
@@ -194,7 +203,7 @@ export function VocabularyManageSection({ onChanged }: VocabularyManageSectionPr
       <div className="rounded-lg border border-slate-200 bg-white p-3 sm:p-4">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div className="space-y-1.5 sm:col-span-2 lg:col-span-1">
-            <Label className="text-xs text-slate-500">CEFR level</Label>
+            <Label className="text-xs text-slate-500">{t("vocab.cefrLevel")}</Label>
             <div className="flex flex-wrap gap-1">
               {CEFR_LEVELS.map((lvl) => (
                 <button
@@ -215,15 +224,15 @@ export function VocabularyManageSection({ onChanged }: VocabularyManageSectionPr
           </div>
 
           <div className="space-y-1.5">
-            <Label className="text-xs text-slate-500">Difficulty</Label>
+            <Label className="text-xs text-slate-500">{t("vocab.difficulty")}</Label>
             <Select value={difficulty} onValueChange={(v) => setDifficulty(v as Difficulty)}>
               <SelectTrigger className="h-9">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {DIFFICULTY_OPTIONS.map((opt) => (
-                  <SelectItem key={opt.value} value={opt.value}>
-                    {opt.label}
+                {DIFFICULTY_VALUES.map((value) => (
+                  <SelectItem key={value} value={value}>
+                    {t(`exercises.difficulty.${value}`)}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -231,32 +240,32 @@ export function VocabularyManageSection({ onChanged }: VocabularyManageSectionPr
           </div>
 
           <div className="space-y-1.5">
-            <Label className="text-xs text-slate-500">Topic</Label>
+            <Label className="text-xs text-slate-500">{t("vocab.topic")}</Label>
             <Select value={topicPreset} onValueChange={setTopicPreset}>
               <SelectTrigger className="h-9">
-                <SelectValue placeholder="Topic" />
+                <SelectValue placeholder={t("vocab.topic")} />
               </SelectTrigger>
               <SelectContent>
-                {TOPIC_PRESETS.map((t) => (
-                  <SelectItem key={t} value={t}>
-                    {t}
+                {TOPIC_PRESETS.map((p) => (
+                  <SelectItem key={p.value} value={p.value}>
+                    {t(`vocab.topic.${p.key}`)}
                   </SelectItem>
                 ))}
-                <SelectItem value="__custom__">Custom…</SelectItem>
+                <SelectItem value="__custom__">{t("vocab.custom")}</SelectItem>
               </SelectContent>
             </Select>
             {topicPreset === "__custom__" ? (
               <Input
                 value={customTopic}
                 onChange={(e) => setCustomTopic(e.target.value)}
-                placeholder="Custom topic"
+                placeholder={t("vocab.customTopic")}
                 className="h-9"
               />
             ) : null}
           </div>
 
           <div className="space-y-1.5 sm:col-span-2">
-            <Label className="text-xs text-slate-500">Save to</Label>
+            <Label className="text-xs text-slate-500">{t("vocab.saveTo")}</Label>
             <div className="flex flex-wrap gap-1.5">
               <button
                 type="button"
@@ -268,7 +277,7 @@ export function VocabularyManageSection({ onChanged }: VocabularyManageSectionPr
                     : "border-slate-200 text-slate-600 hover:border-slate-300",
                 )}
               >
-                New deck
+                {t("vocab.newDeck")}
               </button>
               <button
                 type="button"
@@ -282,27 +291,27 @@ export function VocabularyManageSection({ onChanged }: VocabularyManageSectionPr
                   decksForLevel.length === 0 && "cursor-not-allowed opacity-50",
                 )}
               >
-                Existing deck
+                {t("vocab.existingDeck")}
               </button>
             </div>
             {mode === "create" ? (
               <Input
                 value={deckTitle}
                 onChange={(e) => setDeckTitle(e.target.value)}
-                placeholder={`Deck name · ${level}`}
+                placeholder={t("vocab.deckNamePh", { level })}
                 className="h-9"
               />
             ) : loadingDecks ? (
               <div className="flex h-9 items-center gap-2 text-xs text-slate-500">
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                Loading decks…
+                {t("vocab.loadingDecks")}
               </div>
             ) : decksForLevel.length === 0 ? (
-              <p className="text-xs text-slate-500">No decks at {level} yet — create one first.</p>
+              <p className="text-xs text-slate-500">{t("vocab.noDecksAtLevel", { level })}</p>
             ) : (
               <Select value={selectedDeckSlug} onValueChange={setSelectedDeckSlug}>
                 <SelectTrigger className="h-9">
-                  <SelectValue placeholder="Select deck" />
+                  <SelectValue placeholder={t("vocab.selectDeck")} />
                 </SelectTrigger>
                 <SelectContent>
                   {decksForLevel.map((d) => (
@@ -319,8 +328,8 @@ export function VocabularyManageSection({ onChanged }: VocabularyManageSectionPr
 
       <div className="rounded-lg border border-slate-200 bg-white">
         <div className="hidden border-b border-slate-100 px-3 py-2 text-[11px] font-medium uppercase tracking-wide text-slate-400 sm:grid sm:grid-cols-[1.1fr_1.4fr_0.9fr_0.9fr_2rem] sm:gap-2">
-          <span>Word</span>
-          <span>Definition</span>
+          <span>{t("vocab.word")}</span>
+          <span>{t("vocab.definition")}</span>
           <span>RU</span>
           <span>UZ</span>
           <span />
@@ -335,25 +344,25 @@ export function VocabularyManageSection({ onChanged }: VocabularyManageSectionPr
               <Input
                 value={w.term}
                 onChange={(e) => updateWord(w.key, { term: e.target.value })}
-                placeholder="English"
+                placeholder={t("vocab.ph.english")}
                 className="h-8 text-sm"
               />
               <Input
                 value={w.definition}
                 onChange={(e) => updateWord(w.key, { definition: e.target.value })}
-                placeholder="Short definition"
+                placeholder={t("vocab.ph.definition")}
                 className="h-8 text-sm"
               />
               <Input
                 value={w.translation}
                 onChange={(e) => updateWord(w.key, { translation: e.target.value })}
-                placeholder="Russian"
+                placeholder={t("vocab.ph.russian")}
                 className="h-8 text-sm"
               />
               <Input
                 value={w.translationUz}
                 onChange={(e) => updateWord(w.key, { translationUz: e.target.value })}
-                placeholder="Uzbek"
+                placeholder={t("vocab.ph.uzbek")}
                 className="h-8 text-sm"
               />
               <Button
@@ -363,7 +372,7 @@ export function VocabularyManageSection({ onChanged }: VocabularyManageSectionPr
                 onClick={() => removeWordRow(w.key)}
                 disabled={words.length <= 1}
                 className="h-8 w-8 p-0 text-slate-400 hover:text-rose-600"
-                aria-label="Remove row"
+                aria-label={t("vocab.removeRow")}
               >
                 <Trash2 className="h-3.5 w-3.5" />
               </Button>
@@ -374,10 +383,10 @@ export function VocabularyManageSection({ onChanged }: VocabularyManageSectionPr
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-3 py-2">
           <Button type="button" variant="outline" size="sm" onClick={addWordRow} className="h-8 gap-1.5">
             <Plus className="h-3.5 w-3.5" />
-            Add row
+            {t("vocab.addRow")}
           </Button>
           <span className="text-xs text-slate-500">
-            {readyWords.length}/{words.length} ready
+            {t("vocab.readyCount", { ready: readyWords.length, total: words.length })}
           </span>
         </div>
       </div>
@@ -390,9 +399,7 @@ export function VocabularyManageSection({ onChanged }: VocabularyManageSectionPr
       ) : null}
 
       <div className="flex items-center justify-between gap-3">
-        <p className="text-xs text-slate-500">
-          Visible only to your organization · Exercises → {level} → Vocabulary
-        </p>
+        <p className="text-xs text-slate-500">{t("vocab.orgHint", { level })}</p>
         <Button
           type="button"
           onClick={handleSave}
@@ -402,16 +409,16 @@ export function VocabularyManageSection({ onChanged }: VocabularyManageSectionPr
           className="gap-1.5"
         >
           <Save className="h-3.5 w-3.5" />
-          {mode === "create" ? "Create deck" : "Add words"}
+          {mode === "create" ? t("vocab.createDeck") : t("vocab.addWords")}
         </Button>
       </div>
 
       <div className="rounded-lg border border-slate-200 bg-slate-50/50 p-3">
-        <p className="text-xs font-medium text-slate-700">Your decks</p>
+        <p className="text-xs font-medium text-slate-700">{t("vocab.yourDecks")}</p>
         {loadingDecks ? (
           <CardGridSkeleton count={2} columns={2} className="mt-2 grid-cols-1 gap-2 sm:grid-cols-2" />
         ) : orgDecks.length === 0 ? (
-          <p className="mt-1 text-xs text-slate-500">No custom decks yet.</p>
+          <p className="mt-1 text-xs text-slate-500">{t("vocab.noCustomDecks")}</p>
         ) : (
           <ul className="mt-2 grid gap-1.5 sm:grid-cols-2">
             {orgDecks.map((d) => (
@@ -421,7 +428,7 @@ export function VocabularyManageSection({ onChanged }: VocabularyManageSectionPr
               >
                 <span className="font-medium text-slate-900">{d.title}</span>
                 <span className="text-slate-400"> · </span>
-                {d.level} · {d.wordCount} words
+                {t("vocab.wordsMeta", { level: d.level, n: d.wordCount })}
               </li>
             ))}
           </ul>

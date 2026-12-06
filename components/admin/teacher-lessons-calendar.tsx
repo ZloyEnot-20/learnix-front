@@ -19,6 +19,7 @@ import {
   type ScheduledLessonSlot,
 } from "@/lib/lesson-schedule"
 import { cn } from "@/lib/utils"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 import { LessonAttendanceEditor } from "./lesson-attendance-editor"
 
 interface Props {
@@ -42,7 +43,17 @@ function formatShortDate(date: string): string {
 }
 
 export function TeacherLessonsCalendar({ groups, students, onOpenGroups }: Props) {
+  const { t } = useI18n()
   const today = todayDateString()
+  const dowLabels = [
+    t("lessons.cal.dowMon"),
+    t("lessons.cal.dowTue"),
+    t("lessons.cal.dowWed"),
+    t("lessons.cal.dowThu"),
+    t("lessons.cal.dowFri"),
+    t("lessons.cal.dowSat"),
+    t("lessons.cal.dowSun"),
+  ]
   const [month, setMonth] = useState(currentMonthString)
   const [selectedDate, setSelectedDate] = useState(today)
   const [activeGroupId, setActiveGroupId] = useState<string | null>(null)
@@ -174,12 +185,15 @@ export function TeacherLessonsCalendar({ groups, students, onOpenGroups }: Props
           <div>
             <CardTitle className="flex items-center gap-2">
               <CalendarDays className="h-5 w-5 text-violet-600" />
-              Lesson calendar
+              {t("lessons.cal.title")}
             </CardTitle>
             <CardDescription>
               {groupsWithSchedule.length === 0
-                ? "Set a weekly schedule on each group to see lessons here"
-                : `${lessonsThisWeek} lesson${lessonsThisWeek === 1 ? "" : "s"} this week across ${groupsWithSchedule.length} group${groupsWithSchedule.length === 1 ? "" : "s"}`}
+                ? t("lessons.cal.noSchedule")
+                : t("lessons.cal.weekSummary", {
+                    lessons: lessonsThisWeek,
+                    groups: groupsWithSchedule.length,
+                  })}
             </CardDescription>
           </div>
           {onOpenGroups && (
@@ -188,7 +202,7 @@ export function TeacherLessonsCalendar({ groups, students, onOpenGroups }: Props
               onClick={onOpenGroups}
               className="text-sm font-medium text-violet-700 underline-offset-2 hover:underline"
             >
-              Manage groups →
+              {t("lessons.cal.manageGroups")}
             </button>
           )}
         </div>
@@ -213,7 +227,7 @@ export function TeacherLessonsCalendar({ groups, students, onOpenGroups }: Props
             ) : (
               <div className="rounded-lg border border-slate-200 bg-slate-50/50 p-2.5">
                 <div className="mb-2 grid grid-cols-7 gap-0.5 text-center text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                  {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => (
+                  {dowLabels.map((d) => (
                     <div key={d} className="h-6 leading-6">
                       {d}
                     </div>
@@ -277,15 +291,15 @@ export function TeacherLessonsCalendar({ groups, students, onOpenGroups }: Props
             <div className="mt-3 flex flex-wrap gap-3 text-[11px] text-slate-500">
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-2.5 w-2.5 rounded border border-dashed border-amber-400 bg-amber-100" />
-                Scheduled
+                {t("lessons.cal.scheduled")}
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-2.5 w-2.5 rounded bg-emerald-500" />
-                Attendance done
+                {t("lessons.cal.attendanceDone")}
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-2.5 w-2.5 rounded bg-rose-400" />
-                Canceled
+                {t("lessons.cal.canceled")}
               </span>
             </div>
           </div>
@@ -293,11 +307,11 @@ export function TeacherLessonsCalendar({ groups, students, onOpenGroups }: Props
           <div className="space-y-4">
             <div>
               <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
-                {selectedDate === today ? "Today" : formatShortDate(selectedDate)}
+                {selectedDate === today ? t("common.today") : formatShortDate(selectedDate)}
               </p>
               {selectedSlots.length === 0 ? (
                 <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-6 text-center text-sm text-slate-500">
-                  No lessons scheduled for this day.
+                  {t("lessons.cal.noLessonsDay")}
                 </p>
               ) : (
                 <>
@@ -341,15 +355,15 @@ export function TeacherLessonsCalendar({ groups, students, onOpenGroups }: Props
                       </div>
                       {activeLesson?.canceled ? (
                         <Badge variant="secondary" className="shrink-0 bg-rose-50 text-rose-700">
-                          Canceled
+                          {t("lessons.cal.canceled")}
                         </Badge>
                       ) : activeLesson?.attendanceMarked ? (
                         <Badge variant="secondary" className="shrink-0 bg-emerald-50 text-emerald-700">
-                          Done
+                          {t("common.done")}
                         </Badge>
                       ) : (
                         <Badge variant="secondary" className="shrink-0 bg-amber-50 text-amber-800">
-                          Mark attendance
+                          {t("lessons.cal.markAttendance")}
                         </Badge>
                       )}
                     </div>
@@ -383,7 +397,7 @@ export function TeacherLessonsCalendar({ groups, students, onOpenGroups }: Props
                               <p className="text-xs text-slate-500">{lesson.cancelReason}</p>
                             </div>
                             <Badge variant="secondary" className="shrink-0 bg-rose-50 text-rose-700">
-                              Canceled
+                              {t("lessons.cal.canceled")}
                             </Badge>
                           </li>
                         )
@@ -396,10 +410,10 @@ export function TeacherLessonsCalendar({ groups, students, onOpenGroups }: Props
 
             <div>
               <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
-                Coming up
+                {t("lessons.cal.comingUp")}
               </p>
               {upcoming.length === 0 ? (
-                <p className="text-sm text-slate-500">No upcoming lessons in the next two weeks.</p>
+                <p className="text-sm text-slate-500">{t("lessons.cal.noUpcoming")}</p>
               ) : (
                 <ul className="space-y-2">
                   {upcoming.slice(0, 6).map((slot) => (
@@ -411,7 +425,7 @@ export function TeacherLessonsCalendar({ groups, students, onOpenGroups }: Props
                         <p className="truncate text-sm font-medium text-slate-900">{slot.groupName}</p>
                         <p className="text-xs text-slate-500">
                           {slot.date === today
-                            ? "Today"
+                            ? t("common.today")
                             : `${weekdayFullLabel(weekdayFromDate(slot.date))}, ${formatShortDate(slot.date)}`}
                         </p>
                       </div>

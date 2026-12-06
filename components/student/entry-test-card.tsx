@@ -8,9 +8,11 @@ import { CheckCircle2, ClipboardList } from "lucide-react"
 import type { EntryTestSubmission } from "@/lib/entry-test-storage"
 import { entryTestApi } from "@/lib/api"
 import { cn } from "@/lib/utils"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 
 /** Dashboard banner shown when the student has an assigned placement test. */
 export function EntryTestCard({ studentId }: { studentId: string }) {
+  const { t } = useI18n()
   const [test, setTest] = useState<EntryTestSubmission | null>(null)
 
   useEffect(() => {
@@ -57,13 +59,13 @@ export function EntryTestCard({ studentId }: { studentId: string }) {
             {allDone ? <CheckCircle2 className="h-5 w-5" /> : <ClipboardList className="h-5 w-5" />}
           </div>
           <div>
-            <h3 className="font-semibold text-slate-900">Entry / Placement Test</h3>
+            <h3 className="font-semibold text-slate-900">{t("student.entry.title")}</h3>
             <p className="text-sm text-slate-600">
               {graded
-                ? "Your teacher has assessed your level — view your results."
+                ? t("student.entry.gradedHint")
                 : allDone
-                  ? "All sections submitted — your teacher is reviewing your writing."
-                  : `Determine your English level · ${sectionsDone}/3 sections done`}
+                  ? t("student.entry.reviewingHint")
+                  : t("student.entry.progressHint", { done: sectionsDone })}
             </p>
           </div>
         </div>
@@ -75,7 +77,13 @@ export function EntryTestCard({ studentId }: { studentId: string }) {
                 : "bg-primary hover:bg-primary/90",
             )}
           >
-            {graded ? "View results" : allDone ? "View" : sectionsDone > 0 ? "Continue" : "Start test"}
+            {graded
+              ? t("student.entry.viewResults")
+              : allDone
+                ? t("common.view")
+                : sectionsDone > 0
+                  ? t("common.continue")
+                  : t("student.entry.startTest")}
           </Button>
         </Link>
       </CardContent>

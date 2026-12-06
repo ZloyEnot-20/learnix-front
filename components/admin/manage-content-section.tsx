@@ -35,6 +35,7 @@ import {
 } from "lucide-react"
 import { useToast } from "@/hooks/use-toast"
 import { cn } from "@/lib/utils"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 import { FOLDER_COLORS } from "@/lib/folder-colors"
 import {
   CONTENT_EXAMPLES,
@@ -47,46 +48,14 @@ import { invalidatePodcasts } from "@/lib/podcast-data"
 import { exercisesApi } from "@/lib/api"
 import type { TopicMeta } from "@/lib/grammar-utils"
 
-interface KindMeta {
-  id: ContentKind
-  label: string
-  icon: React.ComponentType<{ className?: string }>
-  blurb: string
-  /** Fields the uploaded JSON must contain. */
-  hint: string
+const KIND_ICONS: Record<ContentKind, React.ComponentType<{ className?: string }>> = {
+  topic: FolderPlus,
+  exercise: ListChecks,
+  vocabulary: BookMarked,
+  podcast: Mic2,
 }
 
-const KINDS: KindMeta[] = [
-  {
-    id: "topic",
-    label: "Topic folder",
-    icon: FolderPlus,
-    blurb: "Create an empty topic folder that you can later fill with exercises.",
-    hint: "Required: slug, title. Optional: description, levels, counts.",
-  },
-  {
-    id: "exercise",
-    label: "Questions / Exercise",
-    icon: ListChecks,
-    blurb:
-      "Add a grammar or vocabulary exercise with its questions. Pick the folder it belongs to.",
-    hint: "Required: slug, title, type, content.questions (or content.pairs for matching).",
-  },
-  {
-    id: "vocabulary",
-    label: "Vocabulary deck",
-    icon: BookMarked,
-    blurb: "Add a vocabulary deck for flashcards and quizzes.",
-    hint: "Required: slug, title, words[] (each: id, term, partOfSpeech, definition).",
-  },
-  {
-    id: "podcast",
-    label: "Podcast",
-    icon: Mic2,
-    blurb: "Upload a listening podcast with topic, difficulty and optional vocabulary.",
-    hint: "Upload audio + metadata. Optional words JSON: [{ word, definition }].",
-  },
-]
+const KIND_IDS: ContentKind[] = ["topic", "exercise", "vocabulary", "podcast"]
 
 function slugify(value: string): string {
   return value
@@ -354,7 +323,10 @@ interface ManageContentSectionProps {
   onChanged?: () => void
 }
 
-export default function ManageContentSection({ onChanged }: ManageContentSectionProps) {
+export default function ManageContentSection({
+  onChanged,
+}: ManageContentSectionProps) {
+  const { t } = useI18n()
   const { toast } = useToast()
   const [kind, setKind] = useState<ContentKind>("topic")
   const [raw, setRaw] = useState("")
@@ -396,7 +368,18 @@ export default function ManageContentSection({ onChanged }: ManageContentSection
   })
   const [creatingFolder, setCreatingFolder] = useState(false)
 
-  const active = useMemo(() => KINDS.find((k) => k.id === kind)!, [kind])
+  const kinds = useMemo(
+    () =>
+      KIND_IDS.map((id) => ({
+        id,
+        icon: KIND_ICONS[id],
+        label: t(`content.mode.${id}`),
+        blurb: t(`content.mode.${id}Blurb`),
+        hint: t(`content.mode.${id}Hint`),
+      })),
+    [t],
+  )
+  const active = useMemo(() => kinds.find((k) => k.id === kind)!, [kinds, kind])
   const example = CONTENT_EXAMPLES[kind]
 
   const reloadTopics = useCallback(async () => {
@@ -422,9 +405,9 @@ export default function ManageContentSection({ onChanged }: ManageContentSection
   const copyExample = async () => {
     try {
       await navigator.clipboard.writeText(example)
-      toast({ title: "Example copied" })
+      toast({ title: t("content.toast.exampleCopied") })
     } catch {
-      toast({ title: "Could not copy", variant: "destructive" })
+      toast({ title: t("content.toast.copyFailed"), variant: "destructive" })
     }
   }
 
@@ -462,7 +445,7 @@ export default function ManageContentSection({ onChanged }: ManageContentSection
     setCreatingFolder(true)
     try {
       await saveContent("topic", [topic])
-      toast({ title: "Folder created", description: title })
+      toast({ title: t("content.toast.folderCreated"), description: title })
       setFolderForm({
         title: "",
         slug: "",
@@ -474,9 +457,9 @@ export default function ManageContentSection({ onChanged }: ManageContentSection
       await reloadTopics()
       onChanged?.()
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Please try again."
+      const msg = err instanceof Error ? err.message : t("common.retry")
       setError(msg)
-      toast({ title: "Could not create folder", description: msg, variant: "destructive" })
+      toast({ title: t("content.toast.folderFailed"), description: msg, variant: "destructive" })
     } finally {
       setCreatingFolder(false)
     }
@@ -496,11 +479,11 @@ export default function ManageContentSection({ onChanged }: ManageContentSection
   const handleSave = async () => {
     setError(null)
     if (!raw.trim()) {
-      setError("Paste some JSON first.")
+      setError(t("content.err.pasteJson"))
       return
     }
     if (kind === "exercise" && !selectedFolder) {
-      setError("Choose a topic folder for this exercise first.")
+      setError(t("content.err.chooseFolderFirst"))
       return
     }
     let rawToParse = raw
@@ -519,33 +502,33 @@ export default function ManageContentSection({ onChanged }: ManageContentSection
       }
     }
     if (kind === "podcast") {
-      setError("Use the upload form to add podcasts with an audio file.")
+      setError(t("content.err.useUploadForm"))
       return
     }
     const parsed = parseContent(kind, rawToParse)
     if (!parsed.ok) {
-      setError(parsed.error ?? "Validation failed.")
+      setError(parsed.error ?? t("content.err.validationFailed"))
       return
     }
     setSaving(true)
     try {
       const count = await saveContent(kind, parsed.items)
       toast({
-        title: "Saved",
+        title: t("content.toast.saved"),
         description:
           kind === "vocabulary"
-            ? `${count} deck${count === 1 ? "" : "s"} saved for level ${contentLevel}. Open Exercises → ${contentLevel} → Vocabulary.`
+            ? t("content.toast.decksSaved", { n: count, level: contentLevel })
             : kind === "podcast"
-              ? `${count} podcast${count === 1 ? "" : "s"} saved for level ${contentLevel}. Open Exercises → ${contentLevel} → Podcasts.`
-              : `${count} ${active.label.toLowerCase()} item${count === 1 ? "" : "s"} added.`,
+              ? t("content.toast.podcastsSaved", { n: count, level: contentLevel })
+              : t("content.toast.itemsAdded", { n: count, kind: active.label.toLowerCase() }),
       })
       setRaw("")
       if (kind === "exercise") void reloadTopics()
       if (kind === "topic" || kind === "exercise" || kind === "podcast") onChanged?.()
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Please try again."
+      const msg = err instanceof Error ? err.message : t("common.retry")
       setError(msg)
-      toast({ title: "Could not save", description: msg, variant: "destructive" })
+      toast({ title: t("content.toast.saveFailed"), description: msg, variant: "destructive" })
     } finally {
       setSaving(false)
     }
@@ -556,22 +539,22 @@ export default function ManageContentSection({ onChanged }: ManageContentSection
     const title = podcastForm.title.trim()
     const topic = podcastForm.topic.trim()
     if (!title) {
-      setError("Title is required.")
+      setError(t("content.err.titleRequired"))
       return
     }
     if (!topic) {
-      setError("Topic is required.")
+      setError(t("content.err.topicRequired"))
       return
     }
     if (!podcastAudio) {
-      setError("Choose an audio file (mp3, m4a, wav…).")
+      setError(t("content.err.chooseAudio"))
       return
     }
     if (podcastForm.wordsJson.trim()) {
       try {
         JSON.parse(podcastForm.wordsJson)
       } catch {
-        setError("Words JSON is not valid JSON.")
+        setError(t("content.err.wordsJsonInvalid"))
         return
       }
     }
@@ -589,8 +572,8 @@ export default function ManageContentSection({ onChanged }: ManageContentSection
       if (podcastForm.wordsJson.trim()) form.append("words", podcastForm.wordsJson.trim())
       const res = await exercisesApi.uploadPodcast(form)
       toast({
-        title: "Podcast uploaded",
-        description: `${res.podcast.title} · ${res.podcast.level} → Exercises → Podcasts`,
+        title: t("content.toast.podcastUploaded"),
+        description: t("content.toast.podcastPath", { title: res.podcast.title, level: res.podcast.level }),
       })
       setPodcastForm({
         title: "",
@@ -606,9 +589,9 @@ export default function ManageContentSection({ onChanged }: ManageContentSection
       invalidatePodcasts()
       onChanged?.()
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Please try again."
+      const msg = err instanceof Error ? err.message : t("common.retry")
       setError(msg)
-      toast({ title: "Upload failed", description: msg, variant: "destructive" })
+      toast({ title: t("content.toast.uploadFailed"), description: msg, variant: "destructive" })
     } finally {
       setUploadingPodcast(false)
     }
@@ -647,12 +630,12 @@ export default function ManageContentSection({ onChanged }: ManageContentSection
   const importFromUrls = async () => {
     setError(null)
     if (!selectedFolder) {
-      setError("Choose a topic folder for these exercises first.")
+      setError(t("content.err.chooseFolderExercises"))
       return
     }
     const list = expandUrlEntries(urls)
     if (list.length === 0) {
-      setError("Add at least one link.")
+      setError(t("content.err.addLink"))
       return
     }
     const folderLevel = topics.find((t) => t.slug === selectedFolder)?.levels ?? "A1"
@@ -682,27 +665,25 @@ export default function ManageContentSection({ onChanged }: ManageContentSection
         }
       }
       if (collected.length === 0) {
-        throw new Error("No exercises found in the responses.")
+        throw new Error(t("content.err.noExercisesInResponses"))
       }
       const parsed = parseContent("exercise", JSON.stringify(collected))
       if (!parsed.ok) {
-        setError(parsed.error ?? "Validation failed.")
+        setError(parsed.error ?? t("content.err.validationFailed"))
         return
       }
       const count = await saveContent("exercise", parsed.items)
       toast({
-        title: "Imported from links",
-        description: `${count} exercise${count === 1 ? "" : "s"} added from ${list.length} link${
-          list.length === 1 ? "" : "s"
-        }.`,
+        title: t("content.toast.importedLinks"),
+        description: t("content.toast.importedLinksDesc", { count, links: list.length }),
       })
       setUrls([""])
       void reloadTopics()
       onChanged?.()
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Please try again."
+      const msg = err instanceof Error ? err.message : t("common.retry")
       setError(msg)
-      toast({ title: "Could not import from links", description: msg, variant: "destructive" })
+      toast({ title: t("content.toast.importFailed"), description: msg, variant: "destructive" })
     } finally {
       setFetching(false)
     }
@@ -716,16 +697,16 @@ export default function ManageContentSection({ onChanged }: ManageContentSection
             <FileJson className="h-5 w-5" />
           </span>
           <div>
-            <h2 className="text-base font-semibold text-slate-900">Manage exercises</h2>
+            <h2 className="text-base font-semibold text-slate-900">{t("content.title")}</h2>
             <p className="mt-0.5 text-sm text-slate-500">
-              Create topic folders, upload questions, vocabulary decks and podcasts.
+              {t("content.subtitle")}
             </p>
           </div>
         </div>
       </div>
 
       <div className="flex flex-wrap gap-2">
-        {KINDS.map((k) => {
+        {kinds.map((k) => {
           const Icon = k.icon
           const isActive = k.id === kind
           return (
@@ -754,12 +735,12 @@ export default function ManageContentSection({ onChanged }: ManageContentSection
             <CardContent className="space-y-4 p-5">
               <div className="flex items-center gap-2">
                 <FolderPlus className="h-4 w-4 text-slate-500" />
-                <h3 className="text-sm font-semibold text-slate-900">New topic folder</h3>
+                <h3 className="text-sm font-semibold text-slate-900">{t("content.newFolder")}</h3>
               </div>
               <p className="text-xs text-slate-500">{active.blurb}</p>
 
               <div className="space-y-1.5">
-                <Label htmlFor="folder-title">Title *</Label>
+                <Label htmlFor="folder-title">{t("content.titleRequired")}</Label>
                 <Input
                   id="folder-title"
                   value={folderForm.title}
@@ -775,7 +756,7 @@ export default function ManageContentSection({ onChanged }: ManageContentSection
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="folder-slug">Slug *</Label>
+                <Label htmlFor="folder-slug">{t("content.slugRequired")}</Label>
                 <Input
                   id="folder-slug"
                   value={folderForm.slug}
@@ -796,7 +777,7 @@ export default function ManageContentSection({ onChanged }: ManageContentSection
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="space-y-1.5 sm:col-span-2">
-                  <Label htmlFor="folder-desc">Description</Label>
+                  <Label htmlFor="folder-desc">{t("content.description")}</Label>
                   <Input
                     id="folder-desc"
                     value={folderForm.description}
@@ -807,7 +788,7 @@ export default function ManageContentSection({ onChanged }: ManageContentSection
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label htmlFor="folder-levels">Levels</Label>
+                  <Label htmlFor="folder-levels">{t("content.levels")}</Label>
                   <Input
                     id="folder-levels"
                     value={folderForm.levels}
@@ -820,7 +801,7 @@ export default function ManageContentSection({ onChanged }: ManageContentSection
               </div>
 
               <div className="space-y-1.5">
-                <Label>Folder colour</Label>
+                <Label>{t("content.folderColor")}</Label>
                 <div className="flex flex-wrap gap-2">
                   {FOLDER_COLORS.map((c) => {
                     const selected = folderForm.color === c.id
@@ -861,7 +842,7 @@ export default function ManageContentSection({ onChanged }: ManageContentSection
                   className="gap-1.5 bg-primary hover:bg-primary/90"
                 >
                   <FolderPlus className="h-4 w-4" />
-                  Create folder
+                  {t("content.createFolder")}
                 </Button>
               </div>
             </CardContent>
@@ -901,7 +882,7 @@ export default function ManageContentSection({ onChanged }: ManageContentSection
                     className="gap-1.5"
                   >
                     <FilePlus2 className="h-4 w-4" />
-                    Use example
+                    {t("content.useExample")}
                   </Button>
                 )}
               </div>
@@ -929,7 +910,7 @@ export default function ManageContentSection({ onChanged }: ManageContentSection
                       ) : (
                         <Link2 className="h-4 w-4" />
                       )}
-                      {src === "json" ? "Paste JSON" : "From link(s)"}
+                      {src === "json" ? t("content.pasteJson") : t("content.fromLinks")}
                     </button>
                   ))}
                 </div>
@@ -937,10 +918,10 @@ export default function ManageContentSection({ onChanged }: ManageContentSection
 
               {kind === "vocabulary" && (
                 <div className="space-y-1.5">
-                  <Label>CEFR level *</Label>
+                  <Label>{t("content.cefrRequired")}</Label>
                   <Select value={contentLevel} onValueChange={setContentLevel}>
                     <SelectTrigger>
-                      <SelectValue placeholder="Choose level for this content" />
+                      <SelectValue placeholder={t("content.chooseLevel")} />
                     </SelectTrigger>
                     <SelectContent>
                       {CEFR_LEVELS.map((lvl) => (
@@ -960,10 +941,10 @@ export default function ManageContentSection({ onChanged }: ManageContentSection
 
               {kind === "exercise" && (
                 <div className="space-y-1.5">
-                  <Label>Topic folder *</Label>
+                  <Label>{t("content.topicFolderRequired")}</Label>
                   <Select value={selectedFolder} onValueChange={setSelectedFolder}>
                     <SelectTrigger>
-                      <SelectValue placeholder="Choose the folder for this exercise" />
+                      <SelectValue placeholder={t("content.chooseFolder")} />
                     </SelectTrigger>
                     <SelectContent>
                       {topics.map((t) => (
@@ -984,7 +965,7 @@ export default function ManageContentSection({ onChanged }: ManageContentSection
                 <>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div className="space-y-1.5 sm:col-span-2">
-                      <Label htmlFor="podcast-title">Title *</Label>
+                      <Label htmlFor="podcast-title">{t("content.titleRequired")}</Label>
                       <Input
                         id="podcast-title"
                         value={podcastForm.title}
@@ -999,7 +980,7 @@ export default function ManageContentSection({ onChanged }: ManageContentSection
                       />
                     </div>
                     <div className="space-y-1.5">
-                      <Label htmlFor="podcast-topic">Topic *</Label>
+                      <Label htmlFor="podcast-topic">{t("content.topicRequired")}</Label>
                       <Input
                         id="podcast-topic"
                         value={podcastForm.topic}
@@ -1026,7 +1007,7 @@ export default function ManageContentSection({ onChanged }: ManageContentSection
                       />
                     </div>
                     <div className="space-y-1.5">
-                      <Label>CEFR level *</Label>
+                      <Label>{t("content.cefrRequired")}</Label>
                       <Select
                         value={podcastForm.level}
                         onValueChange={(level) => setPodcastForm((f) => ({ ...f, level }))}
@@ -1044,7 +1025,7 @@ export default function ManageContentSection({ onChanged }: ManageContentSection
                       </Select>
                     </div>
                     <div className="space-y-1.5">
-                      <Label>Difficulty *</Label>
+                      <Label>{t("content.difficultyRequired")}</Label>
                       <Select
                         value={podcastForm.difficulty}
                         onValueChange={(difficulty) =>
@@ -1065,18 +1046,18 @@ export default function ManageContentSection({ onChanged }: ManageContentSection
                       </Select>
                     </div>
                     <div className="space-y-1.5 sm:col-span-2">
-                      <Label htmlFor="podcast-desc">Description</Label>
+                      <Label htmlFor="podcast-desc">{t("content.description")}</Label>
                       <Input
                         id="podcast-desc"
                         value={podcastForm.description}
                         onChange={(e) =>
                           setPodcastForm((f) => ({ ...f, description: e.target.value }))
                         }
-                        placeholder="Short summary for teachers and students"
+                        placeholder={t("content.summaryPlaceholder")}
                       />
                     </div>
                     <div className="space-y-1.5 sm:col-span-2">
-                      <Label htmlFor="podcast-audio">Audio file *</Label>
+                      <Label htmlFor="podcast-audio">{t("content.audioRequired")}</Label>
                       <Input
                         id="podcast-audio"
                         type="file"
@@ -1093,7 +1074,7 @@ export default function ManageContentSection({ onChanged }: ManageContentSection
                       )}
                     </div>
                     <div className="space-y-1.5 sm:col-span-2">
-                      <Label htmlFor="podcast-words">Words JSON (optional)</Label>
+                      <Label htmlFor="podcast-words">{t("content.wordsJsonOptional")}</Label>
                       <Textarea
                         id="podcast-words"
                         value={podcastForm.wordsJson}
@@ -1105,7 +1086,7 @@ export default function ManageContentSection({ onChanged }: ManageContentSection
                         className="min-h-[140px] font-mono text-xs"
                       />
                       <p className="text-[11px] text-slate-400">
-                        Shown after listening. Each item: <code className="rounded bg-slate-100 px-1">word</code> and{" "}
+                        {t("content.wordsJsonHint")} <code className="rounded bg-slate-100 px-1">word</code> /{" "}
                         <code className="rounded bg-slate-100 px-1">definition</code>.
                       </p>
                     </div>
@@ -1137,7 +1118,7 @@ export default function ManageContentSection({ onChanged }: ManageContentSection
                         setError(null)
                       }}
                     >
-                      Clear
+                      {t("content.clear")}
                     </Button>
                     <Button
                       type="button"
@@ -1146,7 +1127,7 @@ export default function ManageContentSection({ onChanged }: ManageContentSection
                       className="gap-1.5 bg-primary hover:bg-primary/90"
                     >
                       <Save className="h-4 w-4" />
-                      Upload podcast
+                      {t("content.uploadPodcast")}
                     </Button>
                   </div>
                 </>
@@ -1172,7 +1153,7 @@ export default function ManageContentSection({ onChanged }: ManageContentSection
                           variant="ghost"
                           size="icon"
                           onClick={() => removeUrl(i)}
-                          aria-label="Remove link"
+                          aria-label={t("content.removeLink")}
                           className="shrink-0 text-slate-400 hover:text-rose-600 hover:bg-rose-50"
                         >
                           <Trash2 className="h-4 w-4" />
@@ -1187,7 +1168,7 @@ export default function ManageContentSection({ onChanged }: ManageContentSection
                       className="gap-1.5"
                     >
                       <Plus className="h-4 w-4" />
-                      Add link
+                      {t("content.addLink")}
                     </Button>
                   </div>
 
@@ -1217,7 +1198,7 @@ export default function ManageContentSection({ onChanged }: ManageContentSection
                       }}
                       disabled={urls.every((u) => !u.trim())}
                     >
-                      Clear
+                      {t("content.clear")}
                     </Button>
                     <Button
                       type="button"
@@ -1226,7 +1207,7 @@ export default function ManageContentSection({ onChanged }: ManageContentSection
                       className="gap-1.5 bg-primary hover:bg-primary/90"
                     >
                       <DownloadCloud className="h-4 w-4" />
-                      Fetch &amp; save
+                      {t("content.fetchSave")}
                     </Button>
                   </div>
                 </>
@@ -1239,7 +1220,7 @@ export default function ManageContentSection({ onChanged }: ManageContentSection
                       if (error) setError(null)
                     }}
                     spellCheck={false}
-                    placeholder={`Paste ${active.label.toLowerCase()} JSON here…`}
+                    placeholder={t("content.pasteJsonPh", { kind: active.label.toLowerCase() })}
                     className="min-h-[320px] font-mono text-xs leading-relaxed"
                   />
 
@@ -1265,7 +1246,7 @@ export default function ManageContentSection({ onChanged }: ManageContentSection
                       }}
                       disabled={!raw}
                     >
-                      Clear
+                      {t("content.clear")}
                     </Button>
                     <Button
                       type="button"
@@ -1274,7 +1255,7 @@ export default function ManageContentSection({ onChanged }: ManageContentSection
                       className="gap-1.5 bg-primary hover:bg-primary/90"
                     >
                       <Save className="h-4 w-4" />
-                      Validate &amp; save
+                      {t("content.validateSave")}
                     </Button>
                   </div>
                 </>
@@ -1287,7 +1268,7 @@ export default function ManageContentSection({ onChanged }: ManageContentSection
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-                  <h3 className="text-sm font-semibold text-slate-900">Example format</h3>
+                  <h3 className="text-sm font-semibold text-slate-900">{t("content.exampleFormat")}</h3>
                 </div>
                 <div className="flex items-center gap-2">
                   <Button
@@ -1297,7 +1278,7 @@ export default function ManageContentSection({ onChanged }: ManageContentSection
                     onClick={() => setShowExample((v) => !v)}
                     className="text-slate-500"
                   >
-                    {showExample ? "Hide" : "Show"}
+                    {showExample ? t("common.hide") : t("common.show")}
                   </Button>
                   <Button
                     type="button"
@@ -1307,15 +1288,12 @@ export default function ManageContentSection({ onChanged }: ManageContentSection
                     className="gap-1.5"
                   >
                     <ClipboardCopy className="h-4 w-4" />
-                    Copy
+                    {t("content.copy")}
                   </Button>
                 </div>
               </div>
               <p className="text-xs text-slate-500">
-                This is the exact shape the uploader expects for a{" "}
-                <span className="font-medium text-slate-700">{active.label.toLowerCase()}</span>.
-                Wrap several in a <code className="rounded bg-slate-100 px-1">[ ... ]</code> array to
-                add many at once.
+                {t("content.exampleShape", { kind: active.label.toLowerCase() })}
               </p>
               {showExample && (
                 <pre className="max-h-[420px] overflow-auto rounded-xl border border-slate-200 bg-slate-950 p-4 text-[11px] leading-relaxed text-slate-100">
@@ -1339,42 +1317,43 @@ function FolderList({
   loading: boolean
   onAddExercise: (slug: string) => void
 }) {
+  const { t } = useI18n()
   if (topics.length === 0) {
     return (
       <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-10 text-center">
         <div className="rounded-full bg-white p-3 shadow-sm">
           <Folder className="h-5 w-5 text-slate-400" />
         </div>
-        <p className="text-sm font-medium text-slate-900">No folders yet</p>
+        <p className="text-sm font-medium text-slate-900">{t("content.noFolders")}</p>
         <p className="text-xs text-slate-500">
-          {loading ? "Loading…" : "Create your first topic folder on the left."}
+          {loading ? t("common.loading") : t("content.createFirstFolder")}
         </p>
       </div>
     )
   }
   return (
     <div className="max-h-[460px] space-y-2 overflow-auto pr-1">
-      {topics.map((t) => (
+      {topics.map((folder) => (
         <div
-          key={t.slug}
+          key={folder.slug}
           className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2.5"
         >
           <div className="min-w-0">
-            <p className="truncate text-sm font-medium text-slate-900">{t.title}</p>
+            <p className="truncate text-sm font-medium text-slate-900">{folder.title}</p>
             <p className="truncate text-[11px] text-slate-500">
-              <code className="rounded bg-slate-100 px-1">{t.slug}</code>
-              {t.levels ? ` · ${t.levels}` : ""}
-              {` · ${t.exerciseCount} exercise${t.exerciseCount === 1 ? "" : "s"}`}
+              <code className="rounded bg-slate-100 px-1">{folder.slug}</code>
+              {folder.levels ? ` · ${folder.levels}` : ""}
+              {` · ${folder.exerciseCount}`}
             </p>
           </div>
           <Button
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => onAddExercise(t.slug)}
+            onClick={() => onAddExercise(folder.slug)}
             className="shrink-0 gap-1.5"
           >
-            Add exercise
+            {t("content.addExercise")}
             <ArrowRight className="h-3.5 w-3.5" />
           </Button>
         </div>

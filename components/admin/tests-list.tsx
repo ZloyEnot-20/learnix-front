@@ -1,5 +1,7 @@
 "use client"
 
+import { useI18n } from "@/lib/i18n/i18n-provider"
+
 import { Card, CardContent } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { BookOpen, Clock, Headphones, ListChecks, Mic, PenTool } from "lucide-react"
@@ -12,6 +14,7 @@ const SKILLS = [
 ] as const
 
 export default function TestsList() {
+  const { t } = useI18n()
   return (
     <Card className="overflow-hidden">
       <div className="border-b border-slate-100 bg-gradient-to-br from-slate-50 to-white px-6 py-8">
@@ -22,23 +25,22 @@ export default function TestsList() {
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-xl font-semibold text-slate-900">IELTS Assessment</h2>
+                <h2 className="text-xl font-semibold text-slate-900">{t("tests.ieltsTitle")}</h2>
                 <Badge
                   variant="secondary"
                   className="text-[10px] font-semibold uppercase tracking-wide"
                 >
-                  Soon
+                  {t("common.soon")}
                 </Badge>
               </div>
               <p className="mt-1 max-w-xl text-sm text-slate-500">
-                Full IELTS practice tests for Reading, Listening, Writing and Speaking are on the
-                way. You&apos;ll be able to create and manage them here soon.
+                {t("tests.ieltsComingHint")}
               </p>
             </div>
           </div>
           <div className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-500">
             <Clock className="h-3.5 w-3.5" />
-            Coming soon
+            {t("common.comingSoon")}
           </div>
         </div>
       </div>

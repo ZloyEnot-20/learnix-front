@@ -19,6 +19,7 @@ import {
   Timer,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 
 type Subject = "reading" | "listening" | "writing" | "speaking" | "grammar" | "vocabulary"
 type Status = "pending" | "in_progress" | "completed"
@@ -46,15 +47,6 @@ const SUBJECT_META: Record<Subject, { icon: typeof BookOpen; color: string }> = 
   speaking: { icon: Mic, color: "#9fcffb" },
   grammar: { icon: GraduationCap, color: "#fcd5a4" },
   vocabulary: { icon: BookMarked, color: "#d8b4fe" },
-}
-
-const STATUS_META: Record<
-  Status,
-  { label: string; className: string }
-> = {
-  pending: { label: "Pending", className: "bg-slate-100 text-slate-700" },
-  in_progress: { label: "In Progress", className: "bg-amber-100 text-amber-800" },
-  completed: { label: "Completed", className: "bg-emerald-100 text-emerald-800" },
 }
 
 const MOCK_HOMEWORK: HomeworkItem[] = [
@@ -111,18 +103,24 @@ const MOCK_HOMEWORK: HomeworkItem[] = [
   },
 ]
 
-function formatTimeLimit(minutes?: number): { label: string; Icon: typeof Timer } {
+function formatTimeLimit(
+  t: (key: string, vars?: Record<string, string | number>) => string,
+  minutes?: number,
+): { label: string; Icon: typeof Timer } {
   if (minutes == null || minutes <= 0) {
-    return { label: "Unlimited", Icon: Infinity }
+    return { label: t("student.hw.unlimited"), Icon: Infinity }
   }
-  return { label: `${minutes} min limit`, Icon: Timer }
+  return { label: t("student.hw.minLimit", { n: minutes }), Icon: Timer }
 }
 
 /**
  * Human label for a completed item's date bucket: "Today", "Yesterday", or the
  * formatted date (e.g. "03.09.2024") — mirroring the notifications panel.
  */
-function dateGroupLabel(iso: string): string {
+function dateGroupLabel(
+  t: (key: string, vars?: Record<string, string | number>) => string,
+  iso: string,
+): string {
   const d = new Date(iso)
   const today = new Date()
   const yesterday = new Date()
@@ -131,8 +129,8 @@ function dateGroupLabel(iso: string): string {
     a.getFullYear() === b.getFullYear() &&
     a.getMonth() === b.getMonth() &&
     a.getDate() === b.getDate()
-  if (sameDay(d, today)) return "Today"
-  if (sameDay(d, yesterday)) return "Yesterday"
+  if (sameDay(d, today)) return t("common.today")
+  if (sameDay(d, yesterday)) return t("common.yesterday")
   const dd = String(d.getDate()).padStart(2, "0")
   const mm = String(d.getMonth() + 1).padStart(2, "0")
   return `${dd}.${mm}.${d.getFullYear()}`
@@ -144,7 +142,10 @@ interface HistoryGroup {
 }
 
 /** Group completed items into date buckets, newest first. */
-function groupByDate(items: HomeworkItem[]): HistoryGroup[] {
+function groupByDate(
+  t: (key: string, vars?: Record<string, string | number>) => string,
+  items: HomeworkItem[],
+): HistoryGroup[] {
   const sorted = [...items].sort((a, b) => {
     const ta = new Date(a.completedAt ?? a.dueAt).getTime()
     const tb = new Date(b.completedAt ?? b.dueAt).getTime()
@@ -152,7 +153,7 @@ function groupByDate(items: HomeworkItem[]): HistoryGroup[] {
   })
   const groups: HistoryGroup[] = []
   for (const item of sorted) {
-    const label = dateGroupLabel(item.completedAt ?? item.dueAt)
+    const label = dateGroupLabel(t, item.completedAt ?? item.dueAt)
     const last = groups[groups.length - 1]
     if (last && last.label === label) last.items.push(item)
     else groups.push({ label, items: [item] })
@@ -160,9 +161,13 @@ function groupByDate(items: HomeworkItem[]): HistoryGroup[] {
   return groups
 }
 
-function formatDue(iso: string, status: Status): { label: string; overdue: boolean } {
+function formatDue(
+  t: (key: string, vars?: Record<string, string | number>) => string,
+  iso: string,
+  status: Status,
+): { label: string; overdue: boolean } {
   if (status === "completed") {
-    return { label: "Submitted", overdue: false }
+    return { label: t("student.hw.submitted"), overdue: false }
   }
   const due = new Date(iso).getTime()
   const diff = due - Date.now()
@@ -178,26 +183,35 @@ function formatDue(iso: string, status: Status): { label: string; overdue: boole
   else suffix = `${Math.max(1, minutes)}m`
 
   return {
-    label: overdue ? `Overdue by ${suffix}` : `Due in ${suffix}`,
+    label: overdue
+      ? t("student.hw.overdueBy", { suffix })
+      : t("student.hw.dueIn", { suffix }),
     overdue,
   }
 }
 
 function HomeworkCard({ hw }: { hw: HomeworkItem }) {
+  const { t } = useI18n()
   const meta = SUBJECT_META[hw.subject]
   const Icon = meta.icon
-  const due = formatDue(hw.dueAt, hw.status)
+  const due = formatDue(t, hw.dueAt, hw.status)
   const status = hw.failedCheating
-    ? { label: "Failed", className: "bg-red-100 text-red-800" }
-    : STATUS_META[hw.status]
+    ? { label: t("homework.status.failed"), className: "bg-red-100 text-red-800" }
+    : hw.status === "pending"
+      ? { label: t("homework.status.pending"), className: "bg-slate-100 text-slate-700" }
+      : hw.status === "in_progress"
+        ? { label: t("homework.status.inProgress"), className: "bg-amber-100 text-amber-800" }
+        : { label: t("student.hw.statusCompleted"), className: "bg-emerald-100 text-emerald-800" }
   const isCompleted = hw.status === "completed"
-  const timeLimit = formatTimeLimit(hw.timeLimitMinutes)
+  const timeLimit = formatTimeLimit(t, hw.timeLimitMinutes)
   const TimeLimitIcon = timeLimit.Icon
-  // For completed work, show when it was finished instead of the due date.
   const completedLabel =
     isCompleted && hw.completedAt
-      ? `Completed ${new Date(hw.completedAt).toLocaleDateString()}`
+      ? t("student.hw.completedOn", {
+          date: new Date(hw.completedAt).toLocaleDateString(),
+        })
       : null
+  const subjectLabel = t(`homework.subject.${hw.subject}`)
 
   return (
     <li
@@ -255,7 +269,7 @@ function HomeworkCard({ hw }: { hw: HomeworkItem }) {
             <TimeLimitIcon className="h-3.5 w-3.5" />
             {timeLimit.label}
           </span>
-          <span className="capitalize text-slate-400">{hw.subject}</span>
+          <span className="text-slate-400">{subjectLabel}</span>
         </div>
       </div>
       </div>
@@ -273,7 +287,7 @@ function HomeworkCard({ hw }: { hw: HomeworkItem }) {
                 )}
               >
                 <CheckCircle2 className="mr-1.5 h-4 w-4" />
-                View
+                {t("common.view")}
               </Button>
             </Link>
           ) : (
@@ -286,18 +300,18 @@ function HomeworkCard({ hw }: { hw: HomeworkItem }) {
               )}
             >
               <CheckCircle2 className="mr-1.5 h-4 w-4" />
-              View
+              {t("common.view")}
             </Button>
           )
         ) : hw.href ? (
           <Link href={hw.href} className="block w-full sm:w-auto">
             <Button size="sm" className="w-full bg-primary hover:bg-primary/90 sm:w-auto">
-              {hw.status === "in_progress" ? "Continue" : "Start"}
+              {hw.status === "in_progress" ? t("common.continue") : t("common.start")}
             </Button>
           </Link>
         ) : (
           <Button size="sm" className="w-full bg-primary hover:bg-primary/90 sm:w-auto">
-            {hw.status === "in_progress" ? "Continue" : "Start"}
+            {hw.status === "in_progress" ? t("common.continue") : t("common.start")}
           </Button>
         )}
       </div>
@@ -306,6 +320,7 @@ function HomeworkCard({ hw }: { hw: HomeworkItem }) {
 }
 
 export function HomeworkSection({ items = MOCK_HOMEWORK }: { items?: HomeworkItem[] }) {
+  const { t } = useI18n()
   const [tab, setTab] = useState<"active" | "history">("active")
 
   const active = useMemo(
@@ -316,21 +331,21 @@ export function HomeworkSection({ items = MOCK_HOMEWORK }: { items?: HomeworkIte
     () => items.filter((i) => i.status === "completed"),
     [items],
   )
-  const historyGroups = useMemo(() => groupByDate(completed), [completed])
+  const historyGroups = useMemo(() => groupByDate(t, completed), [completed, t])
 
   return (
     <Card className="mb-8">
       <CardHeader>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <CardTitle>Homework</CardTitle>
+            <CardTitle>{t("student.hw.title")}</CardTitle>
             <CardDescription>
-              {tab === "active" ? "Tasks assigned by your tutor" : "Homework history"}
+              {tab === "active" ? t("student.hw.activeHint") : t("student.hw.historyHint")}
             </CardDescription>
           </div>
           {tab === "active" && active.length > 0 && (
             <span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
-              {active.length} pending
+              {t("student.hw.nPending", { n: active.length })}
             </span>
           )}
         </div>
@@ -347,7 +362,7 @@ export function HomeworkSection({ items = MOCK_HOMEWORK }: { items?: HomeworkIte
             )}
           >
             <ListTodo className="h-4 w-4" />
-            Active
+            {t("common.active")}
             {active.length > 0 && (
               <span className="ml-1 rounded-full bg-slate-200 px-1.5 text-[10px] font-semibold tabular-nums text-slate-700">
                 {active.length}
@@ -365,7 +380,7 @@ export function HomeworkSection({ items = MOCK_HOMEWORK }: { items?: HomeworkIte
             )}
           >
             <History className="h-4 w-4" />
-            History
+            {t("common.history")}
             {completed.length > 0 && (
               <span className="ml-1 rounded-full bg-slate-200 px-1.5 text-[10px] font-semibold tabular-nums text-slate-700">
                 {completed.length}
@@ -381,10 +396,8 @@ export function HomeworkSection({ items = MOCK_HOMEWORK }: { items?: HomeworkIte
               <div className="rounded-full bg-slate-100 p-3">
                 <CheckCircle2 className="h-6 w-6 text-slate-400" />
               </div>
-              <p className="font-medium text-slate-900">All caught up</p>
-              <p className="text-sm text-slate-500">
-                You have no active homework. Check the History tab for completed tasks.
-              </p>
+              <p className="font-medium text-slate-900">{t("student.hw.allCaughtUp")}</p>
+              <p className="text-sm text-slate-500">{t("student.hw.allCaughtUpHint")}</p>
             </div>
           ) : (
             <ul className="space-y-3">
@@ -398,10 +411,8 @@ export function HomeworkSection({ items = MOCK_HOMEWORK }: { items?: HomeworkIte
             <div className="rounded-full bg-slate-100 p-3">
               <History className="h-6 w-6 text-slate-400" />
             </div>
-            <p className="font-medium text-slate-900">No completed homework yet</p>
-            <p className="text-sm text-slate-500">
-              Finished tasks will be archived here, grouped by date.
-            </p>
+            <p className="font-medium text-slate-900">{t("student.hw.noHistory")}</p>
+            <p className="text-sm text-slate-500">{t("student.hw.noHistoryHint")}</p>
           </div>
         ) : (
           <div className="space-y-5">

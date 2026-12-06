@@ -11,6 +11,7 @@ import { flattenNotes, notesTitle } from "@/lib/books/notes-outline"
 import { getOddOneOutGroups } from "@/lib/books/match-shapes"
 import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 
 const TextbookMode = createContext(false)
 function useTB() {
@@ -435,6 +436,7 @@ function VocabChecklist({ raw }: { raw: BookExerciseRaw }) {
 }
 
 function VocabTable({ raw }: { raw: BookExerciseRaw }) {
+  const { t } = useI18n()
   const table = isRecord(raw.table) ? raw.table : {}
   const bank = asStringArray(raw.items)
   const tb = useTB()
@@ -446,7 +448,7 @@ function VocabTable({ raw }: { raw: BookExerciseRaw }) {
             className={cn("mb-2 text-xs font-medium uppercase tracking-wide", !tb && "text-slate-500")}
             style={tb ? { color: TEXTBOOK.muted } : undefined}
           >
-            Word box
+            {t("lessons.chrome.wordBox")}
           </p>
           <ChipList items={bank} tone="vocab" />
         </div>
@@ -587,6 +589,7 @@ function Classification({ raw }: { raw: BookExerciseRaw }) {
 }
 
 function ReadingTfng({ raw }: { raw: BookExerciseRaw }) {
+  const { t } = useI18n()
   const questions = Array.isArray(raw.questions) ? raw.questions : []
   const options = Array.isArray(raw.options) ? raw.options : []
   const tb = useTB()
@@ -607,7 +610,7 @@ function ReadingTfng({ raw }: { raw: BookExerciseRaw }) {
             className="mb-2 text-xs font-semibold uppercase tracking-wide"
             style={{ color: TEXTBOOK.muted }}
           >
-            Options
+            {t("lessons.chrome.options")}
           </p>
           <ul className="flex flex-wrap gap-[5px_15px] text-[12px] max-[650px]:flex-col">
             {options.map((opt, i) => {
@@ -721,6 +724,7 @@ function ParaphrasePairs({ raw }: { raw: BookExerciseRaw }) {
 }
 
 function ListeningNotes({ raw }: { raw: BookExerciseRaw }) {
+  const { t } = useI18n()
   const notes = raw.notes
   const title = notesTitle(notes)
   const lines = flattenNotes(notes)
@@ -746,7 +750,7 @@ function ListeningNotes({ raw }: { raw: BookExerciseRaw }) {
             className="mb-3 font-semibold"
             style={tb ? { color: TEXTBOOK.heading } : undefined}
           >
-            {title || "Notes"}
+            {title || t("lessons.chrome.notes")}
           </h4>
         )}
         <ul className="space-y-2 text-[13px] leading-relaxed" style={{ color: TEXTBOOK.text }}>
@@ -1011,16 +1015,17 @@ function ImagePrompt({ raw }: { raw: BookExerciseRaw }) {
 }
 
 function GraphTask({ raw }: { raw: BookExerciseRaw }) {
+  const { t } = useI18n()
   return (
     <div
       className="mt-3 rounded-md border border-dashed p-3 text-center"
       style={{ borderColor: TEXTBOOK.border, backgroundColor: TEXTBOOK.exerciseBg }}
     >
       <p className="text-sm font-medium" style={{ color: TEXTBOOK.heading }}>
-        Graph task
+        {t("lessons.chrome.graphTask")}
       </p>
       <p className="mt-2 text-sm" style={{ color: TEXTBOOK.muted }}>
-        Use the book graph while students complete the prompts.
+        {t("lessons.chrome.graphTaskHint")}
       </p>
       {Array.isArray(raw.answers) && (
         <ChipList items={asStringArray(raw.answers)} className="mt-3 justify-center" tone="list" />
@@ -1165,6 +1170,7 @@ function MultipleChoice({ raw }: { raw: BookExerciseRaw }) {
 }
 
 function ShortAnswer({ raw }: { raw: BookExerciseRaw }) {
+  const { t } = useI18n()
   const questions = Array.isArray(raw.questions) ? raw.questions : []
   const options = Array.isArray(raw.options) ? raw.options : []
   return (
@@ -1175,7 +1181,7 @@ function ShortAnswer({ raw }: { raw: BookExerciseRaw }) {
       {options.length > 0 && (
         <Panel>
           <p className="mb-2 text-xs font-semibold uppercase tracking-wide" style={{ color: TEXTBOOK.muted }}>
-            Options
+            {t("lessons.chrome.options")}
           </p>
           <ul className="flex flex-wrap gap-[5px_15px] text-[12px]">
             {options.map((opt, i) => {
@@ -1229,6 +1235,7 @@ function ShortAnswer({ raw }: { raw: BookExerciseRaw }) {
 }
 
 function MatchingPairs({ raw }: { raw: BookExerciseRaw }) {
+  const { t } = useI18n()
   const left = Array.isArray(raw.beginnings)
     ? raw.beginnings
     : Array.isArray(raw.people)
@@ -1253,8 +1260,10 @@ function MatchingPairs({ raw }: { raw: BookExerciseRaw }) {
     if (!isRecord(item)) return String(item)
     return `${String(item.letter ?? item.number ?? String.fromCharCode(97 + i))}. ${String(item.text ?? item.name ?? "")}`
   }
-  const leftTitle = Array.isArray(raw.jobs) ? "Jobs" : "Match from"
-  const rightTitle = Array.isArray(raw.jobs) ? "Definitions" : "Options"
+  const leftTitle = Array.isArray(raw.jobs) ? t("lessons.chrome.jobs") : t("lessons.chrome.matchFrom")
+  const rightTitle = Array.isArray(raw.jobs)
+    ? t("lessons.chrome.definitions")
+    : t("lessons.chrome.options")
   return (
     <div className="mt-3 grid gap-4 md:grid-cols-2">
       <Panel>

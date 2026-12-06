@@ -38,42 +38,63 @@ import {
   type StudentIeltsProfile,
 } from "@/lib/api"
 import { cn } from "@/lib/utils"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 import { ieltsBandFillPercent } from "@/lib/language-profile"
 import { SkillProgressBarsBlock, type SkillProgressRow } from "./skill-progress-bars"
 import { StudentIeltsProfileSkeleton } from "./skeletons"
 
 const SKILL_META = {
-  reading: { label: "Reading", icon: BookOpen, color: "#c1bffd" },
-  listening: { label: "Listening", icon: Headphones, color: "#ffcc3e" },
-  writing: { label: "Writing", icon: PenTool, color: "#a7e237" },
-  speaking: { label: "Speaking", icon: Mic, color: "#9fcffb" },
+  reading: { key: "skill.reading" as const, icon: BookOpen, color: "#c1bffd" },
+  listening: { key: "skill.listening" as const, icon: Headphones, color: "#ffcc3e" },
+  writing: { key: "skill.writing" as const, icon: PenTool, color: "#a7e237" },
+  speaking: { key: "skill.speaking" as const, icon: Mic, color: "#9fcffb" },
 } as const
 
 const BAND_OPTIONS = Array.from({ length: 11 }, (_, i) => 4 + i * 0.5)
 
+const READINESS_CLS: Record<IeltsReadinessStatus, string> = {
+  ready: "bg-emerald-100 text-emerald-800",
+  on_track: "bg-sky-100 text-sky-800",
+  at_risk: "bg-rose-100 text-rose-800",
+  not_ready: "bg-amber-100 text-amber-800",
+  insufficient_data: "bg-slate-100 text-slate-600",
+}
+
+const READINESS_KEY: Record<IeltsReadinessStatus, string> = {
+  ready: "students.ielts.ready",
+  on_track: "students.ielts.onTrack",
+  at_risk: "students.ielts.atRisk",
+  not_ready: "students.ielts.notReady",
+  insufficient_data: "students.ielts.insufficientData",
+}
+
+/** @deprecated Prefer localized readiness via useI18n — kept for external badge consumers. */
 export const READINESS_META: Record<
   IeltsReadinessStatus,
   { label: string; cls: string }
 > = {
-  ready: { label: "Ready", cls: "bg-emerald-100 text-emerald-800" },
-  on_track: { label: "On track", cls: "bg-sky-100 text-sky-800" },
-  at_risk: { label: "At risk", cls: "bg-rose-100 text-rose-800" },
-  not_ready: { label: "Not ready", cls: "bg-amber-100 text-amber-800" },
-  insufficient_data: { label: "Insufficient data", cls: "bg-slate-100 text-slate-600" },
+  ready: { label: "Ready", cls: READINESS_CLS.ready },
+  on_track: { label: "On track", cls: READINESS_CLS.on_track },
+  at_risk: { label: "At risk", cls: READINESS_CLS.at_risk },
+  not_ready: { label: "Not ready", cls: READINESS_CLS.not_ready },
+  insufficient_data: { label: "Insufficient data", cls: READINESS_CLS.insufficient_data },
 }
 
 function formatBand(band: number | null | undefined): string {
   return band != null ? band.toFixed(1) : "—"
 }
 
-function buildIeltsSkillRows(profile: StudentIeltsProfile): SkillProgressRow[] {
+function buildIeltsSkillRows(
+  profile: StudentIeltsProfile,
+  t: (key: string) => string,
+): SkillProgressRow[] {
   return profile.skills.map((skill) => {
     const meta = SKILL_META[skill.skill as keyof typeof SKILL_META]
     const hasData = skill.estimatedBand != null
     const band = skill.estimatedBand ?? 0
     return {
       key: skill.skill,
-      label: meta?.label ?? skill.skill,
+      label: meta ? t(meta.key) : skill.skill,
       icon: meta?.icon ?? Sparkles,
       hasData,
       fillPercent: hasData ? ieltsBandFillPercent(band) : 0,
@@ -94,6 +115,7 @@ interface StudentIeltsProfileSectionProps {
 }
 
 export function StudentIeltsProfileSection({ student }: StudentIeltsProfileSectionProps) {
+  const { t } = useI18n()
   const [profile, setProfile] = useState<StudentIeltsProfile | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -161,8 +183,8 @@ export function StudentIeltsProfileSection({ student }: StudentIeltsProfileSecti
   }, [profile?.bandHistory])
 
   const skillRows = useMemo(
-    () => (profile ? buildIeltsSkillRows(profile) : []),
-    [profile],
+    () => (profile ? buildIeltsSkillRows(profile, t) : []),
+    [profile, t],
   )
 
   if (loading) {
@@ -172,12 +194,13 @@ export function StudentIeltsProfileSection({ student }: StudentIeltsProfileSecti
   if (!profile) {
     return (
       <section className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-8 text-center text-sm text-slate-500">
-        Could not load IELTS profile
+        {t("students.ielts.loadError")}
       </section>
     )
   }
 
-  const readiness = READINESS_META[profile.readinessStatus]
+  const readinessCls = READINESS_CLS[profile.readinessStatus]
+  const readinessLabel = t(READINESS_KEY[profile.readinessStatus])
 
   return (
     <section className="space-y-5 rounded-xl border border-slate-200 bg-gradient-to-br from-slate-50/80 to-white p-5">
@@ -185,23 +208,25 @@ export function StudentIeltsProfileSection({ student }: StudentIeltsProfileSecti
         <div>
           <h3 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-slate-500">
             <Sparkles className="h-4 w-4" />
-            IELTS Profile
+            {t("students.ielts.title")}
           </h3>
           <p className="mt-1 text-xs text-slate-500">
-            System evaluation and readiness forecast for {student.name}
+            {t("students.ielts.subtitle", { name: student.name })}
           </p>
         </div>
-        <Badge className={cn("text-[11px] font-semibold uppercase tracking-wide", readiness.cls)}>
-          {readiness.label}
+        <Badge className={cn("text-[11px] font-semibold uppercase tracking-wide", readinessCls)}>
+          {readinessLabel}
         </Badge>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-xl border border-slate-200 bg-white p-3">
-          <Label className="text-[10px] uppercase tracking-wider text-slate-400">Target band</Label>
+          <Label className="text-[10px] uppercase tracking-wider text-slate-400">
+            {t("students.ielts.targetBand")}
+          </Label>
           <Select value={targetBand || undefined} onValueChange={handleBandChange} disabled={saving}>
             <SelectTrigger className="mt-1.5 h-9">
-              <SelectValue placeholder="Set target" />
+              <SelectValue placeholder={t("students.ielts.setTarget")} />
             </SelectTrigger>
             <SelectContent>
               {BAND_OPTIONS.map((b) => (
@@ -213,7 +238,9 @@ export function StudentIeltsProfileSection({ student }: StudentIeltsProfileSecti
           </Select>
         </div>
         <div className="rounded-xl border border-slate-200 bg-white p-3">
-          <Label className="text-[10px] uppercase tracking-wider text-slate-400">Exam date</Label>
+          <Label className="text-[10px] uppercase tracking-wider text-slate-400">
+            {t("students.ielts.examDate")}
+          </Label>
           <Input
             type="date"
             className="mt-1.5 h-9"
@@ -224,39 +251,41 @@ export function StudentIeltsProfileSection({ student }: StudentIeltsProfileSecti
         </div>
         <KpiTile
           icon={Target}
-          label="Estimated overall"
+          label={t("students.ielts.estimatedOverall")}
           value={formatBand(profile.overallBand)}
           sub={
             profile.gapToTarget != null && profile.gapToTarget > 0
-              ? `${profile.gapToTarget.toFixed(1)} below target`
+              ? t("students.ielts.belowTarget", { n: profile.gapToTarget.toFixed(1) })
               : profile.gapToTarget != null && profile.gapToTarget <= 0
-                ? "At or above target"
-                : "Set target to compare"
+                ? t("students.ielts.atOrAbove")
+                : t("students.ielts.setTargetCompare")
           }
         />
         <KpiTile
           icon={Calendar}
-          label="Days to exam"
+          label={t("students.ielts.daysToExam")}
           value={
             profile.daysToExam != null
               ? profile.daysToExam >= 0
                 ? String(profile.daysToExam)
-                : `${Math.abs(profile.daysToExam)}d ago`
+                : t("students.ielts.daysAgo", { n: Math.abs(profile.daysToExam) })
               : "—"
           }
           sub={
             profile.estimatedReadyDate
-              ? `Est. ready ${new Date(profile.estimatedReadyDate).toLocaleDateString()}`
+              ? t("students.ielts.estReady", {
+                  date: new Date(profile.estimatedReadyDate).toLocaleDateString(),
+                })
               : profile.confidence === "low"
-                ? "Not enough data"
-                : "Forecast pending"
+                ? t("students.ielts.notEnoughData")
+                : t("students.ielts.forecastPending")
           }
         />
       </div>
 
       {!targetBand && (
         <p className="rounded-lg border border-dashed border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-          Set a target band to enable readiness tracking.
+          {t("students.ielts.setTargetHint")}
         </p>
       )}
 
@@ -267,27 +296,29 @@ export function StudentIeltsProfileSection({ student }: StudentIeltsProfileSecti
       <SkillProgressBarsBlock rows={skillRows} />
 
       <div className="rounded-xl border border-slate-200 bg-white p-4">
-        <p className="mb-3 text-sm font-semibold text-slate-900">Mock test progress</p>
+        <p className="mb-3 text-sm font-semibold text-slate-900">{t("students.ielts.mockProgress")}</p>
         {chartData.length > 0 ? (
           <ResponsiveContainer width="100%" height={200}>
             <LineChart data={chartData} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
               <XAxis dataKey="label" stroke="#94a3b8" fontSize={11} tickLine={false} axisLine={false} />
               <YAxis domain={[4, 9]} stroke="#94a3b8" fontSize={11} tickLine={false} axisLine={false} />
-              <Tooltip formatter={(value: number) => [value.toFixed(1), "Avg band"]} />
+              <Tooltip
+                formatter={(value: number) => [value.toFixed(1), t("students.ielts.avgBand")]}
+              />
               <Line type="monotone" dataKey="band" stroke={brand.primary} strokeWidth={2} dot={{ r: 3 }} />
             </LineChart>
           </ResponsiveContainer>
         ) : (
-          <p className="py-8 text-center text-xs text-slate-400">No mock test history</p>
+          <p className="py-8 text-center text-xs text-slate-400">{t("students.ielts.noMockHistory")}</p>
         )}
       </div>
 
       <div className="rounded-xl border border-slate-200 bg-white p-4">
-        <p className="mb-3 text-sm font-semibold text-slate-900">Learning health</p>
+        <p className="mb-3 text-sm font-semibold text-slate-900">{t("students.ielts.learningHealth")}</p>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <HealthStat
-            label="HW completion"
+            label={t("students.ielts.hwCompletion")}
             value={
               profile.learningHealth.completionRate != null
                 ? `${profile.learningHealth.completionRate}%`
@@ -295,7 +326,7 @@ export function StudentIeltsProfileSection({ student }: StudentIeltsProfileSecti
             }
           />
           <HealthStat
-            label="Avg accuracy"
+            label={t("students.ielts.avgAccuracy")}
             value={
               profile.learningHealth.avgAccuracy != null
                 ? `${profile.learningHealth.avgAccuracy}%`
@@ -303,15 +334,15 @@ export function StudentIeltsProfileSection({ student }: StudentIeltsProfileSecti
             }
           />
           <HealthStat
-            label="Entry level"
+            label={t("students.ielts.entryLevel")}
             value={profile.learningHealth.entryLevel ?? "—"}
           />
           <HealthStat
-            label="Integrity"
+            label={t("students.ielts.integrity")}
             value={
               profile.learningHealth.cheatingIncidents > 0
-                ? `${profile.learningHealth.cheatingIncidents} issue(s)`
-                : "OK"
+                ? t("students.ielts.issues", { n: profile.learningHealth.cheatingIncidents })
+                : t("students.ielts.ok")
             }
             warn={profile.learningHealth.cheatingIncidents > 0}
           />
@@ -319,16 +350,16 @@ export function StudentIeltsProfileSection({ student }: StudentIeltsProfileSecti
         {profile.learningHealth.weakestTopics.length > 0 && (
           <div className="mt-3 border-t border-slate-100 pt-3">
             <p className="mb-2 text-[11px] font-medium uppercase tracking-wider text-slate-400">
-              Weakest grammar topics
+              {t("students.ielts.weakestTopics")}
             </p>
             <ul className="flex flex-wrap gap-2">
-              {profile.learningHealth.weakestTopics.map((t) => (
+              {profile.learningHealth.weakestTopics.map((topic) => (
                 <li
-                  key={t.topic}
+                  key={topic.topic}
                   className="rounded-full bg-rose-50 px-2.5 py-1 text-[11px] font-medium text-rose-700"
                 >
-                  {t.topic}
-                  {t.accuracy != null ? ` · ${t.accuracy}%` : ""}
+                  {topic.topic}
+                  {topic.accuracy != null ? ` · ${topic.accuracy}%` : ""}
                 </li>
               ))}
             </ul>
@@ -337,7 +368,7 @@ export function StudentIeltsProfileSection({ student }: StudentIeltsProfileSecti
         {profile.learningHealth.cheatingIncidents > 0 && (
           <p className="mt-3 flex items-center gap-1.5 text-xs text-rose-700">
             <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-            Integrity issues detected — review homework sessions before relying on scores.
+            {t("students.ielts.integrityWarn")}
           </p>
         )}
       </div>
@@ -388,15 +419,15 @@ function HealthStat({
 }
 
 export function ReadinessBadge({ status }: { status: IeltsReadinessStatus }) {
-  const meta = READINESS_META[status]
+  const { t } = useI18n()
   return (
     <span
       className={cn(
         "inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
-        meta.cls,
+        READINESS_CLS[status],
       )}
     >
-      {meta.label}
+      {t(READINESS_KEY[status])}
     </span>
   )
 }

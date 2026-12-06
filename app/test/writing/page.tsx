@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
 import { useAuth } from "@/lib/auth-context"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 import { TestHeader } from "@/components/test-header"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
@@ -13,6 +14,7 @@ import { mockWritingTest } from "@/lib/mock-data/writing-test"
 
 export default function WritingTestPage() {
   const { user, isLoading } = useAuth()
+  const { t } = useI18n()
   const router = useRouter()
   const [currentTask, setCurrentTask] = useState(0)
   const [answers, setAnswers] = useState<Record<number, string>>({})
@@ -62,23 +64,23 @@ export default function WritingTestPage() {
   }
 
   const handleSubmit = () => {
-    alert("Test submitted! Redirecting to results...")
+    alert(t("ieltsTest.submittedAlert"))
     router.push("/dashboard")
   }
 
   const handleHelp = () => {
-    alert("Help information will be displayed here")
+    alert(t("ieltsTest.helpAlert"))
   }
 
   const handleHide = () => {
-    alert("Task instructions hidden")
+    alert(t("ieltsTest.hideAlert"))
   }
 
   return (
     <div className="min-h-screen flex flex-col bg-white">
       <TestHeader
         testTakerId={`XXXX XXXXXXX - ${123456}`}
-        timer={`${timeRemaining} minutes left`}
+        timer={t("ieltsTest.minutesLeft", { n: timeRemaining })}
         onHelp={handleHelp}
         onHide={handleHide}
       />
@@ -100,7 +102,7 @@ export default function WritingTestPage() {
               <div className="mt-6 bg-white p-4 border rounded">
                 <img
                   src={currentTaskData.imageUrl || "/placeholder.svg"}
-                  alt="Chart for writing task"
+                  alt={t("ieltsTest.chartAlt")}
                   className="w-full h-auto"
                   crossOrigin="anonymous"
                 />
@@ -115,13 +117,15 @@ export default function WritingTestPage() {
             <Textarea
               value={answers[currentTask] || ""}
               onChange={(e) => handleAnswerChange(e.target.value)}
-              placeholder="Start writing your answer here..."
+              placeholder={t("testApp.writePlaceholder")}
               className="flex-1 resize-none p-4 text-base leading-relaxed bg-white border-2 border-blue-400 focus:border-blue-500 rounded"
             />
             <div className="mt-4 text-sm text-muted-foreground bg-white px-4 py-2 rounded border">
-              Word Count: {wordCount}
+              {t("testApp.wordCount", { n: wordCount })}
               {wordCount < currentTaskData.minWords && (
-                <span className="ml-2 text-orange-600">(Minimum {currentTaskData.minWords} words required)</span>
+                <span className="ml-2 text-orange-600">
+                  {t("testApp.minWords", { n: currentTaskData.minWords })}
+                </span>
               )}
             </div>
           </div>
@@ -135,7 +139,7 @@ export default function WritingTestPage() {
             <div className="flex items-center gap-2">
               <Checkbox id="review" checked={showReview} onCheckedChange={(checked) => setShowReview(!!checked)} />
               <Label htmlFor="review" className="text-sm cursor-pointer">
-                Review
+                {t("common.review")}
               </Label>
             </div>
 
@@ -170,7 +174,7 @@ export default function WritingTestPage() {
                 className="bg-black hover:bg-gray-800"
                 disabled={wordCount < currentTaskData.minWords}
               >
-                Next Task
+                {t("testApp.nextTask")}
                 <ArrowRight className="w-4 h-4 ml-2" />
               </Button>
             ) : (
@@ -179,7 +183,7 @@ export default function WritingTestPage() {
                 className="bg-black hover:bg-gray-800"
                 disabled={wordCount < currentTaskData.minWords}
               >
-                Submit Test
+                {t("testApp.submitTest")}
                 <ArrowRight className="w-4 h-4 ml-2" />
               </Button>
             )}

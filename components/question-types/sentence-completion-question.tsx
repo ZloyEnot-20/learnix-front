@@ -2,6 +2,7 @@
 
 import { Input } from "@/components/ui/input"
 import type { ReadingQuestion } from "@/lib/test-types"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 
 interface SentenceCompletionQuestionProps {
   question: ReadingQuestion
@@ -9,7 +10,12 @@ interface SentenceCompletionQuestionProps {
   onAnswerChange: (questionId: number, answer: string) => void
 }
 
-export function SentenceCompletionQuestion({ question, answer, onAnswerChange }: SentenceCompletionQuestionProps) {
+export function SentenceCompletionQuestion({
+  question,
+  answer,
+  onAnswerChange,
+}: SentenceCompletionQuestionProps) {
+  const { t } = useI18n()
   return (
     <div className="mb-6 p-4 bg-white rounded border">
       <div className="flex items-start gap-3 mb-3">
@@ -22,7 +28,7 @@ export function SentenceCompletionQuestion({ question, answer, onAnswerChange }:
             type="text"
             value={answer}
             onChange={(e) => onAnswerChange(question.id, e.target.value)}
-            placeholder="Enter your answer (max 3 words)"
+            placeholder={t("questionTypes.enterAnswerMax3")}
             className="w-full"
           />
         </div>

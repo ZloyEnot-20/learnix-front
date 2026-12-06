@@ -5,6 +5,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { SpeakingAudioPlayer } from "@/components/speaking-audio-player"
 import type { HomeworkMistake } from "@/lib/admin-storage"
 import { cn } from "@/lib/utils"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 
 export interface RecordingGradeDraft {
   questionId: number
@@ -26,10 +27,10 @@ export const EMPTY_SPEAKING_RUBRIC: SpeakingRubricDraft = {
 }
 
 const SPEAKING_RUBRIC_CRITERIA = [
-  { key: "grammarScore" as const, label: "Grammar" },
-  { key: "vocabularyScore" as const, label: "Vocabulary" },
-  { key: "fluencyScore" as const, label: "Fluency" },
-  { key: "pronunciationScore" as const, label: "Pronunciation" },
+  { key: "grammarScore" as const, skillKey: "skill.grammar" as const },
+  { key: "vocabularyScore" as const, skillKey: "skill.vocabulary" as const },
+  { key: "fluencyScore" as const, skillKey: "skill.fluency" as const },
+  { key: "pronunciationScore" as const, skillKey: "skill.pronunciation" as const },
 ]
 
 function speakingRecordings(mistakes: HomeworkMistake[]): HomeworkMistake[] {
@@ -104,6 +105,7 @@ export function SpeakingRubricField({
   value: SpeakingRubricDraft
   onChange: (next: SpeakingRubricDraft) => void
 }) {
+  const { t } = useI18n()
   const average = parseSpeakingRubric(value)
   const averageScore = average
     ? (average.grammarScore +
@@ -117,24 +119,24 @@ export function SpeakingRubricField({
     <div className="space-y-3">
       <div>
         <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-600">
-          Final speaking assessment
+          {t("speaking.review.finalTitle")}
         </label>
-        <p className="mt-0.5 text-[11px] text-slate-500">
-          Rate each criterion from 1 to 10. These scores feed the student language profile.
-        </p>
+        <p className="mt-0.5 text-[11px] text-slate-500">{t("speaking.review.finalHint")}</p>
       </div>
 
       <div className="space-y-3">
-        {SPEAKING_RUBRIC_CRITERIA.map(({ key, label }) => {
+        {SPEAKING_RUBRIC_CRITERIA.map(({ key, skillKey }) => {
           const selected = value[key].trim() ? Number(value[key]) : null
           return (
             <div key={key}>
               <div className="mb-1.5 flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-slate-700">{label}</span>
+                <span className="text-xs font-medium text-slate-700">{t(skillKey)}</span>
                 {selected != null && !Number.isNaN(selected) ? (
-                  <span className="text-xs font-bold tabular-nums text-emerald-700">{selected}/10</span>
+                  <span className="text-xs font-bold tabular-nums text-emerald-700">
+                    {t("speaking.review.scoreOf", { n: selected })}
+                  </span>
                 ) : (
-                  <span className="text-xs text-slate-400">Not set</span>
+                  <span className="text-xs text-slate-400">{t("speaking.review.notSet")}</span>
                 )}
               </div>
               <div className="grid grid-cols-10 gap-1">
@@ -164,13 +166,10 @@ export function SpeakingRubricField({
 
       {averageScore != null ? (
         <p className="text-xs text-slate-600">
-          Overall average:{" "}
-          <span className="font-semibold tabular-nums text-slate-900">
-            {averageScore.toFixed(1)}/10
-          </span>
+          {t("speaking.review.overallAvg", { n: averageScore.toFixed(1) })}
         </p>
       ) : (
-        <p className="text-xs text-slate-400">Select a score for each criterion to complete grading</p>
+        <p className="text-xs text-slate-400">{t("speaking.review.selectAll")}</p>
       )}
     </div>
   )
@@ -187,6 +186,7 @@ export function SpeakingRecordingReviewCard({
   index: number
   onChange: (patch: Partial<RecordingGradeDraft>) => void
 }) {
+  const { t } = useI18n()
   const hint = mistake.correctAnswer || mistake.explanation
 
   return (
@@ -212,29 +212,29 @@ export function SpeakingRecordingReviewCard({
         {mistake.transcription ? (
           <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
             <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-              Transcription
+              {t("speaking.review.transcription")}
             </p>
             <p className="mt-1 text-sm leading-relaxed text-slate-800">{mistake.transcription}</p>
             <p className="mt-2 inline-flex items-start gap-1 text-[11px] text-amber-700">
               <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
-              Auto-generated text may be inaccurate — always listen to the recording.
+              {t("speaking.review.transcriptionWarn")}
             </p>
           </div>
         ) : (
           <p className="text-[11px] text-slate-400 italic">
-            Transcription pending or unavailable — refresh after a moment.
+            {t("speaking.review.transcriptionPending")}
           </p>
         )}
 
         <div>
           <label className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
             <MessageSquare className="h-3 w-3" />
-            Feedback for this recording
+            {t("speaking.review.feedback")}
           </label>
           <Textarea
             value={grade.feedback}
             onChange={(e) => onChange({ feedback: e.target.value })}
-            placeholder="Notes about pronunciation, fluency, vocabulary…"
+            placeholder={t("speaking.review.feedbackPh")}
             rows={3}
             className="mt-1 min-h-[96px] resize-y text-sm"
           />

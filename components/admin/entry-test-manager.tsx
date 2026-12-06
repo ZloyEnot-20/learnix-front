@@ -57,12 +57,24 @@ import { ConfirmDialog } from "@/components/confirm-dialog"
 import { cn } from "@/lib/utils"
 import { formatPhoneDisplay, isValidPhone, normalizePhone, emptyUzPhoneDisplay } from "@/lib/phone"
 import { UzbekPhoneInput } from "@/components/ui/uzbek-phone-input"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 
-const STATUS_META: Record<EntryTestStatus, { label: string; cls: string }> = {
-  assigned: { label: "Assigned", cls: "bg-slate-100 text-slate-700" },
-  in_progress: { label: "In progress", cls: "bg-amber-100 text-amber-800" },
-  awaiting_review: { label: "Needs grading", cls: "bg-violet-100 text-violet-800" },
-  graded: { label: "Graded", cls: "bg-emerald-100 text-emerald-800" },
+const STATUS_CLS: Record<EntryTestStatus, string> = {
+  assigned: "bg-slate-100 text-slate-700",
+  in_progress: "bg-amber-100 text-amber-800",
+  awaiting_review: "bg-violet-100 text-violet-800",
+  graded: "bg-emerald-100 text-emerald-800",
+}
+
+const STATUS_I18N: Record<EntryTestStatus, string> = {
+  assigned: "entry.status.assigned",
+  in_progress: "entry.status.inProgress",
+  awaiting_review: "entry.status.needsGrading",
+  graded: "entry.status.graded",
+}
+
+function statusLabel(status: EntryTestStatus, t: (key: string) => string): string {
+  return t(STATUS_I18N[status])
 }
 
 export default function EntryTestManager({
@@ -70,6 +82,7 @@ export default function EntryTestManager({
 }: {
   createdByName: string
 }) {
+  const { t } = useI18n()
   const { toast } = useToast()
   const { refreshAll } = useAdminData()
   const [tests, setTests] = useState<EntryTestSubmission[]>([])
@@ -93,8 +106,8 @@ export default function EntryTestManager({
       setTests(await entryTestApi.list("phone"))
     } catch {
       toast({
-        title: "Failed to load entry tests",
-        description: "Make sure the backend is running.",
+        title: t("entry.toast.loadFailed"),
+        description: t("homework.common.backendRunning"),
         variant: "destructive",
       })
     } finally {
@@ -108,7 +121,7 @@ export default function EntryTestManager({
   }, [])
 
   const selected = useMemo(
-    () => tests.find((t) => t.id === selectedId) ?? null,
+    () => tests.find((test) => test.id === selectedId) ?? null,
     [tests, selectedId],
   )
 
@@ -121,21 +134,20 @@ export default function EntryTestManager({
     const name = assignForm.name.trim()
     const normalizedPhone = normalizePhone(assignForm.phone)
     if (!name) {
-      toast({ title: "Name is required", variant: "warning" })
+      toast({ title: t("entry.toast.nameRequired"), variant: "warning" })
       return
     }
     if (!isValidPhone(normalizedPhone)) {
       toast({
-        title: "Enter a valid Uzbekistan phone number",
-        description: "Format: +998 XX XXX XX XX",
+        title: t("entry.toast.phoneInvalid"),
+        description: t("entry.toast.phoneFormat"),
         variant: "warning",
       })
       return
     }
-    if (tests.some((t) => t.phone === normalizedPhone)) {
+    if (tests.some((test) => test.phone === normalizedPhone)) {
       toast({
-        title: "Phone number already registered",
-        description: "This number is already assigned to an entry test candidate.",
+        title: t("entry.toast.phoneRegistered"),
         variant: "warning",
       })
       return
@@ -145,15 +157,18 @@ export default function EntryTestManager({
       const res = await entryTestApi.registerCandidate({ name, phone: normalizedPhone })
       setConfirmation(res.confirmation)
       toast({
-        title: "Entry test assigned",
-        description: `${res.student.name} · ${res.group.name} group`,
+        title: t("entry.toast.assigned"),
+        description: t("entry.toast.assignedDesc", {
+          name: res.student.name,
+          group: res.group.name,
+        }),
       })
       invalidateStudents()
       await Promise.all([refresh(), refreshAll(true)])
     } catch (err) {
       toast({
-        title: "Could not assign",
-        description: err instanceof Error ? err.message : "Please try again.",
+        title: t("entry.toast.assignFailed"),
+        description: err instanceof Error ? err.message : t("common.retry"),
         variant: "destructive",
       })
     } finally {
@@ -164,18 +179,18 @@ export default function EntryTestManager({
   const copyPublicLink = async () => {
     try {
       await navigator.clipboard.writeText(publicStartUrl)
-      toast({ title: "Link copied" })
+      toast({ title: t("entry.toast.linkCopied") })
     } catch {
-      toast({ title: "Could not copy link", variant: "destructive" })
+      toast({ title: t("entry.toast.copyLinkFailed"), variant: "destructive" })
     }
   }
 
   const copyText = async (text: string, label: string) => {
     try {
       await navigator.clipboard.writeText(text)
-      toast({ title: `${label} copied` })
+      toast({ title: t("common.copied", { label }) })
     } catch {
-      toast({ title: "Could not copy", variant: "destructive" })
+      toast({ title: t("common.copyError"), variant: "destructive" })
     }
   }
 
@@ -188,8 +203,8 @@ export default function EntryTestManager({
       await refresh()
     } catch (err) {
       toast({
-        title: "Could not delete",
-        description: err instanceof Error ? err.message : "Please try again.",
+        title: t("entry.toast.deleteFailed"),
+        description: err instanceof Error ? err.message : t("common.retry"),
         variant: "destructive",
       })
     } finally {
@@ -200,8 +215,8 @@ export default function EntryTestManager({
   const counts = useMemo(() => {
     return {
       total: tests.length,
-      review: tests.filter((t) => t.status === "awaiting_review").length,
-      graded: tests.filter((t) => t.status === "graded").length,
+      review: tests.filter((test) => test.status === "awaiting_review").length,
+      graded: tests.filter((test) => test.status === "graded").length,
     }
   }, [tests])
 
@@ -209,23 +224,20 @@ export default function EntryTestManager({
     <div className="space-y-6">
       <Card>
         <CardHeader>
-          <CardTitle>Entry Test</CardTitle>
-          <CardDescription>
-            Create a candidate, assign the test, and add them to the ENTRY TEST group. The candidate
-            takes the test via the link below by entering their phone number.
-          </CardDescription>
+          <CardTitle>{t("entry.manager.title")}</CardTitle>
+          <CardDescription>{t("entry.manager.description")}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="flex flex-wrap items-center gap-2 rounded-xl border border-sky-200 bg-sky-50/50 px-3 py-2 text-sm">
             <span className="truncate font-mono text-xs text-slate-600">{publicStartUrl}</span>
             <Button variant="outline" size="sm" onClick={copyPublicLink} className="gap-1.5 shrink-0">
               <Copy className="h-3.5 w-3.5" />
-              Copy
+              {t("entry.manager.copy")}
             </Button>
             <Button variant="outline" size="sm" asChild className="gap-1.5 shrink-0">
               <a href={publicStartUrl} target="_blank" rel="noreferrer">
                 <ExternalLink className="h-3.5 w-3.5" />
-                Open
+                {t("entry.manager.open")}
               </a>
             </Button>
           </div>
@@ -233,13 +245,13 @@ export default function EntryTestManager({
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div className="flex flex-wrap gap-2 text-[11px] font-semibold">
               <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-slate-700">
-                {counts.total} candidates
+                {t("entry.manager.candidates", { n: counts.total })}
               </span>
               <span className="inline-flex items-center gap-1 rounded-full bg-violet-50 px-2 py-0.5 text-violet-800">
-                {counts.review} awaiting review
+                {t("entry.manager.awaitingReview", { n: counts.review })}
               </span>
               <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-emerald-800">
-                {counts.graded} graded
+                {t("entry.manager.graded", { n: counts.graded })}
               </span>
             </div>
             <Button
@@ -250,7 +262,7 @@ export default function EntryTestManager({
               className="gap-1.5 bg-primary hover:bg-primary/90"
             >
               <Plus className="h-4 w-4" />
-              Assign entry test
+              {t("entry.manager.assign")}
             </Button>
           </div>
 
@@ -275,28 +287,26 @@ export default function EntryTestManager({
           {confirmation ? (
             <>
               <DialogHeader>
-                <DialogTitle>Candidate created</DialogTitle>
-                <DialogDescription>
-                  The student was added to the ENTRY TEST group. Share the login code for the Telegram bot.
-                </DialogDescription>
+                <DialogTitle>{t("entry.assign.createdTitle")}</DialogTitle>
+                <DialogDescription>{t("entry.assign.createdDesc")}</DialogDescription>
               </DialogHeader>
               <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-500">Login</span>
+                  <span className="text-slate-500">{t("entry.assign.login")}</span>
                   <div className="flex items-center gap-2">
                     <code className="font-mono font-semibold">{confirmation.login}</code>
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
-                      onClick={() => copyText(confirmation.login, "Login")}
+                      onClick={() => copyText(confirmation.login, t("entry.assign.login"))}
                     >
                       <Copy className="h-4 w-4" />
                     </Button>
                   </div>
                 </div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-500">Confirmation code</span>
+                  <span className="text-slate-500">{t("entry.assign.confirmationCode")}</span>
                   <div className="flex items-center gap-2">
                     <code className="font-mono text-lg font-bold tracking-widest">
                       {confirmation.code}
@@ -305,7 +315,9 @@ export default function EntryTestManager({
                       type="button"
                       variant="outline"
                       size="sm"
-                      onClick={() => copyText(confirmation.code, "Code")}
+                      onClick={() =>
+                        copyText(confirmation.code, t("entry.assign.confirmationCode"))
+                      }
                     >
                       <Copy className="h-4 w-4" />
                     </Button>
@@ -320,45 +332,42 @@ export default function EntryTestManager({
                   }}
                   className="bg-primary hover:bg-primary/90"
                 >
-                  Done
+                  {t("common.done")}
                 </Button>
               </DialogFooter>
             </>
           ) : (
             <>
               <DialogHeader>
-                <DialogTitle>Assign entry test</DialogTitle>
-                <DialogDescription>
-                  Enter the candidate&apos;s name and phone number. An account will be created, the test
-                  assigned, and the student added to the ENTRY TEST group.
-                </DialogDescription>
+                <DialogTitle>{t("entry.assign.title")}</DialogTitle>
+                <DialogDescription>{t("entry.assign.description")}</DialogDescription>
               </DialogHeader>
               <div className="space-y-3">
                 <div className="space-y-1.5">
-                  <Label htmlFor="et-name">Name *</Label>
+                  <Label htmlFor="et-name">{t("entry.assign.name")}</Label>
                   <Input
                     id="et-name"
                     value={assignForm.name}
                     onChange={(e) => setAssignForm((f) => ({ ...f, name: e.target.value }))}
-                    placeholder="Ali Valiyev"
+                    placeholder={t("entry.assign.namePlaceholder")}
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label htmlFor="et-phone">Phone *</Label>
+                  <Label htmlFor="et-phone">{t("entry.assign.phone")}</Label>
                   <UzbekPhoneInput
                     id="et-phone"
                     value={assignForm.phone}
                     onChange={(phone) => setAssignForm((f) => ({ ...f, phone }))}
                   />
-                  <p className="text-xs text-slate-500">Uzbekistan format · +998 is fixed</p>
+                  <p className="text-xs text-slate-500">{t("entry.assign.phoneHint")}</p>
                 </div>
               </div>
               <DialogFooter className="flex-row justify-end gap-2 sm:space-x-0">
                 <Button onClick={assign} loading={assigning} className="bg-primary hover:bg-primary/90">
-                  Assign test
+                  {t("entry.assign.submit")}
                 </Button>
                 <Button variant="outline" onClick={() => setShowAssign(false)}>
-                  Cancel
+                  {t("common.cancel")}
                 </Button>
               </DialogFooter>
             </>
@@ -366,7 +375,6 @@ export default function EntryTestManager({
         </DialogContent>
       </Dialog>
 
-      {/* Detail / grading dialog */}
       <Dialog open={!!selected} onOpenChange={(open) => !open && setSelectedId(null)}>
         <DialogContent className="sm:max-w-2xl max-h-[88vh] flex flex-col p-0 gap-0">
           {selected && (
@@ -383,14 +391,11 @@ export default function EntryTestManager({
       <ConfirmDialog
         open={!!pendingDelete}
         onOpenChange={(open) => !open && setPendingDelete(null)}
-        title="Delete this entry test?"
+        title={t("entry.confirm.deleteTitle")}
         description={
-          pendingDelete && (
-            <>
-              This will permanently remove the entry test for{" "}
-              <span className="font-semibold text-foreground">{pendingDelete.studentName}</span>.
-            </>
-          )
+          pendingDelete
+            ? t("entry.confirm.deleteDesc", { name: pendingDelete.studentName })
+            : undefined
         }
         onConfirm={confirmDelete}
         loading={deleting}
@@ -412,13 +417,15 @@ function EntryTestTable({
   onSelect: (id: string) => void
   onDelete: (test: EntryTestSubmission) => void
 }) {
+  const { t } = useI18n()
+
   if (loading && tests.length === 0) {
     return <TableSkeleton rows={5} columns={showPhone ? 7 : 6} />
   }
   if (tests.length === 0) {
     return (
       <div className="rounded-xl border border-dashed border-slate-200 bg-white px-4 py-10 text-center text-sm text-slate-500">
-        {showPhone ? "No phone candidates yet." : "No entry tests assigned yet."}
+        {showPhone ? t("entry.empty.phone") : t("entry.empty.assigned")}
       </div>
     )
   }
@@ -428,79 +435,78 @@ function EntryTestTable({
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b border-slate-200 text-left text-[11px] uppercase tracking-wider text-slate-500">
-            <th className="py-3 px-3 font-semibold">{showPhone ? "Candidate" : "Student"}</th>
-            {showPhone && <th className="py-3 px-3 font-semibold">Phone</th>}
-            <th className="py-3 px-3 font-semibold">Status</th>
-            <th className="py-3 px-3 font-semibold">Grammar</th>
-            <th className="py-3 px-3 font-semibold">Reading</th>
-            <th className="py-3 px-3 font-semibold">Writing</th>
+            <th className="py-3 px-3 font-semibold">
+              {showPhone ? t("entry.table.candidate") : t("entry.table.student")}
+            </th>
+            {showPhone && <th className="py-3 px-3 font-semibold">{t("entry.table.phone")}</th>}
+            <th className="py-3 px-3 font-semibold">{t("entry.table.status")}</th>
+            <th className="py-3 px-3 font-semibold">{t("entry.table.grammar")}</th>
+            <th className="py-3 px-3 font-semibold">{t("entry.table.reading")}</th>
+            <th className="py-3 px-3 font-semibold">{t("entry.table.writing")}</th>
             <th className="py-3 px-3 w-10"></th>
           </tr>
         </thead>
         <tbody>
-          {tests.map((t, idx) => {
-            const meta = STATUS_META[t.status]
-            return (
-              <tr
-                key={t.id}
-                onClick={() => onSelect(t.id)}
-                className={cn(
-                  "h-14 cursor-pointer border-b border-slate-100 transition-colors hover:bg-slate-200/50",
-                  idx % 2 === 1 ? "bg-slate-100/70" : "bg-white",
+          {tests.map((row, idx) => (
+            <tr
+              key={row.id}
+              onClick={() => onSelect(row.id)}
+              className={cn(
+                "h-14 cursor-pointer border-b border-slate-100 transition-colors hover:bg-slate-200/50",
+                idx % 2 === 1 ? "bg-slate-100/70" : "bg-white",
+              )}
+            >
+              <td className="py-3 px-3 font-medium text-slate-900">{row.studentName}</td>
+              {showPhone && (
+                <td className="py-3 px-3 font-mono text-xs text-slate-600">
+                  {row.phone ? formatPhoneDisplay(row.phone) : t("homework.common.emDash")}
+                </td>
+              )}
+              <td className="py-3 px-3">
+                <span
+                  className={cn(
+                    "inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold",
+                    STATUS_CLS[row.status],
+                  )}
+                >
+                  {statusLabel(row.status, t)}
+                </span>
+              </td>
+              <td className="py-3 px-3 text-slate-700">
+                {row.mcCompleted ? (
+                  `${row.mcScore}/${ENTRY_MC_TOTAL} · ${row.mcLevel}`
+                ) : (
+                  <span className="text-slate-400">{t("homework.common.emDash")}</span>
                 )}
-              >
-                <td className="py-3 px-3 font-medium text-slate-900">{t.studentName}</td>
-                {showPhone && (
-                  <td className="py-3 px-3 font-mono text-xs text-slate-600">
-                    {t.phone ? formatPhoneDisplay(t.phone) : "—"}
-                  </td>
+              </td>
+              <td className="py-3 px-3 text-slate-700">
+                {row.readingCompleted ? (
+                  `${row.readingScore}/${ENTRY_READING_TOTAL} · ${row.readingLevel}`
+                ) : (
+                  <span className="text-slate-400">{t("homework.common.emDash")}</span>
                 )}
-                <td className="py-3 px-3">
-                  <span
-                    className={cn(
-                      "inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold",
-                      meta.cls,
-                    )}
-                  >
-                    {meta.label}
-                  </span>
-                </td>
-                <td className="py-3 px-3 text-slate-700">
-                  {t.mcCompleted ? (
-                    `${t.mcScore}/${ENTRY_MC_TOTAL} · ${t.mcLevel}`
-                  ) : (
-                    <span className="text-slate-400">—</span>
-                  )}
-                </td>
-                <td className="py-3 px-3 text-slate-700">
-                  {t.readingCompleted ? (
-                    `${t.readingScore}/${ENTRY_READING_TOTAL} · ${t.readingLevel}`
-                  ) : (
-                    <span className="text-slate-400">—</span>
-                  )}
-                </td>
-                <td className="py-3 px-3 text-slate-700">
-                  {t.writingLevel != null ? (
-                    <span className="font-semibold text-emerald-700">{t.writingLevel}</span>
-                  ) : t.writingSubmitted ? (
-                    <span className="text-violet-700">Needs grading</span>
-                  ) : (
-                    <span className="text-slate-400">—</span>
-                  )}
-                </td>
-                <td className="py-3 px-3 text-right" onClick={(e) => e.stopPropagation()}>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => onDelete(t)}
-                    className="text-slate-400 hover:text-rose-600"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </td>
-              </tr>
-            )
-          })}
+              </td>
+              <td className="py-3 px-3 text-slate-700">
+                {row.writingLevel != null ? (
+                  <span className="font-semibold text-emerald-700">{row.writingLevel}</span>
+                ) : row.writingSubmitted ? (
+                  <span className="text-violet-700">{t("entry.table.needsGrading")}</span>
+                ) : (
+                  <span className="text-slate-400">{t("homework.common.emDash")}</span>
+                )}
+              </td>
+              <td className="py-3 px-3 text-right" onClick={(e) => e.stopPropagation()}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => onDelete(row)}
+                  className="text-slate-400 hover:text-rose-600"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </Button>
+              </td>
+            </tr>
+          ))}
         </tbody>
       </table>
     </div>
@@ -514,6 +520,7 @@ function EntryTestDetail({
   test: EntryTestSubmission
   onGraded: () => void
 }) {
+  const { t, formatDate } = useI18n()
   const { toast } = useToast()
   const [level, setLevel] = useState(test.writingLevel ?? "")
   const [overallLevel, setOverallLevel] = useState(test.overallLevel ?? "")
@@ -522,28 +529,39 @@ function EntryTestDetail({
   const [saving, setSaving] = useState(false)
   const submitGrade = async () => {
     if (!level) {
-      toast({ title: "Pick a writing level", variant: "warning" })
+      toast({ title: t("entry.toast.pickWritingLevel"), variant: "warning" })
       return
     }
     if (!overallLevel) {
-      toast({ title: "Overall level is required", variant: "warning" })
+      toast({ title: t("entry.toast.overallRequired"), variant: "warning" })
       return
     }
     setSaving(true)
     try {
       await entryTestApi.grade(test.id, level, overallLevel, feedback)
-      toast({ title: "Entry test graded", description: `${test.studentName} · ${overallLevel}` })
+      toast({ title: t("entry.toast.graded") })
       onGraded()
     } catch (err) {
       toast({
-        title: "Could not save grade",
-        description: err instanceof Error ? err.message : "Please try again.",
+        title: t("entry.toast.saveGradeFailed"),
+        description: err instanceof Error ? err.message : t("common.retry"),
         variant: "destructive",
       })
     } finally {
       setSaving(false)
     }
   }
+
+  const mcDetail = test.mcCompleted
+    ? t("entry.detail.correct", { score: test.mcScore ?? 0, total: ENTRY_MC_TOTAL })
+    : t("entry.detail.notCompleted")
+
+  const readingDetail = test.readingCompleted
+    ? t("entry.detail.correct", {
+        score: test.readingScore ?? 0,
+        total: ENTRY_READING_TOTAL,
+      })
+    : t("entry.detail.notCompleted")
 
   return (
     <>
@@ -553,47 +571,44 @@ function EntryTestDetail({
           {test.phone && (
             <span className="mr-2 font-mono">{formatPhoneDisplay(test.phone)}</span>
           )}
-          Assigned by {test.assignedBy} · {new Date(test.assignedAt).toLocaleDateString()}
+          {t("entry.detail.assignedBy", {
+            name: test.assignedBy,
+            date: formatDate(test.assignedAt),
+          })}
         </DialogDescription>
       </DialogHeader>
 
       <ScrollArea className="flex-1 overflow-y-auto">
         <div className="px-6 py-5 space-y-4">
-          {/* Auto-scored sections */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <ResultBox
               icon={ListChecks}
-              title="Grammar (MC)"
+              title={t("entry.detail.grammarMc")}
               done={test.mcCompleted}
-              detail={
-                test.mcCompleted
-                  ? `${test.mcScore}/${ENTRY_MC_TOTAL} correct`
-                  : "Not completed"
-              }
+              detail={mcDetail}
               level={test.mcLevel}
               criteria={MC_CRITERIA}
+              criteriaLabel={t("entry.detail.scoringCriteria")}
             />
             <ResultBox
               icon={BookOpen}
-              title="Reading"
+              title={t("entry.detail.reading")}
               done={test.readingCompleted}
-              detail={
-                test.readingCompleted
-                  ? `${test.readingScore}/${ENTRY_READING_TOTAL} correct`
-                  : "Not completed"
-              }
+              detail={readingDetail}
               level={test.readingLevel}
               criteria={READING_CRITERIA}
+              criteriaLabel={t("entry.detail.scoringCriteria")}
             />
           </div>
 
-          {/* Writing */}
           <div className="rounded-xl border border-slate-200 bg-white p-4">
             <div className="flex items-center gap-2">
               <PenTool className="h-4 w-4 text-slate-500" />
-              <h3 className="text-sm font-semibold text-slate-900">Writing</h3>
+              <h3 className="text-sm font-semibold text-slate-900">{t("entry.detail.writing")}</h3>
               {test.writingWordCount != null && (
-                <span className="text-xs text-slate-500">· {test.writingWordCount} words</span>
+                <span className="text-xs text-slate-500">
+                  {t("entry.detail.words", { n: test.writingWordCount })}
+                </span>
               )}
             </div>
 
@@ -605,23 +620,25 @@ function EntryTestDetail({
             </div>
 
             <p className="mt-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Student&apos;s answer
+              {t("entry.detail.studentsAnswer")}
             </p>
             {test.writingText.trim() ? (
               <div className="mt-3 max-h-56 overflow-y-auto whitespace-pre-line rounded-lg border border-slate-100 bg-slate-50 p-3 text-sm leading-relaxed text-slate-700">
                 {test.writingText}
               </div>
             ) : (
-              <p className="mt-3 text-sm italic text-slate-400">No writing submitted yet.</p>
+              <p className="mt-3 text-sm italic text-slate-400">{t("entry.detail.noWriting")}</p>
             )}
 
             {test.writingSubmitted ? (
               <div className="mt-4 space-y-3">
                 <div>
-                  <label className="text-[11px] uppercase tracking-wider text-slate-500">Writing level</label>
+                  <label className="text-[11px] uppercase tracking-wider text-slate-500">
+                    {t("entry.detail.writingLevel")}
+                  </label>
                   <Select value={level} onValueChange={setLevel}>
                     <SelectTrigger className="mt-1">
-                      <SelectValue placeholder="A1 – B2+" />
+                      <SelectValue placeholder={t("entry.detail.levelPlaceholder")} />
                     </SelectTrigger>
                     <SelectContent>
                       {CEFR_LEVELS.map((lvl) => (
@@ -633,11 +650,13 @@ function EntryTestDetail({
                   </Select>
                 </div>
                 <div>
-                  <label className="text-[11px] uppercase tracking-wider text-slate-500">Feedback</label>
+                  <label className="text-[11px] uppercase tracking-wider text-slate-500">
+                    {t("entry.detail.feedback")}
+                  </label>
                   <Textarea
                     value={feedback}
                     onChange={(e) => setFeedback(e.target.value)}
-                    placeholder="Optional notes for the student"
+                    placeholder={t("entry.detail.feedbackPlaceholder")}
                     className="mt-1 min-h-[60px]"
                   />
                 </div>
@@ -645,20 +664,15 @@ function EntryTestDetail({
             ) : (
               <p className="mt-3 inline-flex items-center gap-1.5 text-xs text-slate-500">
                 <ClipboardList className="h-3.5 w-3.5" />
-                Waiting for the student to submit their writing.
+                {t("entry.detail.waitingWriting")}
               </p>
             )}
           </div>
 
-          {/* Overall level hint — final placement, separate from sections */}
           {test.writingSubmitted && (
             <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
               <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
-              <span>
-                Set the <strong>Overall level</strong> in the bar below based on the Grammar,
-                Reading and Writing results. This is what the student will see as their final
-                placement.
-              </span>
+              <span>{t("entry.detail.overallHint")}</span>
             </div>
           )}
         </div>
@@ -667,10 +681,10 @@ function EntryTestDetail({
       {test.writingSubmitted && (
         <div className="flex flex-col gap-3 border-t border-slate-100 px-6 py-4 sm:flex-row sm:items-end sm:justify-between">
           <div className="sm:w-56">
-            <label className="text-sm font-bold text-slate-900">Overall level</label>
+            <label className="text-sm font-bold text-slate-900">{t("entry.detail.overallLevel")}</label>
             <Select value={overallLevel} onValueChange={setOverallLevel}>
               <SelectTrigger className="mt-1 w-full">
-                <SelectValue placeholder="Required · A1 – B2+" />
+                <SelectValue placeholder={t("entry.detail.overallPlaceholder")} />
               </SelectTrigger>
               <SelectContent side="top" sideOffset={4} className="z-[100]">
                 {CEFR_LEVELS.map((lvl) => (
@@ -683,7 +697,7 @@ function EntryTestDetail({
           </div>
           <Button onClick={submitGrade} loading={saving} className="bg-emerald-600 hover:bg-emerald-700">
             <CheckCircle2 className="mr-1.5 h-4 w-4" />
-            {test.overallLevel != null ? "Update grade" : "Save grade"}
+            {test.overallLevel != null ? t("entry.detail.updateGrade") : t("entry.detail.saveGrade")}
           </Button>
         </div>
       )}
@@ -698,6 +712,7 @@ function ResultBox({
   detail,
   level,
   criteria,
+  criteriaLabel,
 }: {
   icon: typeof ListChecks
   title: string
@@ -705,6 +720,7 @@ function ResultBox({
   detail: string
   level?: string
   criteria?: { range: string; level: string }[]
+  criteriaLabel: string
 }) {
   const [open, setOpen] = useState(false)
   return (
@@ -727,7 +743,7 @@ function ResultBox({
             onClick={() => setOpen((v) => !v)}
             className="flex w-full items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-500 hover:text-slate-700"
           >
-            Scoring criteria
+            {criteriaLabel}
             <ChevronDown
               className={cn("h-3.5 w-3.5 transition-transform duration-300", open && "rotate-180")}
             />

@@ -39,7 +39,6 @@ import {
   CEFR_LEVEL_COLORS,
   collectAllTopics,
   confidenceClass,
-  confidenceLabel,
   formatTopicLabel,
   groupTopicsByLevel,
   learnixLevelToCefr,
@@ -49,6 +48,7 @@ import {
   type TopicWithSkill,
 } from "@/lib/language-profile"
 import { cn } from "@/lib/utils"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 import { LearnixLevelScale } from "./learnix-level-scale"
 import { SkillProgressBarsBlock, type SkillProgressRow } from "./skill-progress-bars"
 import { StudentLanguageProfileSkeleton } from "./skeletons"
@@ -59,33 +59,43 @@ function priorityClass(p: string): string {
   return "text-slate-600 bg-slate-50 border-slate-100"
 }
 
-function recommendationLabel(rec: LanguageRecommendation): string {
+function recommendationLabel(
+  rec: LanguageRecommendation,
+  t: (key: string, vars?: Record<string, string | number>) => string,
+): string {
   switch (rec.type) {
     case "review_topic":
-      return `Review ${rec.title ?? formatTopicLabel(rec.topic ?? "")}`
+      return t("students.lang.rec.review", {
+        title: rec.title ?? formatTopicLabel(rec.topic ?? ""),
+      })
     case "practice_topic":
-      return `Practice ${rec.title ?? formatTopicLabel(rec.topic ?? "")}`
+      return t("students.lang.rec.practice", {
+        title: rec.title ?? formatTopicLabel(rec.topic ?? ""),
+      })
     case "increase_vocabulary":
-      return "Increase vocabulary practice"
+      return t("students.lang.rec.increaseVocab")
     case "improve_fluency":
-      return "Improve speaking fluency"
+      return t("students.lang.rec.improveFluency")
     case "improve_pronunciation":
-      return "Improve pronunciation"
+      return t("students.lang.rec.improvePronunciation")
     default:
       return rec.title ?? rec.type
   }
 }
 
 const LANGUAGE_SKILL_ROWS = [
-  { key: "grammar", label: "Grammar", icon: GraduationCap },
-  { key: "vocabulary", label: "Vocabulary", icon: BookMarked },
-  { key: "reading", label: "Reading", icon: BookOpen },
-  { key: "listening", label: "Listening", icon: Headphones },
-  { key: "writing", label: "Writing", icon: PenTool },
-  { key: "speaking", label: "Speaking", icon: Mic },
+  { key: "grammar", skillKey: "skill.grammar" as const, icon: GraduationCap },
+  { key: "vocabulary", skillKey: "skill.vocabulary" as const, icon: BookMarked },
+  { key: "reading", skillKey: "skill.reading" as const, icon: BookOpen },
+  { key: "listening", skillKey: "skill.listening" as const, icon: Headphones },
+  { key: "writing", skillKey: "skill.writing" as const, icon: PenTool },
+  { key: "speaking", skillKey: "skill.speaking" as const, icon: Mic },
 ] as const
 
-function buildLanguageSkillRows(profile: StudentLanguageProfile): SkillProgressRow[] {
+function buildLanguageSkillRows(
+  profile: StudentLanguageProfile,
+  t: (key: string) => string,
+): SkillProgressRow[] {
   const componentBands = profile.ieltsEstimation?.componentBands ?? {}
   return LANGUAGE_SKILL_ROWS.map((meta) => {
     const skill = profile[meta.key]
@@ -98,7 +108,7 @@ function buildLanguageSkillRows(profile: StudentLanguageProfile): SkillProgressR
       : null
     return {
       key: meta.key,
-      label: meta.label,
+      label: t(meta.skillKey),
       icon: meta.icon,
       hasData,
       fillPercent: hasData && ieltsBand != null ? (ieltsBand / 9) * 100 : 0,
@@ -108,13 +118,14 @@ function buildLanguageSkillRows(profile: StudentLanguageProfile): SkillProgressR
 }
 
 function IeltsEstimationCard({ profile }: { profile: StudentLanguageProfile }) {
+  const { t } = useI18n()
   const est = profile.ieltsEstimation
   if (!est?.estimatedBand) return null
 
   return (
     <div className="rounded-xl border border-indigo-200 bg-gradient-to-br from-indigo-50 to-white p-4">
       <p className="text-[11px] font-medium uppercase tracking-wide text-indigo-700/80">
-        IELTS Estimate
+        {t("students.lang.ieltsEstimate")}
       </p>
       <div className="mt-1 flex items-end gap-2">
         <p className="text-3xl font-bold tabular-nums text-indigo-900">
@@ -122,16 +133,16 @@ function IeltsEstimationCard({ profile }: { profile: StudentLanguageProfile }) {
         </p>
         {est.potentialBand != null && est.potentialBand > est.estimatedBand ? (
           <span className="mb-1 text-xs text-indigo-600/70">
-            (raw {est.potentialBand.toFixed(1)})
+            {t("students.lang.rawBand", { n: est.potentialBand.toFixed(1) })}
           </span>
         ) : null}
       </div>
       <p className="mt-1 text-xs text-indigo-800/80">
-        Topic Mastery → CEFR → IELTS · {est.confidence}% confidence
+        {t("students.lang.pipelineConfidence", { n: est.confidence })}
       </p>
       {est.limitingFactors?.length ? (
         <p className="mt-2 text-[10px] text-amber-800">
-          Ceiling: {est.limitingFactors.slice(0, 3).join(", ")}
+          {t("students.lang.ceiling", { factors: est.limitingFactors.slice(0, 3).join(", ") })}
         </p>
       ) : null}
     </div>
@@ -139,11 +150,12 @@ function IeltsEstimationCard({ profile }: { profile: StudentLanguageProfile }) {
 }
 
 function CefrProfileGrid({ cefrProfile }: { cefrProfile: Record<string, number> }) {
+  const { t } = useI18n()
   const levels = ["A1", "A2", "B1", "B2", "C1", "C2"] as const
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-4">
       <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">
-        CEFR Profile
+        {t("students.lang.cefrProfile")}
       </p>
       <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
         {levels.map((level) => {
@@ -166,6 +178,7 @@ function CefrProfileGrid({ cefrProfile }: { cefrProfile: Record<string, number> 
 }
 
 function OverallScoreCard({ profile }: { profile: StudentLanguageProfile }) {
+  const { t } = useI18n()
   const cefr = learnixLevelToCefr(profile.overall.level)
   const coveragePct =
     profile.coverage.totalTopics > 0
@@ -175,7 +188,7 @@ function OverallScoreCard({ profile }: { profile: StudentLanguageProfile }) {
   return (
     <div className="rounded-xl border border-violet-200 bg-gradient-to-br from-violet-50 to-white p-4">
       <p className="text-[11px] font-medium uppercase tracking-wide text-violet-700/80">
-        Overall Score
+        {t("skill.overall")}
       </p>
       <div className="mt-1 flex items-end gap-2">
         <p
@@ -195,18 +208,21 @@ function OverallScoreCard({ profile }: { profile: StudentLanguageProfile }) {
         </Badge>
       </div>
       <p className="mt-1 text-sm font-medium text-violet-900">
-        Learnix Level {profile.overall.level}
+        {t("students.lang.learnixLevel", { n: profile.overall.level })}
       </p>
       <div className="mt-3 space-y-1.5">
         <div className="flex justify-between text-[10px] text-violet-800/70">
-          <span>Catalogue explored</span>
+          <span>{t("students.lang.catalogueExplored")}</span>
           <span className="tabular-nums">
             {profile.coverage.attemptedTopics} / {profile.coverage.totalTopics} ({coveragePct}%)
           </span>
         </div>
         <Progress value={coveragePct} className="h-1.5 bg-violet-100" />
         <p className="text-[10px] text-violet-700/60">
-          {profile.coverage.masteredTopics} mastered · {profile.coverage.needsReviewTopics} need review
+          {t("students.lang.coverageSummary", {
+            mastered: profile.coverage.masteredTopics,
+            review: profile.coverage.needsReviewTopics,
+          })}
         </p>
       </div>
     </div>
@@ -222,8 +238,9 @@ const SKILL_BADGE: Record<TopicWithSkill["skill"], string> = {
 }
 
 function TopicsMasteryPanel({ topics }: { topics: TopicWithSkill[] }) {
-  const mastered = topics.filter((t) => t.mastered)
-  const inProgress = topics.filter((t) => !t.mastered && t.attemptedQuestions >= 3)
+  const { t } = useI18n()
+  const mastered = topics.filter((topic) => topic.mastered)
+  const inProgress = topics.filter((topic) => !topic.mastered && topic.attemptedQuestions >= 3)
   const byLevel = groupTopicsByLevel(mastered)
 
   if (!mastered.length && !inProgress.length) return null
@@ -234,7 +251,7 @@ function TopicsMasteryPanel({ topics }: { topics: TopicWithSkill[] }) {
         <div className="rounded-xl border border-emerald-100 bg-emerald-50/40 p-4">
           <p className="mb-3 flex items-center gap-1.5 text-xs font-semibold text-emerald-800">
             <CheckCircle2 className="h-3.5 w-3.5" />
-            Mastered topics ({mastered.length})
+            {t("students.lang.masteredTopics", { n: mastered.length })}
           </p>
           <div className="space-y-3">
             {Array.from(byLevel.entries())
@@ -242,14 +259,17 @@ function TopicsMasteryPanel({ topics }: { topics: TopicWithSkill[] }) {
               .map(([level, levelTopics]) => (
                 <div key={level}>
                   <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-700/80">
-                    Level {level} · {learnixLevelToCefr(level)}
+                    {t("students.lang.levelCefr", { n: level, cefr: learnixLevelToCefr(level) })}
                   </p>
                   <div className="flex flex-wrap gap-1.5">
                     {levelTopics.map((topic) => (
                       <span
                         key={`${topic.skill}-${topic.slug}`}
                         className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-white px-2 py-1 text-[10px] text-emerald-900"
-                        title={`${topic.weightedAccuracy}% accuracy · ${topic.attemptedQuestions} questions`}
+                        title={t("students.lang.accuracyQuestions", {
+                          pct: topic.weightedAccuracy,
+                          n: topic.attemptedQuestions,
+                        })}
                       >
                         <span
                           className={cn(
@@ -272,7 +292,7 @@ function TopicsMasteryPanel({ topics }: { topics: TopicWithSkill[] }) {
       {inProgress.length > 0 ? (
         <div className="rounded-xl border border-amber-100 bg-amber-50/40 p-4">
           <p className="mb-3 text-xs font-semibold text-amber-900">
-            In progress ({inProgress.length})
+            {t("students.lang.inProgress", { n: inProgress.length })}
           </p>
           <div className="flex flex-wrap gap-1.5">
             {inProgress
@@ -281,7 +301,9 @@ function TopicsMasteryPanel({ topics }: { topics: TopicWithSkill[] }) {
                 <span
                   key={`${topic.skill}-${topic.slug}`}
                   className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-white px-2 py-1 text-[10px] text-amber-950"
-                  title={`${topic.weightedAccuracy}% weighted accuracy`}
+                  title={t("students.lang.weightedAccuracy", {
+                    pct: Math.round(topic.weightedAccuracy),
+                  })}
                 >
                   <span
                     className={cn(
@@ -310,10 +332,12 @@ function historyPointToBand(point?: { band?: number | null; score?: number } | n
 }
 
 function ProgressHistoryChart({ history }: { history: LanguageProfileHistory | null }) {
+  const { t, locale } = useI18n()
+  const tag = locale === "uz" ? "uz-UZ" : locale === "ru" ? "ru-RU" : "en-US"
   const chartData = useMemo(() => {
     if (!history?.overall?.length) return []
     return history.overall.map((point, i) => ({
-      label: new Date(point.date).toLocaleDateString(undefined, {
+      label: new Date(point.date).toLocaleDateString(tag, {
         month: "short",
         day: "numeric",
       }),
@@ -324,12 +348,12 @@ function ProgressHistoryChart({ history }: { history: LanguageProfileHistory | n
       listening: historyPointToBand(history.listening?.[i]),
       overall: historyPointToBand(point),
     }))
-  }, [history])
+  }, [history, tag])
 
   if (!chartData.length) {
     return (
       <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-6 text-center text-xs text-slate-500">
-        Progress history will appear after score snapshots are recorded.
+        {t("students.lang.historyEmpty")}
       </div>
     )
   }
@@ -338,7 +362,7 @@ function ProgressHistoryChart({ history }: { history: LanguageProfileHistory | n
     <div className="rounded-xl border border-slate-200 bg-white p-4">
       <p className="mb-3 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">
         <TrendingUp className="h-3.5 w-3.5" />
-        IELTS band history
+        {t("students.lang.bandHistory")}
       </p>
       <div className="h-52 w-full">
         <ResponsiveContainer width="100%" height="100%">
@@ -351,12 +375,12 @@ function ProgressHistoryChart({ history }: { history: LanguageProfileHistory | n
               formatter={(value: number) => [typeof value === "number" ? value.toFixed(1) : "—", ""]}
             />
             <Legend wrapperStyle={{ fontSize: 11 }} />
-            <Line type="monotone" dataKey="grammar" stroke="#F59E0B" strokeWidth={2.5} dot={false} name="Grammar" />
-            <Line type="monotone" dataKey="vocabulary" stroke="#A855F7" strokeWidth={2.5} dot={false} name="Vocabulary" />
-            <Line type="monotone" dataKey="speaking" stroke="#0EA5E9" strokeWidth={2.5} dot={false} name="Speaking" />
-            <Line type="monotone" dataKey="reading" stroke="#10B981" strokeWidth={2} dot={false} name="Reading" />
-            <Line type="monotone" dataKey="listening" stroke="#6366F1" strokeWidth={2} dot={false} name="Listening" />
-            <Line type="monotone" dataKey="overall" stroke="#6D28D9" strokeWidth={3} dot={false} name="Overall" />
+            <Line type="monotone" dataKey="grammar" stroke="#F59E0B" strokeWidth={2.5} dot={false} name={t("skill.grammar")} />
+            <Line type="monotone" dataKey="vocabulary" stroke="#A855F7" strokeWidth={2.5} dot={false} name={t("skill.vocabulary")} />
+            <Line type="monotone" dataKey="speaking" stroke="#0EA5E9" strokeWidth={2.5} dot={false} name={t("skill.speaking")} />
+            <Line type="monotone" dataKey="reading" stroke="#10B981" strokeWidth={2} dot={false} name={t("skill.reading")} />
+            <Line type="monotone" dataKey="listening" stroke="#6366F1" strokeWidth={2} dot={false} name={t("skill.listening")} />
+            <Line type="monotone" dataKey="overall" stroke="#6D28D9" strokeWidth={3} dot={false} name={t("skill.overall")} />
           </LineChart>
         </ResponsiveContainer>
       </div>
@@ -369,6 +393,7 @@ interface StudentLanguageProfileSectionProps {
 }
 
 export function StudentLanguageProfileSection({ student }: StudentLanguageProfileSectionProps) {
+  const { t } = useI18n()
   const [profile, setProfile] = useState<StudentLanguageProfile | null>(null)
   const [history, setHistory] = useState<LanguageProfileHistory | null>(null)
   const [loading, setLoading] = useState(true)
@@ -386,12 +411,12 @@ export function StudentLanguageProfileSection({ student }: StudentLanguageProfil
         setProfile(profileData)
         setHistory(historyData)
       } catch {
-        setError("Could not load language profile")
+        setError(t("students.lang.loadError"))
         setProfile(null)
         setHistory(null)
       }
     },
-    [student.id],
+    [student.id, t],
   )
 
   useEffect(() => {
@@ -424,9 +449,9 @@ export function StudentLanguageProfileSection({ student }: StudentLanguageProfil
   if (error || !profile) {
     return (
       <section className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-6 text-center">
-        <p className="text-sm text-slate-500">{error ?? "No profile data"}</p>
+        <p className="text-sm text-slate-500">{error ?? t("students.lang.noData")}</p>
         <Button variant="outline" size="sm" className="mt-3" onClick={() => load(true)}>
-          Retry
+          {t("common.retry")}
         </Button>
       </section>
     )
@@ -443,15 +468,23 @@ export function StudentLanguageProfileSection({ student }: StudentLanguageProfil
         <div>
           <div className="flex items-center gap-2">
             <Sparkles className="h-4 w-4 text-violet-600" />
-            <h3 className="text-sm font-semibold text-slate-900">Learnix Language Profile</h3>
+            <h3 className="text-sm font-semibold text-slate-900">{t("students.lang.title")}</h3>
           </div>
           <p className="mt-1 text-xs text-slate-500">
-            Topic Mastery → CEFR → IELTS estimation from homework, practice, and assessments.
+            {t("students.lang.subtitle")}
           </p>
         </div>
         <div className="flex items-center gap-2">
           <Badge className={confidenceClass(profile.overall.confidence)}>
-            {confidenceLabel(profile.overall.confidence)} confidence
+            {t("students.lang.confidenceBadge", {
+              label: t(
+                profile.overall.confidence >= 0.8
+                  ? "students.lang.confidence.high"
+                  : profile.overall.confidence >= 0.5
+                    ? "students.lang.confidence.medium"
+                    : "students.lang.confidence.low",
+              ),
+            })}
           </Badge>
           <Button
             variant="ghost"
@@ -459,7 +492,7 @@ export function StudentLanguageProfileSection({ student }: StudentLanguageProfil
             className="h-8 w-8"
             onClick={handleRefresh}
             disabled={refreshing}
-            title="Force recompute profile"
+            title={t("students.lang.forceRecompute")}
           >
             <RefreshCw className={cn("h-4 w-4", refreshing && "animate-spin")} />
           </Button>
@@ -468,7 +501,7 @@ export function StudentLanguageProfileSection({ student }: StudentLanguageProfil
 
       {!hasAnySkill ? (
         <p className="rounded-lg border border-dashed border-slate-200 bg-white px-4 py-6 text-center text-sm text-slate-500">
-          No measurable grammar, vocabulary, or speaking activity yet.
+          {t("students.lang.noActivity")}
         </p>
       ) : (
         <>
@@ -476,7 +509,7 @@ export function StudentLanguageProfileSection({ student }: StudentLanguageProfil
             <IeltsEstimationCard profile={profile} />
             <OverallScoreCard profile={profile} />
           </div>
-          <SkillProgressBarsBlock rows={buildLanguageSkillRows(profile)} />
+          <SkillProgressBarsBlock rows={buildLanguageSkillRows(profile, t)} />
 
           {profile.cefrProfile ? <CefrProfileGrid cefrProfile={profile.cefrProfile} /> : null}
 
@@ -495,7 +528,7 @@ export function StudentLanguageProfileSection({ student }: StudentLanguageProfil
               <div className="rounded-xl border border-amber-100 bg-amber-50/50 p-4">
                 <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-amber-900">
                   <AlertTriangle className="h-3.5 w-3.5" />
-                  Needs review ({profile.needsReviewTopics.length})
+                  {t("students.lang.needsReview", { n: profile.needsReviewTopics.length })}
                 </p>
                 <div className="flex flex-wrap gap-1.5">
                   {profile.needsReviewTopics.map((slug) => (
@@ -510,7 +543,7 @@ export function StudentLanguageProfileSection({ student }: StudentLanguageProfil
               </div>
             ) : (
               <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-6 text-center text-xs text-slate-500">
-                No topics flagged for review.
+                {t("students.lang.noReviewTopics")}
               </div>
             )}
           </div>
@@ -519,7 +552,7 @@ export function StudentLanguageProfileSection({ student }: StudentLanguageProfil
             <div className="rounded-xl border border-slate-200 bg-white p-4">
               <p className="mb-3 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">
                 <Lightbulb className="h-3.5 w-3.5" />
-                Recommendations
+                {t("students.lang.recommendations")}
               </p>
               <ul className="space-y-2">
                 {recommendations.map((rec, i) => (
@@ -534,10 +567,16 @@ export function StudentLanguageProfileSection({ student }: StudentLanguageProfil
                       {rec.priority === "high" ? (
                         <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                       ) : null}
-                      {recommendationLabel(rec)}
+                      {recommendationLabel(rec, t)}
                     </span>
                     <Badge variant="outline" className="text-[10px] capitalize">
-                      {rec.priority}
+                      {t(
+                        rec.priority === "high"
+                          ? "students.lang.priority.high"
+                          : rec.priority === "medium"
+                            ? "students.lang.priority.medium"
+                            : "students.lang.priority.low",
+                      )}
                     </Badge>
                   </li>
                 ))}
@@ -548,7 +587,9 @@ export function StudentLanguageProfileSection({ student }: StudentLanguageProfil
           {profile.ieltsRecommendation?.recommendedTopics?.length ? (
             <div className="rounded-xl border border-indigo-100 bg-indigo-50/40 p-4">
               <p className="mb-2 text-xs font-semibold text-indigo-900">
-                Path to Band {profile.ieltsRecommendation.nextBandTarget}
+                {t("students.lang.pathToBand", {
+                  n: profile.ieltsRecommendation.nextBandTarget,
+                })}
               </p>
               {profile.ieltsRecommendation.explanation ? (
                 <p className="mb-3 text-[11px] text-indigo-800/80">
@@ -556,13 +597,13 @@ export function StudentLanguageProfileSection({ student }: StudentLanguageProfil
                 </p>
               ) : null}
               <div className="flex flex-wrap gap-1.5">
-                {profile.ieltsRecommendation.recommendedTopics.map((t) => (
+                {profile.ieltsRecommendation.recommendedTopics.map((topic) => (
                   <span
-                    key={t.topicId}
+                    key={topic.topicId}
                     className="rounded-md border border-indigo-200 bg-white px-2 py-1 text-[10px] text-indigo-950"
                   >
-                    {t.name}
-                    <span className="ml-1 text-indigo-600">{t.masteryScore}%</span>
+                    {topic.name}
+                    <span className="ml-1 text-indigo-600">{topic.masteryScore}%</span>
                   </span>
                 ))}
               </div>
@@ -572,18 +613,19 @@ export function StudentLanguageProfileSection({ student }: StudentLanguageProfil
           {profile.speaking.hasData && profile.speaking.dimensions ? (
             <div className="rounded-xl border border-slate-200 bg-white p-4">
               <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                Speaking dimensions
+                {t("skill.speaking")}
               </p>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {(
                   [
-                    ["grammar", "Grammar"],
-                    ["vocabulary", "Vocabulary"],
-                    ["fluency", "Fluency"],
-                    ["pronunciation", "Pronunciation"],
+                    ["grammar", "skill.grammar"],
+                    ["vocabulary", "skill.vocabulary"],
+                    ["fluency", "skill.fluency"],
+                    ["pronunciation", "skill.pronunciation"],
                   ] as const
-                ).map(([key, label]) => {
+                ).map(([key, labelKey]) => {
                   const val = profile.speaking.dimensions?.[key] ?? 0
+                  const label = t(labelKey)
                   return (
                     <div key={key} className="rounded-lg bg-slate-50 px-3 py-2 text-center">
                       <p className="text-[10px] text-slate-500">{label}</p>
@@ -599,7 +641,9 @@ export function StudentLanguageProfileSection({ student }: StudentLanguageProfil
 
           {profile.lastComputedAt ? (
             <p className="text-right text-[10px] text-slate-400">
-              Updated {new Date(profile.lastComputedAt).toLocaleString()}
+              {t("students.lang.updated", {
+                date: new Date(profile.lastComputedAt).toLocaleString(),
+              })}
             </p>
           ) : null}
         </>

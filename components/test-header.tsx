@@ -3,6 +3,7 @@
 import { IELTSLogo } from "./ielts-logo"
 import { Wifi, Bell, Menu } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 
 interface TestHeaderProps {
   testTakerId?: string
@@ -13,12 +14,15 @@ interface TestHeaderProps {
 }
 
 export function TestHeader({
-  testTakerId = "Test taker ID",
+  testTakerId,
   showAudioIndicator = false,
   timer,
   onHelp,
   onHide,
 }: TestHeaderProps) {
+  const { t } = useI18n()
+  const displayId = testTakerId ?? t("ieltsTest.testTakerId")
+
   return (
     <header
       className={`flex items-center justify-between px-6 py-4 border-b ${timer ? "bg-[#2C2C2C] text-white" : "bg-white"}`}
@@ -26,11 +30,11 @@ export function TestHeader({
       <div className="flex items-center gap-4">
         <IELTSLogo />
         <div className="flex items-center gap-2">
-          <span className={timer ? "text-white" : "text-foreground"}>{testTakerId}</span>
+          <span className={timer ? "text-white" : "text-foreground"}>{displayId}</span>
           {showAudioIndicator && (
             <div className="flex items-center gap-1 text-sm">
               <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse" />
-              <span>Audio is playing</span>
+              <span>{t("ieltsTest.audioPlaying")}</span>
             </div>
           )}
         </div>
@@ -51,7 +55,7 @@ export function TestHeader({
               size="sm"
               className="bg-[#5B9BD5] text-white hover:bg-[#4A8AC4]"
             >
-              Help ?
+              {t("ieltsTest.help")}
             </Button>
             <Button
               onClick={onHide}
@@ -59,7 +63,7 @@ export function TestHeader({
               size="sm"
               className="bg-[#7F7F7F] text-white hover:bg-[#6E6E6E]"
             >
-              Hide
+              {t("common.hide")}
             </Button>
           </div>
         )}

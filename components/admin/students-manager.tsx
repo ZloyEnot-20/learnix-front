@@ -48,6 +48,7 @@ import { ReadinessBadge } from "./student-ielts-profile-section"
 import { useToast } from "@/hooks/use-toast"
 import { cn, formatMoney, formatLastLogin } from "@/lib/utils"
 import { ConfirmDialog } from "@/components/confirm-dialog"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 import {
   ENTRY_TEST_GROUP_NAME,
   findEntryTestGroupId,
@@ -74,6 +75,7 @@ interface StudentsManagerProps {
 
 export default function StudentsManager({ onChanged }: StudentsManagerProps) {
   const { toast } = useToast()
+  const { t } = useI18n()
   const { students, groups, ready, refreshAll, refreshStudents } = useAdminData()
   const [search, setSearch] = useState("")
   const [groupFilter, setGroupFilter] = useState<string>("all")
@@ -128,8 +130,8 @@ export default function StudentsManager({ onChanged }: StudentsManagerProps) {
       onChanged?.()
     } catch (err) {
       toast({
-        title: "Could not refresh students",
-        description: err instanceof Error ? err.message : "Please try again.",
+        title: t("students.refreshError"),
+        description: err instanceof Error ? err.message : t("common.retry"),
         variant: "destructive",
       })
     } finally {
@@ -186,9 +188,9 @@ export default function StudentsManager({ onChanged }: StudentsManagerProps) {
   const copyText = async (text: string, label: string) => {
     try {
       await navigator.clipboard.writeText(text)
-      toast({ title: `${label} copied` })
+      toast({ title: t("common.copied", { label }) })
     } catch {
-      toast({ title: "Could not copy", variant: "destructive" })
+      toast({ title: t("common.copyError"), variant: "destructive" })
     }
   }
   const filtered = useMemo(() => {
@@ -242,8 +244,8 @@ export default function StudentsManager({ onChanged }: StudentsManagerProps) {
     const fullName = buildFullName(form.firstName, form.lastName)
     if (!form.firstName.trim() || !form.lastName.trim() || !form.login.trim()) {
       toast({
-        title: "Missing fields",
-        description: "First name, last name, and login are required.",
+        title: t("students.missingFields"),
+        description: t("students.missingFieldsHint"),
         variant: "destructive",
       })
       return
@@ -251,8 +253,8 @@ export default function StudentsManager({ onChanged }: StudentsManagerProps) {
     const trimmedEmail = form.email.trim()
     if (trimmedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
       toast({
-        title: "Invalid email",
-        description: "Enter a valid email address or leave the field empty.",
+        title: t("students.invalidEmail"),
+        description: t("students.invalidEmailHint"),
         variant: "destructive",
       })
       return
@@ -268,14 +270,14 @@ export default function StudentsManager({ onChanged }: StudentsManagerProps) {
         notes: form.notes.trim() || undefined,
       })
       setConfirmation(res.confirmation)
-      toast({ title: "Student added", description: fullName })
+      toast({ title: t("students.added"), description: fullName })
       invalidateStudents()
       await refreshAll(true)
       onChanged?.()
     } catch (err) {
       toast({
-        title: "Could not add student",
-        description: err instanceof Error ? err.message : "Please try again.",
+        title: t("students.addError"),
+        description: err instanceof Error ? err.message : t("common.retry"),
         variant: "destructive",
       })
     } finally {
@@ -296,11 +298,11 @@ export default function StudentsManager({ onChanged }: StudentsManagerProps) {
       setPendingRemove(null)
       await refreshAll(true)
       onChanged?.()
-      toast({ title: "Student removed" })
+      toast({ title: t("students.removed") })
     } catch (err) {
       toast({
-        title: "Could not remove student",
-        description: err instanceof Error ? err.message : "Please try again.",
+        title: t("students.removeError"),
+        description: err instanceof Error ? err.message : t("common.retry"),
         variant: "destructive",
       })
     } finally {
@@ -352,19 +354,19 @@ export default function StudentsManager({ onChanged }: StudentsManagerProps) {
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           <Stat
             icon={Users}
-            label="Total students"
+            label={t("students.statTotal")}
             value={totals.total.toString()}
             accent="bg-slate-100 text-slate-700"
           />
           <Stat
             icon={Layers}
-            label="In groups"
+            label={t("students.statInGroups")}
             value={totals.inGroup.toString()}
             accent="bg-emerald-50 text-emerald-700"
           />
           <Stat
             icon={UserMinus}
-            label="No group"
+            label={t("students.statNoGroup")}
             value={totals.unassigned.toString()}
             accent={
               totals.unassigned > 0
@@ -374,7 +376,7 @@ export default function StudentsManager({ onChanged }: StudentsManagerProps) {
           />
           <Stat
             icon={Wallet}
-            label="Avg fee / mo"
+            label={t("students.statAvgFee")}
             value={totals.avgFee > 0 ? formatMoney(totals.avgFee) : "—"}
             accent="bg-blue-50 text-blue-700"
           />
@@ -386,10 +388,8 @@ export default function StudentsManager({ onChanged }: StudentsManagerProps) {
             <CardHeader>
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <CardTitle>By group</CardTitle>
-                  <CardDescription>
-                    Click a group to filter the table below
-                  </CardDescription>
+                  <CardTitle>{t("students.byGroup")}</CardTitle>
+                  <CardDescription>{t("students.byGroupHint")}</CardDescription>
                 </div>
                 {groupFilter !== "all" && (
                   <Button
@@ -399,7 +399,7 @@ export default function StudentsManager({ onChanged }: StudentsManagerProps) {
                     className="gap-1.5 text-xs"
                   >
                     <X className="h-3.5 w-3.5" />
-                    Show all
+                    {t("students.showAll")}
                   </Button>
                 )}
               </div>
@@ -434,7 +434,7 @@ export default function StudentsManager({ onChanged }: StudentsManagerProps) {
                       </div>
                       {typeof g.monthlyFee === "number" && g.monthlyFee > 0 && (
                         <p className="mt-1 text-[11px] text-slate-500">
-                          {formatMoney(g.monthlyFee)}/mo per student
+                          {t("students.feePerStudent", { fee: formatMoney(g.monthlyFee) })}
                         </p>
                       )}
                     </button>
@@ -458,14 +458,14 @@ export default function StudentsManager({ onChanged }: StudentsManagerProps) {
                 >
                   <div className="flex items-center justify-between gap-2">
                     <p className="truncate text-sm font-semibold text-slate-700">
-                      No group
+                      {t("students.noGroup")}
                     </p>
                     <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700 tabular-nums">
                       {totals.unassigned}
                     </span>
                   </div>
                   <p className="mt-1 text-[11px] text-slate-400">
-                    Unassigned students
+                    {t("students.unassignedHint")}
                   </p>
                 </button>
               </div>
@@ -477,11 +477,14 @@ export default function StudentsManager({ onChanged }: StudentsManagerProps) {
           <CardHeader>
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <CardTitle>All students</CardTitle>
+                <CardTitle>{t("students.allTitle")}</CardTitle>
                 <CardDescription>
-                  {regularStudents.length} of {students.length} shown
+                  {t("students.shownOf", {
+                    shown: regularStudents.length,
+                    total: students.length,
+                  })}
                   {entryTestStudents.length > 0 && groupFilter === "all"
-                    ? ` · ${entryTestStudents.length} in Entry Test`
+                    ? t("students.entryTestCount", { n: entryTestStudents.length })
                     : ""}
                 </CardDescription>
               </div>
@@ -491,17 +494,17 @@ export default function StudentsManager({ onChanged }: StudentsManagerProps) {
                   <Input
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Search by name, email…"
+                    placeholder={t("students.searchPlaceholder")}
                     className="pl-9"
                   />
                 </div>
                 <Select value={groupFilter} onValueChange={setGroupFilter}>
                   <SelectTrigger className="w-full sm:w-48">
-                    <SelectValue placeholder="Filter by group" />
+                    <SelectValue placeholder={t("students.filterByGroup")} />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="all">All groups</SelectItem>
-                    <SelectItem value="none">No group</SelectItem>
+                    <SelectItem value="all">{t("students.allGroups")}</SelectItem>
+                    <SelectItem value="none">{t("students.noGroup")}</SelectItem>
                     {filterGroups.map((g) => (
                       <SelectItem key={g.id} value={g.id}>
                         {g.name}
@@ -513,17 +516,17 @@ export default function StudentsManager({ onChanged }: StudentsManagerProps) {
                   variant="outline"
                   onClick={handleRefresh}
                   loading={refreshing}
-                  aria-label="Refresh students"
+                  aria-label={t("students.refreshAria")}
                 >
                   <RefreshCw className={cn("h-4 w-4", !refreshing && "mr-1.5")} />
-                  {!refreshing && "Refresh"}
+                  {!refreshing && t("common.refresh")}
                 </Button>
                 <Button
                   onClick={() => setShowCreate(true)}
                   className="bg-primary hover:bg-primary/90"
                 >
                   <Plus className="h-4 w-4 mr-1.5" />
-                  Add student
+                  {t("students.add")}
                 </Button>
               </div>
             </div>
@@ -537,11 +540,11 @@ export default function StudentsManager({ onChanged }: StudentsManagerProps) {
                 <div className="rounded-full bg-white p-3 shadow-sm">
                   <Users className="h-6 w-6 text-slate-400" />
                 </div>
-                <p className="font-medium text-slate-900">No students found</p>
+                <p className="font-medium text-slate-900">{t("students.emptyTitle")}</p>
                 <p className="text-sm text-slate-500">
                   {students.length === 0
-                    ? "Add your first student to get started."
-                    : "Try changing the search or filter."}
+                    ? t("students.emptyHint")
+                    : t("students.emptyFiltered")}
                 </p>
               </div>
             ) : (
@@ -549,19 +552,19 @@ export default function StudentsManager({ onChanged }: StudentsManagerProps) {
                 {entryTestStudents.length > 0 && (
                   <div className="overflow-x-auto rounded-xl border border-sky-200 bg-sky-50/30">
                     <div className="border-b border-sky-200 px-4 py-3">
-                      <p className="text-sm font-semibold text-sky-900">Entry Test candidates</p>
+                      <p className="text-sm font-semibold text-sky-900">{t("students.entryTestTitle")}</p>
                       <p className="text-xs text-sky-700/80">
-                        Students in the {ENTRY_TEST_GROUP_NAME} group
+                        {t("students.entryTestHint", { name: ENTRY_TEST_GROUP_NAME })}
                       </p>
                     </div>
                     <table className="w-full text-sm">
                       <thead>
                         <tr className="border-b border-sky-100 text-left text-[11px] uppercase tracking-wider text-slate-500">
-                          <th className="py-3 px-3 font-semibold">Student</th>
-                          <th className="py-3 px-3 font-semibold">Phone</th>
-                          <th className="py-3 px-3 font-semibold">Last login</th>
-                          <th className="py-3 px-3 font-semibold">Joined</th>
-                          <th className="py-3 px-3 font-semibold text-right">Action</th>
+                          <th className="py-3 px-3 font-semibold">{t("students.colStudent")}</th>
+                          <th className="py-3 px-3 font-semibold">{t("students.colPhone")}</th>
+                          <th className="py-3 px-3 font-semibold">{t("students.colLastLogin")}</th>
+                          <th className="py-3 px-3 font-semibold">{t("students.colJoined")}</th>
+                          <th className="py-3 px-3 font-semibold text-right">{t("students.colAction")}</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -576,7 +579,7 @@ export default function StudentsManager({ onChanged }: StudentsManagerProps) {
                                 <p className="font-medium text-slate-900">{s.name}</p>
                                 {s.isActive === false ? (
                                   <span className="shrink-0 rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-rose-700">
-                                    Inactive
+                                    {t("students.inactive")}
                                   </span>
                                 ) : null}
                               </div>
@@ -588,7 +591,7 @@ export default function StudentsManager({ onChanged }: StudentsManagerProps) {
                                 title={
                                   s.lastLoginAt
                                     ? new Date(s.lastLoginAt).toLocaleString()
-                                    : "Has not logged in yet"
+                                    : t("students.neverLoggedIn")
                                 }
                               >
                                 {formatLastLogin(s.lastLoginAt)}
@@ -619,15 +622,15 @@ export default function StudentsManager({ onChanged }: StudentsManagerProps) {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-slate-200 text-left text-[11px] uppercase tracking-wider text-slate-500">
-                      <th className="py-3 px-3 font-semibold">Student</th>
-                      <th className="py-3 px-3 font-semibold">Group</th>
-                      <th className="py-3 px-3 font-semibold">Phone</th>
-                      <th className="py-3 px-3 font-semibold">Monthly fee</th>
-                      <th className="py-3 px-3 font-semibold">Est. band</th>
-                      <th className="py-3 px-3 font-semibold">Readiness</th>
-                      <th className="py-3 px-3 font-semibold">Last login</th>
-                      <th className="py-3 px-3 font-semibold">Joined</th>
-                      <th className="py-3 px-3 font-semibold text-right">Action</th>
+                      <th className="py-3 px-3 font-semibold">{t("students.colStudent")}</th>
+                      <th className="py-3 px-3 font-semibold">{t("students.colGroup")}</th>
+                      <th className="py-3 px-3 font-semibold">{t("students.colPhone")}</th>
+                      <th className="py-3 px-3 font-semibold">{t("students.colMonthlyFee")}</th>
+                      <th className="py-3 px-3 font-semibold">{t("students.colEstBand")}</th>
+                      <th className="py-3 px-3 font-semibold">{t("students.colReadiness")}</th>
+                      <th className="py-3 px-3 font-semibold">{t("students.colLastLogin")}</th>
+                      <th className="py-3 px-3 font-semibold">{t("students.colJoined")}</th>
+                      <th className="py-3 px-3 font-semibold text-right">{t("students.colAction")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -656,7 +659,7 @@ export default function StudentsManager({ onChanged }: StudentsManagerProps) {
                                   </p>
                                   {s.isActive === false ? (
                                     <span className="shrink-0 rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-rose-700">
-                                      Inactive
+                                      {t("students.inactive")}
                                     </span>
                                   ) : null}
                                 </div>
@@ -674,7 +677,7 @@ export default function StudentsManager({ onChanged }: StudentsManagerProps) {
                               </span>
                             ) : (
                               <span className="inline-flex items-center rounded-full border border-dashed border-slate-300 px-2 py-0.5 text-[11px] text-slate-400">
-                                No group
+                                {t("students.noGroup")}
                               </span>
                             )}
                           </td>
@@ -702,7 +705,7 @@ export default function StudentsManager({ onChanged }: StudentsManagerProps) {
                               title={
                                 s.lastLoginAt
                                   ? new Date(s.lastLoginAt).toLocaleString()
-                                  : "Has not logged in yet"
+                                  : t("students.neverLoggedIn")
                               }
                             >
                               {formatLastLogin(s.lastLoginAt)}
@@ -721,7 +724,7 @@ export default function StudentsManager({ onChanged }: StudentsManagerProps) {
                               onClick={() => requestRemove(s.id, s.name)}
                               loading={removingId === s.id}
                               className="text-slate-400 hover:text-rose-600 hover:bg-rose-50"
-                              aria-label={`Delete ${s.name}`}
+                              aria-label={t("students.deleteAria", { name: s.name })}
                             >
                               <Trash2 className="h-4 w-4" />
                             </Button>
@@ -750,16 +753,15 @@ export default function StudentsManager({ onChanged }: StudentsManagerProps) {
           {confirmation ? (
             <>
               <DialogHeader>
-                <DialogTitle>Student created</DialogTitle>
-                <DialogDescription>
-                  Give the student this confirmation code. They enter it in the
-                  Telegram bot and receive their login and password there.
-                </DialogDescription>
+                <DialogTitle>{t("students.createdTitle")}</DialogTitle>
+                <DialogDescription>{t("students.createdHint")}</DialogDescription>
               </DialogHeader>
               <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="text-xs font-medium uppercase tracking-wider text-slate-400">Login</p>
+                    <p className="text-xs font-medium uppercase tracking-wider text-slate-400">
+                      {t("students.loginLabel")}
+                    </p>
                     <p className="truncate font-mono text-sm font-semibold text-slate-900">
                       {confirmation.login}
                     </p>
@@ -768,7 +770,7 @@ export default function StudentsManager({ onChanged }: StudentsManagerProps) {
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() => copyText(confirmation.login, "Login")}
+                    onClick={() => copyText(confirmation.login, t("students.loginLabel"))}
                   >
                     <Copy className="h-4 w-4" />
                   </Button>
@@ -776,7 +778,7 @@ export default function StudentsManager({ onChanged }: StudentsManagerProps) {
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-xs font-medium uppercase tracking-wider text-slate-400">
-                      Confirmation code
+                      {t("students.codeLabel")}
                     </p>
                     <p className="font-mono text-2xl font-bold tracking-[0.3em] text-slate-900">
                       {confirmation.code}
@@ -786,16 +788,13 @@ export default function StudentsManager({ onChanged }: StudentsManagerProps) {
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() => copyText(confirmation.code, "Code")}
+                    onClick={() => copyText(confirmation.code, t("students.codeShort"))}
                   >
                     <Copy className="h-4 w-4" />
                   </Button>
                 </div>
               </div>
-              <p className="px-1 text-xs text-slate-500">
-                The student opens the bot, taps “I’m a student”, and sends this
-                6-digit code to get their credentials. The code expires in 7 days.
-              </p>
+              <p className="px-1 text-xs text-slate-500">{t("students.createdBotHint")}</p>
               <DialogFooter className="flex-row justify-end gap-2 sm:space-x-0">
                 <Button
                   onClick={() => {
@@ -804,50 +803,48 @@ export default function StudentsManager({ onChanged }: StudentsManagerProps) {
                   }}
                   className="bg-primary hover:bg-primary/90"
                 >
-                  Done
+                  {t("common.done")}
                 </Button>
               </DialogFooter>
             </>
           ) : (
             <>
               <DialogHeader>
-                <DialogTitle>Add a student</DialogTitle>
-                <DialogDescription>
-                  Create a login account. Email and phone are optional.
-                </DialogDescription>
+                <DialogTitle>{t("students.addTitle")}</DialogTitle>
+                <DialogDescription>{t("students.addDesc")}</DialogDescription>
               </DialogHeader>
               <div className="space-y-3">
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div className="space-y-1.5">
-                    <Label htmlFor="s-first-name">First name *</Label>
+                    <Label htmlFor="s-first-name">{t("students.firstName")}</Label>
                     <Input
                       id="s-first-name"
                       value={form.firstName}
                       onChange={(e) => setForm({ ...form, firstName: e.target.value })}
-                      placeholder="First name"
+                      placeholder={t("students.firstNamePh")}
                       autoComplete="given-name"
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <Label htmlFor="s-last-name">Last name *</Label>
+                    <Label htmlFor="s-last-name">{t("students.lastName")}</Label>
                     <Input
                       id="s-last-name"
                       value={form.lastName}
                       onChange={(e) => setForm({ ...form, lastName: e.target.value })}
-                      placeholder="Last name"
+                      placeholder={t("students.lastNamePh")}
                       autoComplete="family-name"
                     />
                   </div>
                 </div>
                 <div className="space-y-1.5">
-                  <Label htmlFor="s-login">Login *</Label>
+                  <Label htmlFor="s-login">{t("students.loginRequired")}</Label>
                   <Input
                     id="s-login"
                     value={form.login}
                     onChange={(e) =>
                       setForm({ ...form, login: e.target.value.toLowerCase().replace(/[^a-z0-9._-]/g, "") })
                     }
-                    placeholder="student.login"
+                    placeholder={t("students.loginPh")}
                     className="font-mono"
                   />
                   {loginSuggestions.length > 0 && (
@@ -875,7 +872,7 @@ export default function StudentsManager({ onChanged }: StudentsManagerProps) {
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1.5">
-                    <Label htmlFor="s-email">Email (optional)</Label>
+                    <Label htmlFor="s-email">{t("students.emailOptional")}</Label>
                     <Input
                       id="s-email"
                       type="text"
@@ -883,11 +880,11 @@ export default function StudentsManager({ onChanged }: StudentsManagerProps) {
                       autoComplete="off"
                       value={form.email}
                       onChange={(e) => setForm({ ...form, email: e.target.value })}
-                      placeholder="Optional"
+                      placeholder={t("students.optional")}
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <Label htmlFor="s-phone">Phone (UZ)</Label>
+                    <Label htmlFor="s-phone">{t("students.phoneUz")}</Label>
                     <Input
                       id="s-phone"
                       value={form.phone}
@@ -898,16 +895,16 @@ export default function StudentsManager({ onChanged }: StudentsManagerProps) {
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1.5">
-                    <Label>Group</Label>
+                    <Label>{t("students.group")}</Label>
                     <Select
                       value={form.groupId || "none"}
                       onValueChange={(v) => setForm({ ...form, groupId: v === "none" ? "" : v })}
                     >
                       <SelectTrigger>
-                        <SelectValue placeholder="No group" />
+                        <SelectValue placeholder={t("students.noGroup")} />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="none">No group</SelectItem>
+                        <SelectItem value="none">{t("students.noGroup")}</SelectItem>
                         {filterGroups.map((g) => (
                           <SelectItem key={g.id} value={g.id}>
                             {g.name}
@@ -917,7 +914,7 @@ export default function StudentsManager({ onChanged }: StudentsManagerProps) {
                     </Select>
                   </div>
                   <div className="space-y-1.5">
-                    <Label>Monthly fee</Label>
+                    <Label>{t("students.monthlyFee")}</Label>
                     <div
                       className={cn(
                         "flex h-10 items-center rounded-md border border-input bg-muted/40 px-3 text-sm tabular-nums",
@@ -926,29 +923,29 @@ export default function StudentsManager({ onChanged }: StudentsManagerProps) {
                     >
                       {form.groupId
                         ? selectedGroupFee != null && selectedGroupFee > 0
-                          ? `${formatMoney(selectedGroupFee)} / mo (from group)`
-                          : "Set in group settings"
-                        : "Select a group"}
+                          ? t("students.feeFromGroup", { fee: formatMoney(selectedGroupFee) })
+                          : t("students.feeSetInGroup")
+                        : t("students.selectGroup")}
                     </div>
                   </div>
                 </div>
                 <div className="space-y-1.5">
-                  <Label htmlFor="s-notes">Notes</Label>
+                  <Label htmlFor="s-notes">{t("students.notes")}</Label>
                   <Textarea
                     id="s-notes"
                     rows={2}
                     value={form.notes}
                     onChange={(e) => setForm({ ...form, notes: e.target.value })}
-                    placeholder="Anything important about this student"
+                    placeholder={t("students.notesPh")}
                   />
                 </div>
               </div>
               <DialogFooter className="flex-row justify-end gap-2 sm:space-x-0">
                 <Button onClick={submit} loading={creating} className="bg-primary hover:bg-primary/90">
-                  Add student
+                  {t("students.add")}
                 </Button>
                 <Button variant="outline" onClick={() => setShowCreate(false)}>
-                  Cancel
+                  {t("common.cancel")}
                 </Button>
               </DialogFooter>
             </>
@@ -959,15 +956,11 @@ export default function StudentsManager({ onChanged }: StudentsManagerProps) {
       <ConfirmDialog
         open={!!pendingRemove}
         onOpenChange={(open) => !open && setPendingRemove(null)}
-        title="Delete this student?"
+        title={t("students.deleteTitle")}
         description={
-          pendingRemove && (
-            <>
-              This will permanently remove{" "}
-              <span className="font-semibold text-foreground">{pendingRemove.name}</span>. Their
-              homework and payments will also be deleted.
-            </>
-          )
+          pendingRemove
+            ? t("students.deleteBody", { name: pendingRemove.name })
+            : null
         }
         onConfirm={confirmRemove}
         loading={!!pendingRemove && removingId === pendingRemove.id}

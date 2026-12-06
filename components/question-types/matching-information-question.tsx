@@ -2,6 +2,7 @@
 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import type { ReadingQuestion } from "@/lib/test-types"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 
 interface MatchingInformationQuestionProps {
   question: ReadingQuestion
@@ -9,7 +10,12 @@ interface MatchingInformationQuestionProps {
   onAnswerChange: (questionId: number, answer: string) => void
 }
 
-export function MatchingInformationQuestion({ question, answer, onAnswerChange }: MatchingInformationQuestionProps) {
+export function MatchingInformationQuestion({
+  question,
+  answer,
+  onAnswerChange,
+}: MatchingInformationQuestionProps) {
+  const { t } = useI18n()
   return (
     <div className="mb-6 p-4 bg-white rounded border">
       <div className="flex items-start gap-3 mb-3">
@@ -20,7 +26,7 @@ export function MatchingInformationQuestion({ question, answer, onAnswerChange }
           <p className="text-sm font-medium mb-3 leading-relaxed">{question.question}</p>
           <Select value={answer} onValueChange={(value) => onAnswerChange(question.id, value)}>
             <SelectTrigger className="w-full">
-              <SelectValue placeholder="Select information..." />
+              <SelectValue placeholder={t("questionTypes.selectInfo")} />
             </SelectTrigger>
             <SelectContent>
               {question.matchingOptions?.map((option, index) => (

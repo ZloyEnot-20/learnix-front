@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Download, Printer } from "lucide-react"
 import { cn } from "@/lib/utils"
 import type { GrammarMaterial } from "@/lib/grammar-materials"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 
 interface MaterialsGridProps {
   materials: GrammarMaterial[]
@@ -14,9 +15,12 @@ interface MaterialsGridProps {
 
 export default function MaterialsGrid({
   materials,
-  heading = "Printable charts perfect for your classroom wall or personal study notes.",
+  heading,
   description,
 }: MaterialsGridProps) {
+  const { t } = useI18n()
+  const resolvedHeading = heading ?? t("materials.heading")
+
   if (materials.length === 0) {
     return (
       <div className="rounded-2xl border border-dashed border-slate-200 bg-white px-4 py-12 text-center">
@@ -24,11 +28,10 @@ export default function MaterialsGrid({
           <Printer className="h-6 w-6 text-slate-600" />
         </div>
         <p className="mt-3 font-semibold text-slate-900">
-          No materials for this topic yet
+          {t("materials.empty")}
         </p>
         <p className="mt-1 mx-auto max-w-md text-sm text-slate-500">
-          Reference charts and printable resources for this topic haven&apos;t been
-          added yet.
+          {t("materials.emptyHint")}
         </p>
       </div>
     )
@@ -68,7 +71,7 @@ export default function MaterialsGrid({
 
   return (
     <div className="space-y-4">
-      <p className="text-sm text-slate-600">{heading}</p>
+      <p className="text-sm text-slate-600">{resolvedHeading}</p>
       {description && <p className="text-xs text-slate-500">{description}</p>}
 
       <div className="grid gap-5 justify-center" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(280px, 380px))" }}>
@@ -106,7 +109,7 @@ export default function MaterialsGrid({
                   className="flex-1 gap-1.5"
                 >
                   <Printer className="h-4 w-4" />
-                  Print
+                  {t("common.print")}
                 </Button>
                 <a
                   href={mat.image}
@@ -117,7 +120,7 @@ export default function MaterialsGrid({
                   )}
                 >
                   <Download className="h-4 w-4" />
-                  Download
+                  {t("common.download")}
                 </a>
               </div>
             </div>

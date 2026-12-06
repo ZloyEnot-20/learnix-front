@@ -28,7 +28,8 @@ import { groupMemberCount, studentsInGroup } from "@/lib/admin-storage"
 import { getGroupSummaries, invalidateGroups } from "@/lib/admin-cache"
 import { useAdminData } from "@/lib/admin-data-context"
 import { isEntryTestGroup, selectableGroups } from "@/lib/entry-test-group"
-import { groupsApi, lessonsApi, paymentsApi, usersApi } from "@/lib/api"
+import { groupsApi, lessonsApi, paymentsApi, subjectsApi, usersApi, type Subject } from "@/lib/api"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 import { normalizeLessonSchedulePayload, filterLessonsForSchedule, groupToLessonSchedule } from "@/lib/lesson-schedule"
 import { LessonScheduleDisplay } from "@/components/lesson-schedule-display"
 import {
@@ -122,12 +123,15 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
   const [studentMetaLoading, setStudentMetaLoading] = useState(false)
   const [teachers, setTeachers] = useState<StaffUser[]>([])
   const [teachersLoading, setTeachersLoading] = useState(false)
+  const [subjects, setSubjects] = useState<Subject[]>([])
+  const { locale, t } = useI18n()
 
   type GroupFormState = {
     name: string
     description: string
     monthlyFee: number
     teacherId: string
+    subjectId: string
   } & LessonScheduleFormValues
 
   const createEmptyGroupForm = useCallback(
@@ -136,9 +140,16 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
       description: "",
       monthlyFee: 1_000_000,
       teacherId: "",
+      subjectId: "",
       ...createEmptyLessonSchedule(),
     }),
     [],
+  )
+
+  const subjectLabel = useCallback(
+    (s: { nameUz: string; nameRu: string; nameEn: string }) =>
+      locale === "ru" ? s.nameRu : locale === "en" ? s.nameEn : s.nameUz,
+    [locale],
   )
 
   const [form, setForm] = useState<GroupFormState>(() => createEmptyGroupForm())
@@ -160,10 +171,24 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
       description: fromList.description ?? "",
       monthlyFee: fromList.monthlyFee ?? 0,
       teacherId: fromList.teacherId ?? "",
+      subjectId: fromList.subjectId ?? fromList.subject?.id ?? "",
       ...groupToScheduleForm(fromList),
     })
     setShowEdit(true)
   }
+
+  useEffect(() => {
+    let cancelled = false
+    subjectsApi
+      .list()
+      .then((list) => {
+        if (!cancelled) setSubjects(list)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   function openCreateDialog() {
     setForm(createEmptyGroupForm())
@@ -299,16 +324,20 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
 
   const submitGroup = async () => {
     if (!form.name.trim()) {
-      toast({ title: "Name required", variant: "destructive" })
+      toast({ title: t("groups.nameRequired"), variant: "destructive" })
       return
     }
     const scheduleError = validateLessonScheduleForm(form)
     if (scheduleError) {
-      toast({ title: scheduleError, variant: "destructive" })
+      toast({ title: t(scheduleError), variant: "destructive" })
       return
     }
     if (showTeacherPicker && !form.teacherId) {
-      toast({ title: "Select a teacher", variant: "destructive" })
+      toast({ title: t("groups.selectTeacher"), variant: "destructive" })
+      return
+    }
+    if (!form.subjectId) {
+      toast({ title: t("groups.subjectRequired"), variant: "destructive" })
       return
     }
     setCreating(true)
@@ -318,19 +347,20 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
         name: form.name.trim(),
         description: form.description.trim() || undefined,
         monthlyFee: Number(form.monthlyFee) || 0,
+        subjectId: form.subjectId,
         ...(showTeacherPicker ? { teacherId: form.teacherId } : {}),
         ...schedule,
       })
       invalidateGroups()
-      toast({ title: "Group created" })
+      toast({ title: t("groups.created") })
       closeCreateDialog()
       const { groups: nextGroups } = await refreshAll(true)
       await loadSummaries(nextGroups, true)
       onChanged?.()
     } catch (err) {
       toast({
-        title: "Could not create group",
-        description: err instanceof Error ? err.message : "Please try again.",
+        title: t("groups.createError"),
+        description: err instanceof Error ? err.message : t("common.retry"),
         variant: "destructive",
       })
     } finally {
@@ -341,16 +371,16 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
   const submitEditGroup = async () => {
     if (!selectedGroup) return
     if (!editForm.name.trim()) {
-      toast({ title: "Name required", variant: "destructive" })
+      toast({ title: t("groups.nameRequired"), variant: "destructive" })
       return
     }
     const scheduleError = validateLessonScheduleForm(editForm)
     if (scheduleError) {
-      toast({ title: scheduleError, variant: "destructive" })
+      toast({ title: t(scheduleError), variant: "destructive" })
       return
     }
     if (showTeacherPicker && !editForm.teacherId) {
-      toast({ title: "Select a teacher", variant: "destructive" })
+      toast({ title: t("groups.selectTeacher"), variant: "destructive" })
       return
     }
     setUpdating(true)
@@ -360,12 +390,13 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
         name: editForm.name.trim(),
         description: editForm.description.trim() || undefined,
         monthlyFee: Number(editForm.monthlyFee) || 0,
+        subjectId: editForm.subjectId || undefined,
         ...(showTeacherPicker ? { teacherId: editForm.teacherId } : {}),
         ...schedule,
       })
       patchGroup(updated)
       invalidateGroups()
-      toast({ title: "Group updated" })
+      toast({ title: t("groups.updated") })
       setShowEdit(false)
       setAttendanceScheduleRevision((n) => n + 1)
       await refreshGroups(true)
@@ -373,8 +404,8 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
       onChanged?.()
     } catch (err) {
       toast({
-        title: "Could not update group",
-        description: err instanceof Error ? err.message : "Please try again.",
+        title: t("groups.updateError"),
+        description: err instanceof Error ? err.message : t("common.retry"),
         variant: "destructive",
       })
     } finally {
@@ -401,7 +432,7 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
       const { groups: nextGroups } = await refreshAll(true)
       await loadSummaries(nextGroups, true)
       onChanged?.()
-      toast({ title: "Student added to group" })
+      toast({ title: t("groups.studentAdded") })
     } catch (err) {
       if (previousStudent) {
         patchStudent(studentToAdd, {
@@ -411,8 +442,8 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
         })
       }
       toast({
-        title: "Could not add student",
-        description: err instanceof Error ? err.message : "Please try again.",
+        title: t("groups.addStudentError"),
+        description: err instanceof Error ? err.message : t("common.retry"),
         variant: "destructive",
       })
     } finally {
@@ -431,8 +462,8 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
       onChanged?.()
     } catch (err) {
       toast({
-        title: "Could not remove student",
-        description: err instanceof Error ? err.message : "Please try again.",
+        title: t("groups.removeStudentError"),
+        description: err instanceof Error ? err.message : t("common.retry"),
         variant: "destructive",
       })
     } finally {
@@ -467,7 +498,7 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
             className="-ml-2 text-slate-600 hover:text-slate-900"
           >
             <ArrowLeft className="h-4 w-4 mr-1.5" />
-            Back to groups
+            {t("groups.back")}
           </Button>
 
           <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-gradient-to-br from-violet-50/80 via-white to-sky-50/60 p-6 shadow-sm">
@@ -487,7 +518,7 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
                   </h1>
                   <span className="inline-flex items-center rounded-full bg-white/80 px-2.5 py-0.5 text-xs font-semibold text-slate-700 shadow-sm ring-1 ring-slate-200">
                     <Users className="mr-1 h-3 w-3" />
-                    {groupStudents.length} student{groupStudents.length === 1 ? "" : "s"}
+                    {t("groups.studentCount", { n: groupStudents.length })}
                   </span>
                 </div>
                 {selectedGroup.description ? (
@@ -497,7 +528,7 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
                 ) : null}
                 {showTeacherPicker && selectedGroup.teacherId ? (
                   <p className="mt-1.5 text-sm text-slate-600">
-                    Teacher:{" "}
+                    {t("groups.teacherLabel")}{" "}
                     <span className="font-medium text-slate-800">
                       {teacherNameById.get(selectedGroup.teacherId) ?? "—"}
                     </span>
@@ -513,7 +544,7 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
               <div className="flex flex-wrap gap-2">
                 <Button variant="outline" size="sm" onClick={() => openEditDialog(selectedGroup)}>
                   <Pencil className="h-4 w-4 mr-1.5" />
-                  Edit
+                  {t("common.edit")}
                 </Button>
                 <Button
                   size="sm"
@@ -522,7 +553,7 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
                   className="bg-primary hover:bg-primary/90"
                 >
                   <UserPlus className="h-4 w-4 mr-1.5" />
-                  Add student
+                  {t("groups.addStudent")}
                 </Button>
               </div>
             </div>
@@ -530,25 +561,25 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
             <div className="relative mt-5 grid grid-cols-2 gap-3 md:grid-cols-4">
               <StatChip
                 icon={Users}
-                label="Students"
+                label={t("common.students")}
                 value={String(groupStudents.length)}
                 cls="bg-sky-50 text-sky-700"
               />
               <StatChip
                 icon={Wallet}
-                label="Expected"
+                label={t("groups.statExpected")}
                 value={formatMoney(summary.expectedTotal)}
                 cls="bg-slate-100 text-slate-700"
               />
               <StatChip
                 icon={Wallet}
-                label="Collected"
+                label={t("groups.statCollected")}
                 value={formatMoney(summary.paidTotal)}
                 cls="bg-emerald-50 text-emerald-700"
               />
               <StatChip
                 icon={Wallet}
-                label="Overdue"
+                label={t("groups.statOverdue")}
                 value={formatMoney(summary.overdueTotal)}
                 cls={summary.overdueTotal > 0 ? "bg-rose-50 text-rose-700" : "bg-slate-100 text-slate-700"}
               />
@@ -559,9 +590,12 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
             <CardHeader>
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <CardTitle>Students</CardTitle>
+                  <CardTitle>{t("common.students")}</CardTitle>
                   <CardDescription>
-                    {filteredGroupStudents.length} of {groupStudents.length} shown
+                    {t("groups.shownOf", {
+                      shown: filteredGroupStudents.length,
+                      total: groupStudents.length,
+                    })}
                   </CardDescription>
                 </div>
                 {groupStudents.length > 0 && (
@@ -570,7 +604,7 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
                     <Input
                       value={studentSearch}
                       onChange={(e) => setStudentSearch(e.target.value)}
-                      placeholder="Search students…"
+                      placeholder={t("groups.searchStudents")}
                       className="pl-9"
                     />
                   </div>
@@ -584,10 +618,8 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
                     <Users className="h-6 w-6 text-slate-400" />
                   </div>
                   <div>
-                    <p className="font-medium text-slate-900">No students yet</p>
-                    <p className="mt-1 text-sm text-slate-500">
-                      Add students to start tracking payments and attendance.
-                    </p>
+                    <p className="font-medium text-slate-900">{t("groups.noStudentsYet")}</p>
+                    <p className="mt-1 text-sm text-slate-500">{t("groups.noStudentsHint")}</p>
                   </div>
                   <Button
                     size="sm"
@@ -596,27 +628,27 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
                     className="bg-primary hover:bg-primary/90"
                   >
                     <UserPlus className="h-4 w-4 mr-1.5" />
-                    Add student
+                    {t("groups.addStudent")}
                   </Button>
                 </div>
               ) : studentMetaLoading ? (
                 <TableSkeleton rows={Math.max(groupStudents.length, 4)} columns={7} />
               ) : filteredGroupStudents.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-8 text-center text-sm text-slate-500">
-                  No students match your search.
+                  {t("groups.noSearchMatch")}
                 </div>
               ) : (
                 <div className="overflow-x-auto rounded-xl border border-slate-200">
                   <table className="w-full text-sm">
                     <thead>
                       <tr className="border-b border-slate-200 bg-slate-50/80 text-left text-[11px] uppercase tracking-wider text-slate-500">
-                        <th className="py-3 px-3 font-semibold">Student</th>
-                        <th className="py-3 px-3 font-semibold">Phone</th>
-                        <th className="py-3 px-3 font-semibold">Monthly fee</th>
-                        <th className="py-3 px-3 font-semibold">Payment</th>
-                        <th className="py-3 px-3 font-semibold">Attendance</th>
-                        <th className="py-3 px-3 font-semibold">Joined</th>
-                        <th className="py-3 px-3 font-semibold text-right">Action</th>
+                        <th className="py-3 px-3 font-semibold">{t("groups.colStudent")}</th>
+                        <th className="py-3 px-3 font-semibold">{t("groups.colPhone")}</th>
+                        <th className="py-3 px-3 font-semibold">{t("groups.colMonthlyFee")}</th>
+                        <th className="py-3 px-3 font-semibold">{t("groups.colPayment")}</th>
+                        <th className="py-3 px-3 font-semibold">{t("groups.colAttendance")}</th>
+                        <th className="py-3 px-3 font-semibold">{t("groups.colJoined")}</th>
+                        <th className="py-3 px-3 font-semibold text-right">{t("groups.colAction")}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -626,8 +658,14 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
                             p.studentId === s.id && periodMonthOf(p) === paymentPeriod,
                         )
                         const paymentMeta = payment
-                          ? PAYMENT_STATUS_META[payment.status]
-                          : { label: "No invoice", cls: "bg-slate-50 text-slate-400 border border-dashed border-slate-200" }
+                          ? {
+                              label: t(`groups.payment.${payment.status}`),
+                              cls: PAYMENT_STATUS_META[payment.status].cls,
+                            }
+                          : {
+                              label: t("groups.noInvoice"),
+                              cls: "bg-slate-50 text-slate-400 border border-dashed border-slate-200",
+                            }
                         const attendance = attendanceByStudent.get(s.id)
                         return (
                         <tr
@@ -679,7 +717,10 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
                                   "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums",
                                   attendanceRateBadgeCls(attendance.rate),
                                 )}
-                                title={`${attendance.attended} of ${attendance.total} lessons`}
+                                title={t("groups.attendanceTitle", {
+                                  attended: attendance.attended,
+                                  total: attendance.total,
+                                })}
                               >
                                 {attendance.rate}%
                               </span>
@@ -700,7 +741,7 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
                               onClick={() => handleRemoveStudent(s.id)}
                               loading={removingId === s.id}
                               className="text-slate-400 hover:text-rose-600"
-                              aria-label={`Remove ${s.name} from group`}
+                              aria-label={t("groups.removeAria", { name: s.name })}
                             >
                               <Trash2 className="h-4 w-4" />
                             </Button>
@@ -733,12 +774,12 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
         <Dialog open={showAddStudent} onOpenChange={setShowAddStudent}>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Add student to group</DialogTitle>
-              <DialogDescription>Pick an existing student.</DialogDescription>
+              <DialogTitle>{t("groups.addStudentTitle")}</DialogTitle>
+              <DialogDescription>{t("groups.addStudentDesc")}</DialogDescription>
             </DialogHeader>
             <Select value={studentToAdd} onValueChange={setStudentToAdd}>
               <SelectTrigger>
-                <SelectValue placeholder="Choose a student" />
+                <SelectValue placeholder={t("groups.chooseStudent")} />
               </SelectTrigger>
               <SelectContent>
                 {availableStudents.map((s) => (
@@ -750,10 +791,10 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
             </Select>
             <DialogFooter className="flex-row justify-end gap-2 sm:space-x-0">
               <Button onClick={handleAddStudentToGroup} loading={addingStudent} disabled={!studentToAdd} className="bg-primary hover:bg-primary/90">
-                Add
+                {t("common.add")}
               </Button>
               <Button variant="outline" onClick={() => setShowAddStudent(false)}>
-                Cancel
+                {t("common.cancel")}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -768,12 +809,12 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
         <Dialog open={showEdit} onOpenChange={setShowEdit}>
           <DialogContent className="max-h-[90vh] overflow-y-auto">
             <DialogHeader>
-              <DialogTitle>Edit group</DialogTitle>
-              <DialogDescription>Update group details and lesson schedule.</DialogDescription>
+              <DialogTitle>{t("groups.editTitle")}</DialogTitle>
+              <DialogDescription>{t("groups.editDesc")}</DialogDescription>
             </DialogHeader>
             <div className="space-y-3">
               <div className="space-y-1.5">
-                <Label htmlFor="eg-name">Group name *</Label>
+                <Label htmlFor="eg-name">{t("groups.nameLabel")}</Label>
                 <Input
                   id="eg-name"
                   value={editForm.name}
@@ -781,7 +822,7 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="eg-desc">Description</Label>
+                <Label htmlFor="eg-desc">{t("groups.descLabel")}</Label>
                 <Textarea
                   id="eg-desc"
                   rows={2}
@@ -790,7 +831,25 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="eg-fee">Default monthly fee (som)</Label>
+                <Label>{t("groups.subject")}</Label>
+                <Select
+                  value={editForm.subjectId || undefined}
+                  onValueChange={(subjectId) => setEditForm({ ...editForm, subjectId })}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder={t("groups.subjectRequired")} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {subjects.map((s) => (
+                      <SelectItem key={s.id} value={s.id}>
+                        {subjectLabel(s)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="eg-fee">{t("groups.feeLabel")}</Label>
                 <Input
                   id="eg-fee"
                   type="text"
@@ -820,10 +879,10 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
             </div>
             <DialogFooter className="flex-row justify-end gap-2 sm:space-x-0">
               <Button onClick={submitEditGroup} loading={updating} className="bg-primary hover:bg-primary/90">
-                Save
+                {t("common.save")}
               </Button>
               <Button variant="outline" onClick={() => setShowEdit(false)}>
-                Cancel
+                {t("common.cancel")}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -839,13 +898,13 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
         <CardHeader>
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <CardTitle>Groups</CardTitle>
-              <CardDescription>{manageableGroups.length} group{manageableGroups.length === 1 ? "" : "s"}</CardDescription>
+              <CardTitle>{t("common.groups")}</CardTitle>
+              <CardDescription>{t("groups.count", { n: manageableGroups.length })}</CardDescription>
             </div>
             {canCreate && (
               <Button onClick={openCreateDialog} className="bg-primary hover:bg-primary/90">
                 <Plus className="h-4 w-4 mr-1.5" />
-                New group
+                {t("groups.new")}
               </Button>
             )}
           </div>
@@ -858,8 +917,8 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
               <div className="rounded-full bg-white p-3 shadow-sm">
                 <Users className="h-6 w-6 text-slate-400" />
               </div>
-              <p className="font-medium text-slate-900">No groups yet</p>
-              <p className="text-sm text-slate-500">Create a group and assign students to it.</p>
+              <p className="font-medium text-slate-900">{t("groups.emptyTitle")}</p>
+              <p className="text-sm text-slate-500">{t("groups.emptyHint")}</p>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -886,23 +945,23 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
                         <div className="min-w-0">
                           <h3 className="truncate text-base font-semibold text-slate-900">{g.name}</h3>
                           <p className="mt-0.5 text-xs text-slate-500 line-clamp-2">
-                            {g.description || "No description"}
+                            {g.description || t("groups.noDescription")}
                           </p>
                           {showTeacherPicker && g.teacherId ? (
                             <p className="mt-1 text-xs text-slate-500">
-                              Teacher: {teacherNameById.get(g.teacherId) ?? "—"}
+                              {t("groups.teacherLabel")} {teacherNameById.get(g.teacherId) ?? "—"}
                             </p>
                           ) : null}
                         </div>
                         <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
-                          {memberCount} student{memberCount === 1 ? "" : "s"}
+                          {t("groups.studentCount", { n: memberCount })}
                         </span>
                       </div>
                       <div className="mt-4 grid grid-cols-3 gap-2 text-xs">
-                        <Mini label="Expected" value={formatMoney(summary.expectedTotal)} cls="text-slate-700" />
-                        <Mini label="Collected" value={formatMoney(summary.paidTotal)} cls="text-emerald-700" />
+                        <Mini label={t("groups.statExpected")} value={formatMoney(summary.expectedTotal)} cls="text-slate-700" />
+                        <Mini label={t("groups.statCollected")} value={formatMoney(summary.paidTotal)} cls="text-emerald-700" />
                         <Mini
-                          label="Overdue"
+                          label={t("groups.statOverdue")}
                           value={formatMoney(summary.overdueTotal)}
                           cls={summary.overdueTotal > 0 ? "text-rose-700" : "text-slate-400"}
                         />
@@ -916,7 +975,9 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
                         ) : (
                           <>
                             <CalendarDays className="h-3 w-3" />
-                            Created {new Date(g.createdAt).toLocaleDateString()}
+                            {t("groups.createdAt", {
+                              date: new Date(g.createdAt).toLocaleDateString(),
+                            })}
                           </>
                         )}
                       </div>
@@ -938,31 +999,49 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
       >
         <DialogContent className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Create a group</DialogTitle>
-            <DialogDescription>Groups are used to assign homework and track payments.</DialogDescription>
+            <DialogTitle>{t("groups.createTitle")}</DialogTitle>
+            <DialogDescription>{t("groups.createDesc")}</DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
             <div className="space-y-1.5">
-              <Label htmlFor="g-name">Group name *</Label>
+              <Label htmlFor="g-name">{t("groups.nameLabel")}</Label>
               <Input
                 id="g-name"
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
-                placeholder="IELTS 7.0 — Morning"
+                placeholder={t("groups.namePh")}
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="g-desc">Description</Label>
+              <Label htmlFor="g-desc">{t("groups.descLabel")}</Label>
               <Textarea
                 id="g-desc"
                 rows={2}
                 value={form.description}
                 onChange={(e) => setForm({ ...form, description: e.target.value })}
-                placeholder="Short description of the group"
+                placeholder={t("groups.descPh")}
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="g-fee">Default monthly fee (som)</Label>
+              <Label>{t("groups.subject")} *</Label>
+              <Select
+                value={form.subjectId || undefined}
+                onValueChange={(subjectId) => setForm({ ...form, subjectId })}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder={t("groups.subjectRequired")} />
+                </SelectTrigger>
+                <SelectContent>
+                  {subjects.map((s) => (
+                    <SelectItem key={s.id} value={s.id}>
+                      {subjectLabel(s)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="g-fee">{t("groups.feeLabel")}</Label>
               <Input
                 id="g-fee"
                 type="text"
@@ -993,10 +1072,10 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
           </div>
           <DialogFooter className="flex-row justify-end gap-2 sm:space-x-0">
             <Button onClick={submitGroup} loading={creating} className="bg-primary hover:bg-primary/90">
-              Create
+              {t("common.create")}
             </Button>
             <Button variant="outline" onClick={closeCreateDialog}>
-              Cancel
+              {t("common.cancel")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1018,19 +1097,18 @@ function TeacherSelectField({
   loading: boolean
   onChange: (teacherId: string) => void
 }) {
+  const { t } = useI18n()
   return (
     <div className="space-y-1.5">
-      <Label htmlFor={id}>Assigned teacher *</Label>
+      <Label htmlFor={id}>{t("groups.assignedTeacher")}</Label>
       {loading ? (
         <div className="h-10 animate-pulse rounded-md bg-slate-100" aria-hidden />
       ) : teachers.length === 0 ? (
-        <p className="text-sm text-amber-700">
-          No teachers in this organization. Add a teacher in Users first.
-        </p>
+        <p className="text-sm text-amber-700">{t("groups.noTeachers")}</p>
       ) : (
         <Select value={value || undefined} onValueChange={onChange}>
           <SelectTrigger id={id}>
-            <SelectValue placeholder="Select a teacher" />
+            <SelectValue placeholder={t("groups.selectTeacher")} />
           </SelectTrigger>
           <SelectContent>
             {teachers.map((teacher) => (

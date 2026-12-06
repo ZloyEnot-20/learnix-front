@@ -2,6 +2,7 @@
 
 import { Input } from "@/components/ui/input"
 import type { ReadingQuestion } from "@/lib/test-types"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 
 interface ShortAnswerQuestionProps {
   question: ReadingQuestion
@@ -10,6 +11,7 @@ interface ShortAnswerQuestionProps {
 }
 
 export function ShortAnswerQuestion({ question, answer, onAnswerChange }: ShortAnswerQuestionProps) {
+  const { t } = useI18n()
   return (
     <div className="mb-6 p-4 bg-white rounded border">
       <div className="flex items-start gap-3 mb-3">
@@ -22,7 +24,7 @@ export function ShortAnswerQuestion({ question, answer, onAnswerChange }: ShortA
             type="text"
             value={answer}
             onChange={(e) => onAnswerChange(question.id, e.target.value)}
-            placeholder="Enter your answer"
+            placeholder={t("questionTypes.enterAnswer")}
             className="w-full"
           />
         </div>

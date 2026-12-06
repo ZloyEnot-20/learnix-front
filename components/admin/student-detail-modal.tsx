@@ -37,6 +37,7 @@ import type {
 import { getGroups } from "@/lib/admin-cache"
 import { homeworkApi, paymentsApi, studentsApi } from "@/lib/api"
 import { cn, formatMoney } from "@/lib/utils"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 import { StudentDetailModalSkeleton } from "./skeletons"
 import { StudentIeltsProfileSection } from "./student-ielts-profile-section"
 import { StudentLanguageProfileSection } from "./student-language-profile-section"
@@ -51,11 +52,18 @@ const SUBJECT_META: Record<Subject, { icon: typeof BookOpen; color: string }> = 
   vocabulary: { icon: BookMarked, color: "#d8b4fe" },
 }
 
-const STATUS_LABEL: Record<string, { label: string; cls: string }> = {
-  pending: { label: "Pending", cls: "bg-slate-100 text-slate-700" },
-  in_progress: { label: "In progress", cls: "bg-amber-100 text-amber-800" },
-  submitted: { label: "Submitted", cls: "bg-sky-100 text-sky-800" },
-  graded: { label: "Graded", cls: "bg-emerald-100 text-emerald-800" },
+const STATUS_CLS: Record<string, string> = {
+  pending: "bg-slate-100 text-slate-700",
+  in_progress: "bg-amber-100 text-amber-800",
+  submitted: "bg-sky-100 text-sky-800",
+  graded: "bg-emerald-100 text-emerald-800",
+}
+
+const STATUS_KEY: Record<string, string> = {
+  pending: "homework.status.pending",
+  in_progress: "homework.status.inProgress",
+  submitted: "homework.status.submitted",
+  graded: "homework.status.graded",
 }
 
 function isCheatingFailed(sub: HomeworkSubmission): boolean {
@@ -68,15 +76,19 @@ function submissionAccuracy(sub: HomeworkSubmission): number | null {
   return Math.round((attempt.correctCount / attempt.totalQuestions) * 100)
 }
 
-function homeworkResultBadge(sub: HomeworkSubmission): { label: string; cls: string } {
+function homeworkResultBadge(
+  sub: HomeworkSubmission,
+  t: (key: string, vars?: Record<string, string | number>) => string,
+): { label: string; cls: string } {
   if (isCheatingFailed(sub)) {
-    return { label: "Failed", cls: "bg-rose-100 text-rose-700" }
+    return { label: t("homework.status.failed"), cls: "bg-rose-100 text-rose-700" }
   }
   const accuracy = submissionAccuracy(sub)
   if (accuracy != null && (sub.status === "submitted" || sub.status === "graded")) {
     return { label: `${accuracy}%`, cls: accuracyClass(accuracy) }
   }
-  return STATUS_LABEL[sub.status] ?? STATUS_LABEL.pending
+  const key = STATUS_KEY[sub.status] ?? STATUS_KEY.pending
+  return { label: t(key), cls: STATUS_CLS[sub.status] ?? STATUS_CLS.pending }
 }
 
 function accuracyClass(pct: number): string {
@@ -86,11 +98,18 @@ function accuracyClass(pct: number): string {
   return "bg-rose-100 text-rose-800"
 }
 
-const PAYMENT_STATUS: Record<string, { label: string; cls: string }> = {
-  paid: { label: "Paid", cls: "bg-emerald-100 text-emerald-800" },
-  partial: { label: "Partial", cls: "bg-sky-100 text-sky-800" },
-  pending: { label: "Pending", cls: "bg-slate-100 text-slate-700" },
-  overdue: { label: "Overdue", cls: "bg-rose-100 text-rose-700" },
+const PAYMENT_STATUS_CLS: Record<string, string> = {
+  paid: "bg-emerald-100 text-emerald-800",
+  partial: "bg-sky-100 text-sky-800",
+  pending: "bg-slate-100 text-slate-700",
+  overdue: "bg-rose-100 text-rose-700",
+}
+
+const PAYMENT_STATUS_KEY: Record<string, string> = {
+  paid: "pay.status.paid",
+  partial: "pay.status.partial",
+  pending: "pay.status.pending",
+  overdue: "pay.status.overdue",
 }
 
 interface StudentDetailModalProps {
@@ -117,6 +136,7 @@ interface DetailData {
 }
 
 export function StudentDetailModal({ student, open, onOpenChange }: StudentDetailModalProps) {
+  const { t } = useI18n()
   const [data, setData] = useState<DetailData | null>(null)
   const [loading, setLoading] = useState(false)
   const [showNotify, setShowNotify] = useState(false)
@@ -186,7 +206,7 @@ export function StudentDetailModal({ student, open, onOpenChange }: StudentDetai
                 <DialogTitle className="text-xl">{student.name}</DialogTitle>
                 {student.isActive === false ? (
                   <span className="rounded-full bg-rose-50 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-rose-700">
-                    Inactive
+                    {t("students.inactive")}
                   </span>
                 ) : null}
               </div>
@@ -214,11 +234,15 @@ export function StudentDetailModal({ student, open, onOpenChange }: StudentDetai
                 )}
                 <span className="inline-flex items-center gap-1">
                   <Calendar className="h-3.5 w-3.5" />
-                  Joined {new Date(student.joinedAt).toLocaleDateString()}
+                  {t("students.joined", {
+                    date: new Date(student.joinedAt).toLocaleDateString(),
+                  })}
                 </span>
                 {student.deletedAt ? (
                   <span className="inline-flex items-center gap-1 text-rose-600">
-                    Deactivated {new Date(student.deletedAt).toLocaleString()}
+                    {t("students.deactivated", {
+                      date: new Date(student.deletedAt).toLocaleString(),
+                    })}
                   </span>
                 ) : null}
               </DialogDescription>
@@ -234,20 +258,20 @@ export function StudentDetailModal({ student, open, onOpenChange }: StudentDetai
             <StudentDetailModalSkeleton />
           ) : !data ? (
             <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-8 text-center text-sm text-slate-500">
-              Could not load student details
+              {t("students.loadError")}
             </div>
           ) : (
             <>
           <div className="grid grid-cols-2 gap-3">
             <StatCard
               icon={Clock}
-              label="Pending HW"
+              label={t("students.pendingHw")}
               value={String(data.progress.pendingHomework)}
               accent="bg-slate-100 text-slate-700"
             />
             <StatCard
               icon={Wallet}
-              label="Unpaid"
+              label={t("students.unpaid")}
               value={formatMoney(data.progress.unpaidTotal)}
               accent={data.progress.unpaidTotal > 0 ? "bg-rose-50 text-rose-700" : "bg-slate-100 text-slate-700"}
               compact
@@ -256,18 +280,18 @@ export function StudentDetailModal({ student, open, onOpenChange }: StudentDetai
 
           <section>
             <h3 className="mb-3 text-sm font-semibold uppercase tracking-wider text-slate-500">
-              Homework history
+              {t("students.homeworkHistory")}
             </h3>
             {data.homeworkRows.length === 0 ? (
               <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-8 text-center text-sm text-slate-500">
-                No homework assigned yet
+                {t("students.noHomework")}
               </div>
             ) : (
               <ul className="space-y-2">
                 {data.homeworkRows.map(({ hw, sub }) => {
                   const meta = SUBJECT_META[hw.subject]
                   const Icon = meta.icon
-                  const resultBadge = homeworkResultBadge(sub)
+                  const resultBadge = homeworkResultBadge(sub, t)
                   const accuracy = submissionAccuracy(sub)
                   return (
                     <li
@@ -297,11 +321,16 @@ export function StudentDetailModal({ student, open, onOpenChange }: StudentDetai
                         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
                           <span className="inline-flex items-center gap-1">
                             <Calendar className="h-3 w-3" />
-                            Due {new Date(hw.dueAt).toLocaleDateString()}
+                            {t("students.due", {
+                              date: new Date(hw.dueAt).toLocaleDateString(),
+                            })}
                           </span>
                           {accuracy != null && sub.attempt && (
                             <span className="inline-flex items-center gap-1 tabular-nums text-slate-600">
-                              {sub.attempt.correctCount}/{sub.attempt.totalQuestions} correct
+                              {t("students.correctCount", {
+                                correct: sub.attempt.correctCount,
+                                total: sub.attempt.totalQuestions,
+                              })}
                             </span>
                           )}
                           {sub.feedback && (
@@ -320,16 +349,17 @@ export function StudentDetailModal({ student, open, onOpenChange }: StudentDetai
 
           <section>
             <h3 className="mb-3 text-sm font-semibold uppercase tracking-wider text-slate-500">
-              Payment history
+              {t("students.paymentHistory")}
             </h3>
             {data.payments.length === 0 ? (
               <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-8 text-center text-sm text-slate-500">
-                No payments recorded
+                {t("students.noPayments")}
               </div>
             ) : (
               <ul className="space-y-2">
                 {data.payments.map((p) => {
-                  const meta = PAYMENT_STATUS[p.status] ?? PAYMENT_STATUS.pending
+                  const statusKey = PAYMENT_STATUS_KEY[p.status] ?? PAYMENT_STATUS_KEY.pending
+                  const statusCls = PAYMENT_STATUS_CLS[p.status] ?? PAYMENT_STATUS_CLS.pending
                   return (
                     <li
                       key={p.id}
@@ -338,8 +368,14 @@ export function StudentDetailModal({ student, open, onOpenChange }: StudentDetai
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold text-slate-900">{p.periodLabel}</p>
                         <p className="text-xs text-slate-500">
-                          Due {new Date(p.dueDate).toLocaleDateString()}
-                          {p.paidDate && ` · Paid ${new Date(p.paidDate).toLocaleDateString()}`}
+                          {t("students.due", {
+                            date: new Date(p.dueDate).toLocaleDateString(),
+                          })}
+                          {p.paidDate
+                            ? ` · ${t("students.paidOn", {
+                                date: new Date(p.paidDate).toLocaleDateString(),
+                              })}`
+                            : ""}
                         </p>
                       </div>
                       <div className="flex items-center gap-3">
@@ -349,10 +385,10 @@ export function StudentDetailModal({ student, open, onOpenChange }: StudentDetai
                         <span
                           className={cn(
                             "rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
-                            meta.cls,
+                            statusCls,
                           )}
                         >
-                          {meta.label}
+                          {t(statusKey)}
                         </span>
                       </div>
                     </li>
@@ -367,7 +403,7 @@ export function StudentDetailModal({ student, open, onOpenChange }: StudentDetai
               <Separator />
               <section>
                 <h3 className="mb-2 text-sm font-semibold uppercase tracking-wider text-slate-500">
-                  Notes
+                  {t("students.notesSection")}
                 </h3>
                 <p className="text-sm text-slate-700">{student.notes}</p>
               </section>
@@ -384,10 +420,10 @@ export function StudentDetailModal({ student, open, onOpenChange }: StudentDetai
             className="gap-1.5"
           >
             <Bell className="h-4 w-4" />
-            Send notification
+            {t("students.sendNotification")}
           </Button>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Close
+            {t("common.close")}
           </Button>
         </div>
       </DialogContent>

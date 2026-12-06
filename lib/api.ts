@@ -35,6 +35,12 @@ import type { StudentLevel } from "./gamification"
 import type { StudentContextResponse } from "./lesson-schedule"
 
 // ---------- Auth ----------
+export interface AuthRole {
+  id: string | null
+  key: string
+  name: string
+}
+
 export interface AuthUser {
   id: string
   orgId?: string | null
@@ -43,6 +49,13 @@ export interface AuthUser {
   name: string
   type: "admin" | "teacher" | "student" | "super_admin"
   isPremium: boolean
+  locale?: "uz" | "ru" | "en"
+  roleId?: string | null
+  role?: AuthRole | null
+  teaches?: boolean
+  /** RBAC permission strings from /auth/me */
+  permissions?: string[]
+  legacyPermissions?: string[]
   avatarUrl?: string | null
 }
 export type OrgStatus = "active" | "blocked" | null
@@ -59,6 +72,68 @@ export const authApi = {
   register: (email: string, password: string, name: string) =>
     api.post<AuthResponse>("/auth/register", { email, password, name }, false),
   me: () => api.get<{ user: AuthUser; orgStatus: OrgStatus }>("/auth/me"),
+  updateMe: (patch: { locale?: "uz" | "ru" | "en" }) =>
+    api.patch<{ user: AuthUser; orgStatus: OrgStatus }>("/auth/me", patch),
+}
+
+export interface Subject {
+  id: string
+  orgId?: string
+  key?: string | null
+  nameUz: string
+  nameRu: string
+  nameEn: string
+  isEnglish: boolean
+  isHidden: boolean
+  sortOrder: number
+}
+
+export interface SubjectSummary {
+  id: string
+  nameUz: string
+  nameRu: string
+  nameEn: string
+  isEnglish: boolean
+  isHidden?: boolean
+}
+
+export const subjectsApi = {
+  list: (all = false) => api.get<Subject[]>(`/subjects${all ? "?all=1" : ""}`),
+  meta: () => api.get<{ hasEnglishGroups: boolean }>("/subjects/meta"),
+  create: (input: {
+    nameUz: string
+    nameRu: string
+    nameEn: string
+    isEnglish?: boolean
+    sortOrder?: number
+  }) => api.post<Subject>("/subjects", input),
+  update: (
+    id: string,
+    patch: Partial<Pick<Subject, "nameUz" | "nameRu" | "nameEn" | "isEnglish" | "isHidden" | "sortOrder">>,
+  ) => api.patch<Subject>(`/subjects/${id}`, patch),
+}
+
+export interface OrgRole {
+  id: string
+  key: string
+  name: string
+  isPreset: boolean
+  teachesDefault: boolean
+  permissions: string[]
+}
+
+export const rolesApi = {
+  list: () => api.get<OrgRole[]>("/roles"),
+  create: (input: {
+    name: string
+    copyFromKey?: string
+    permissions?: string[]
+    teachesDefault?: boolean
+  }) => api.post<OrgRole>("/roles", input),
+  update: (
+    id: string,
+    patch: Partial<Pick<OrgRole, "name" | "permissions" | "teachesDefault">>,
+  ) => api.patch<OrgRole>(`/roles/${id}`, patch),
 }
 
 // ---------- Groups ----------
@@ -127,6 +202,14 @@ export const studentsApi = {
     id: string,
     input: { title: string; message: string; type: StudentNotificationType },
   ) => api.post<NotificationItem>(`/students/${id}/notify`, input),
+  block: (id: string) => api.post<Student>(`/students/${id}/block`),
+  unblock: (id: string) => api.post<Student>(`/students/${id}/unblock`),
+  resetPassword: (id: string) =>
+    api.post<{
+      login: string
+      password: string
+      confirmation: { login: string; code: string; expiresAt: string }
+    }>(`/students/${id}/reset-password`),
 }
 
 export type IeltsReadinessStatus =
@@ -399,6 +482,8 @@ export const usersApi = {
     api.patch<StaffUser>(`/users/${id}`, patch),
   updatePermissions: (id: string, permissions: string[]) =>
     api.patch<StaffUser>(`/users/${id}/permissions`, { permissions }),
+  assignRole: (id: string, input: { roleId: string; teaches?: boolean }) =>
+    api.patch<StaffUser>(`/users/${id}/role`, input),
   resetPassword: (id: string) =>
     api.post<{ login: string; temporaryPassword: string }>(`/users/${id}/reset-password`),
   remove: (id: string) => api.del(`/users/${id}`),
@@ -1198,17 +1283,38 @@ export interface StudentClaim {
   createdAt: string
   status: "active" | "used" | "expired"
 }
+export interface ParentBotMessage {
+  id: string
+  studentId: string
+  title: string
+  message: string
+  sentByName: string | null
+  parentCount: number | null
+  createdAt: string
+}
 export const botApi = {
   listInvites: (studentId?: string) =>
-    api.get<BotInvite[]>(`/bot/invites${studentId ? `?studentId=${studentId}` : ""}`),
+    api.get<BotInvite[]>(
+      `/bot/invites${studentId ? `?studentId=${encodeURIComponent(studentId)}` : ""}`,
+    ),
   createInvite: (studentId: string, ttlHours?: number) =>
     api.post<BotInvite>("/bot/invites", { studentId, ttlHours }),
   revokeInvite: (id: string) => api.del(`/bot/invites/${id}`),
   listSubscribers: (studentId?: string) =>
-    api.get<BotSubscriber[]>(`/bot/subscribers${studentId ? `?studentId=${studentId}` : ""}`),
+    api.get<BotSubscriber[]>(
+      `/bot/subscribers${studentId ? `?studentId=${encodeURIComponent(studentId)}` : ""}`,
+    ),
   removeSubscriber: (id: string) => api.del(`/bot/subscribers/${id}`),
   listClaims: (studentId?: string) =>
-    api.get<StudentClaim[]>(`/bot/claims${studentId ? `?studentId=${studentId}` : ""}`),
+    api.get<StudentClaim[]>(
+      `/bot/claims${studentId ? `?studentId=${encodeURIComponent(studentId)}` : ""}`,
+    ),
+  listParentMessages: (studentId: string) =>
+    api.get<ParentBotMessage[]>(
+      `/bot/parent-messages?studentId=${encodeURIComponent(studentId)}`,
+    ),
+  sendParentMessage: (input: { studentId: string; title: string; message: string }) =>
+    api.post<ParentBotMessage>("/bot/parent-messages", input),
 }
 
 export interface SpeechServiceStatus {
@@ -1225,4 +1331,208 @@ export interface SpeechServiceStatus {
 export const speechApi = {
   status: () => api.get<SpeechServiceStatus>("/speech/status"),
   test: (url: string) => api.post<{ text: string; language: string }>("/speech/test", { url }),
+}
+
+// ---------- Admin panel ----------
+export interface AdminDashboardStats {
+  totalStudents: number
+  totalTeachers: number
+  activeUsersToday: number
+  usersOnlineNow: number
+  pendingHomeworkReview: number
+  newRegistrationsToday: number
+}
+
+export interface AdminTeacherOverview {
+  id: string
+  name: string
+  avatarUrl: string | null
+  studentCount: number
+  pendingReview: number
+  lastActivityAt: string | null
+  isOnline: boolean
+  groupIds: string[]
+  groupNames: string[]
+}
+
+export interface HomeworkReviewItem {
+  id: string
+  studentId: string
+  studentName: string
+  groupId: string | null
+  homeworkId: string
+  homeworkTitle: string
+  subject: Subject
+  submittedAt: string
+  status: string
+}
+
+export interface AdminBroadcastRecord {
+  id: string
+  sentById: string
+  sentByName: string
+  audience: "all" | "group" | "student"
+  audienceId: string | null
+  audienceLabel: string | null
+  title: string
+  message: string
+  recipientCount: number
+  createdAt: string
+}
+
+export type AdminAlertType =
+  | "registration"
+  | "homework"
+  | "complaint"
+  | "payment"
+  | "review_delay"
+  | "system"
+
+export interface AdminAlert {
+  id: string
+  type: AdminAlertType
+  title: string
+  message: string
+  createdAt: string
+  read: boolean
+  data: Record<string, unknown>
+}
+
+export const adminApi = {
+  dashboard: () => api.get<AdminDashboardStats>("/admin/dashboard"),
+  teachers: () => api.get<AdminTeacherOverview[]>("/admin/teachers"),
+  homeworkReviewQueue: () => api.get<HomeworkReviewItem[]>("/admin/homework-review"),
+  broadcast: (input: {
+    audience: "all" | "group" | "student"
+    audienceId?: string
+    title: string
+    message: string
+  }) => api.post<AdminBroadcastRecord>("/admin/notifications/broadcast", input),
+  broadcastHistory: () => api.get<AdminBroadcastRecord[]>("/admin/notifications/history"),
+  alerts: () => api.get<AdminAlert[]>("/admin/alerts"),
+  readAlert: (alertKey: string) =>
+    api.patch<{ ok: boolean }>("/admin/alerts/read", { alertKey }),
+  readAllAlerts: (alertKeys: string[]) =>
+    api.post<{ ok: boolean }>("/admin/alerts/read-all", { alertKeys }),
+}
+
+export type LeadSource = "instagram" | "telegram" | "website" | "referral" | "other"
+export type LeadLossReason =
+  | "price"
+  | "location"
+  | "schedule"
+  | "competitor"
+  | "no_answer"
+  | "not_interested"
+  | "other"
+
+export interface LeadStage {
+  id: string
+  orgId: string
+  key: string
+  nameUz: string
+  nameRu: string
+  nameEn: string
+  sortOrder: number
+  isWon: boolean
+  isLost: boolean
+}
+
+export interface LeadComment {
+  id: string
+  text: string
+  authorId: string
+  authorName: string
+  createdAt: string
+}
+
+export interface LeadStageHistory {
+  fromStageId: string | null
+  toStageId: string
+  changedById: string | null
+  changedByName: string
+  note: string
+  at: string
+}
+
+export interface Lead {
+  id: string
+  orgId: string
+  name: string
+  phone: string
+  parentName: string
+  parentPhone: string
+  subjectId: string | null
+  source: LeadSource
+  stageId: string
+  lossReason: LeadLossReason | null
+  assigneeId: string | null
+  estimatedValue: number
+  notes: string
+  comments: LeadComment[]
+  stageHistory: LeadStageHistory[]
+  studentId: string | null
+  convertedAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface LeadAssignee {
+  id: string
+  name: string
+  type: string
+  avatarUrl: string | null
+}
+
+export const leadsApi = {
+  meta: () =>
+    api.get<{ sources: LeadSource[]; lossReasons: LeadLossReason[] }>("/leads/meta"),
+  stages: () => api.get<LeadStage[]>("/leads/stages"),
+  renameStage: (
+    id: string,
+    patch: Partial<Pick<LeadStage, "nameUz" | "nameRu" | "nameEn" | "sortOrder">>,
+  ) => api.patch<LeadStage>(`/leads/stages/${id}`, patch),
+  assignees: () => api.get<LeadAssignee[]>("/leads/assignees"),
+  list: (query?: Record<string, string | undefined>) => {
+    const params = new URLSearchParams()
+    if (query) {
+      for (const [k, v] of Object.entries(query)) {
+        if (v) params.set(k, v)
+      }
+    }
+    const qs = params.toString()
+    return api.get<Lead[]>(`/leads${qs ? `?${qs}` : ""}`)
+  },
+  get: (id: string) => api.get<Lead>(`/leads/${id}`),
+  create: (input: {
+    name: string
+    phone: string
+    parentName?: string
+    parentPhone?: string
+    subjectId?: string | null
+    source?: LeadSource
+    assigneeId?: string | null
+    estimatedValue?: number
+    notes?: string
+  }) => api.post<Lead>("/leads", input),
+  update: (
+    id: string,
+    patch: Partial<{
+      name: string
+      phone: string
+      parentName: string
+      parentPhone: string
+      subjectId: string | null
+      source: LeadSource
+      assigneeId: string | null
+      estimatedValue: number
+      notes: string
+    }>,
+  ) => api.patch<Lead>(`/leads/${id}`, patch),
+  move: (
+    id: string,
+    input: { stageId: string; lossReason?: LeadLossReason; note?: string },
+  ) => api.post<Lead>(`/leads/${id}/move`, input),
+  comment: (id: string, text: string) => api.post<Lead>(`/leads/${id}/comments`, { text }),
+  remove: (id: string) => api.del<{ ok: boolean }>(`/leads/${id}`),
 }

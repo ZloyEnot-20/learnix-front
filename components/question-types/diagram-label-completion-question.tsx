@@ -3,6 +3,7 @@
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import Image from "next/image"
 import type { ReadingQuestion } from "@/lib/test-types"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 
 interface DiagramLabelCompletionQuestionProps {
   question: ReadingQuestion
@@ -15,6 +16,7 @@ export function DiagramLabelCompletionQuestion({
   answer,
   onAnswerChange,
 }: DiagramLabelCompletionQuestionProps) {
+  const { t } = useI18n()
   return (
     <div className="mb-6 p-4 bg-white rounded border">
       <div className="flex items-start gap-3 mb-3">
@@ -27,7 +29,7 @@ export function DiagramLabelCompletionQuestion({
             <div className="mb-3 bg-gray-50 p-3 rounded">
               <Image
                 src={question.diagramUrl || "/placeholder.svg"}
-                alt="Diagram"
+                alt={t("questionTypes.diagramAlt")}
                 width={300}
                 height={200}
                 className="max-w-full h-auto"
@@ -36,7 +38,7 @@ export function DiagramLabelCompletionQuestion({
           )}
           <Select value={answer} onValueChange={(value) => onAnswerChange(question.id, value)}>
             <SelectTrigger className="w-full">
-              <SelectValue placeholder="Select a label..." />
+              <SelectValue placeholder={t("questionTypes.selectLabel")} />
             </SelectTrigger>
             <SelectContent>
               {question.labelOptions?.map((option, index) => (

@@ -8,6 +8,7 @@ import {
   TrendingUp,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 
 /**
  * Read-only preview of the upcoming personal analytics for a student.
@@ -77,10 +78,11 @@ function accuracyBadge(pct: number): string {
 }
 
 export default function StudentStatsPanel() {
+  const { t } = useI18n()
   const [open, setOpen] = useState<Record<string, boolean>>({ "verb-to-be": true })
 
-  const attempts = MOCK_TOPICS.reduce((a, t) => a + t.attempts, 0)
-  const weighted = MOCK_TOPICS.reduce((a, t) => a + t.accuracy * t.attempts, 0)
+  const attempts = MOCK_TOPICS.reduce((a, topic) => a + topic.attempts, 0)
+  const weighted = MOCK_TOPICS.reduce((a, topic) => a + topic.accuracy * topic.attempts, 0)
   const overallAccuracy = attempts > 0 ? Math.round(weighted / attempts) : 0
   const weakest = [...MOCK_TOPICS].sort((a, b) => a.accuracy - b.accuracy)[0]
   const strongest = [...MOCK_TOPICS].sort((a, b) => b.accuracy - a.accuracy)[0]
@@ -90,23 +92,23 @@ export default function StudentStatsPanel() {
       <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3">
         <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
         <p className="text-xs text-amber-900">
-          <span className="font-semibold">Preview with sample data.</span> Soon you&apos;ll see your
-          accuracy per topic and subtask here, so you know exactly what to practise next.
+          <span className="font-semibold">{t("student.stats.preview")}</span>{" "}
+          {t("student.stats.previewHint")}
         </p>
       </div>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <SummaryCard label="Exercises" value={String(attempts)} />
-        <SummaryCard label="Avg accuracy" value={`${overallAccuracy}%`} accent={accuracyBadge(overallAccuracy)} />
-        <SummaryCard label="Topics" value={String(MOCK_TOPICS.length)} />
-        <SummaryCard label="Day streak" value="12" />
+        <SummaryCard label={t("student.stats.exercises")} value={String(attempts)} />
+        <SummaryCard label={t("student.stats.avgAccuracy")} value={`${overallAccuracy}%`} accent={accuracyBadge(overallAccuracy)} />
+        <SummaryCard label={t("student.stats.topics")} value={String(MOCK_TOPICS.length)} />
+        <SummaryCard label={t("student.stats.dayStreak")} value="12" />
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="flex items-center gap-2 rounded-xl border border-emerald-100 bg-emerald-50/60 px-4 py-3">
           <TrendingUp className="h-4 w-4 shrink-0 text-emerald-600" />
           <div className="min-w-0">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-700">Your strength</p>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-700">{t("student.stats.strength")}</p>
             <p className="truncate text-sm font-medium text-slate-900">
               {strongest.label} · {strongest.accuracy}%
             </p>
@@ -115,7 +117,7 @@ export default function StudentStatsPanel() {
         <div className="flex items-center gap-2 rounded-xl border border-rose-100 bg-rose-50/60 px-4 py-3">
           <TrendingDown className="h-4 w-4 shrink-0 text-rose-600" />
           <div className="min-w-0">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-rose-700">Focus on this</p>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-rose-700">{t("student.stats.focus")}</p>
             <p className="truncate text-sm font-medium text-slate-900">
               {weakest.label} · {weakest.accuracy}%
             </p>
@@ -145,7 +147,10 @@ export default function StudentStatsPanel() {
                     <div className={cn("h-full rounded-full", accuracyColor(topic.accuracy))} style={{ width: `${topic.accuracy}%` }} />
                   </div>
                   <div className="mt-1.5 text-[11px] text-slate-500">
-                    {topic.attempts} exercises · {topic.subtopics.length} subtasks
+                    {t("student.stats.exercisesSubtasks", {
+                      exercises: topic.attempts,
+                      subtasks: topic.subtopics.length,
+                    })}
                   </div>
                 </div>
               </button>

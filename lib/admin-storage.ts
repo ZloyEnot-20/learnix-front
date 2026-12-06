@@ -4,11 +4,22 @@
 
 export type Subject = "reading" | "listening" | "writing" | "speaking" | "grammar" | "vocabulary"
 
+export interface GroupSubject {
+  id: string
+  nameUz: string
+  nameRu: string
+  nameEn: string
+  isEnglish: boolean
+  isHidden?: boolean
+}
+
 export interface Group {
   id: string
   name: string
   description?: string
   teacherId?: string
+  subjectId?: string | null
+  subject?: GroupSubject | null
   /** Computed by the API from User.groupId; prefer `studentsInGroup()` when students are loaded. */
   studentIds: string[]
   monthlyFee?: number
@@ -57,9 +68,6 @@ export interface Student {
 
 export type StaffType = "super_admin" | "admin" | "teacher"
 
-/** @deprecated Use StaffType */
-export type StaffType = StaffType
-
 export interface StaffUser {
   id: string
   login: string
@@ -68,9 +76,18 @@ export interface StaffUser {
   type: StaffType
   isPremium?: boolean
   permissions?: string[]
+  roleId?: string | null
+  role?: { id: string | null; key: string; name: string } | null
+  teaches?: boolean
 }
 
-export type HomeworkStatus = "pending" | "in_progress" | "paused" | "submitted" | "graded"
+export type HomeworkStatus =
+  | "pending"
+  | "in_progress"
+  | "paused"
+  | "needs_retry"
+  | "submitted"
+  | "graded"
 
 export interface HomeworkAssignment {
   id: string
@@ -86,6 +103,8 @@ export interface HomeworkAssignment {
   exerciseSlug?: string
   /** Countdown limit in minutes for the student. Undefined = unlimited. */
   timeLimitMinutes?: number
+  masteryMode?: boolean
+  requiredAccuracy?: number
 }
 
 export interface HomeworkMistake {
@@ -107,6 +126,12 @@ export interface HomeworkMistake {
     transcription?: string
   }
 
+export interface HomeworkAttemptItem {
+  questionId: number
+  prompt: string
+  isCorrect: boolean
+}
+
 export interface ReadingAnswerRecord {
   questionId: number
   userAnswer: string
@@ -125,6 +150,9 @@ export interface HomeworkAttempt {
   answeredCount?: number
   /** Per-question answers for IELTS reading homework. */
   readingAnswers?: ReadingAnswerRecord[]
+  mode?: "full" | "mistakes_only"
+  passed?: boolean
+  items?: HomeworkAttemptItem[]
   listeningStats?: {
     totalListenSeconds: number
     seekCount: number
@@ -157,6 +185,9 @@ export interface HomeworkSubmission {
   submittedAt?: string
   feedback?: string
   attempt?: HomeworkAttempt
+  attempts?: HomeworkAttempt[]
+  masteryMode?: boolean
+  attemptsCount?: number
   integrityStatus?: "ok" | "cheating_suspicion" | "cheating_detected"
   pausedAt?: string
   pauseUsed?: boolean

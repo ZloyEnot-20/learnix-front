@@ -75,16 +75,23 @@ import { useToast } from "@/hooks/use-toast"
 import { ConfirmDialog } from "@/components/confirm-dialog"
 import { ControlWorkStudentModal } from "@/components/admin/control-work-student-modal"
 import { cn } from "@/lib/utils"
+import { useI18n } from "@/lib/i18n/i18n-provider"
+
+type Translate = (key: string, vars?: Record<string, string | number>) => string
 
 const SECTION_META: Record<
   ControlWorkSubject,
-  { label: string; icon: typeof BookOpen; color: string }
+  { icon: typeof BookOpen; color: string; labelKey: `homework.subject.${ControlWorkSubject}` }
 > = {
-  vocabulary: { label: "Vocabulary", icon: BookMarked, color: "#d8b4fe" },
-  grammar: { label: "Grammar", icon: GraduationCap, color: "#fcd5a4" },
-  reading: { label: "Reading", icon: BookOpen, color: "#c1bffd" },
-  listening: { label: "Listening", icon: Headphones, color: "#ffcc3e" },
-  writing: { label: "Writing", icon: PenTool, color: "#a7e237" },
+  vocabulary: { icon: BookMarked, color: "#d8b4fe", labelKey: "homework.subject.vocabulary" },
+  grammar: { icon: GraduationCap, color: "#fcd5a4", labelKey: "homework.subject.grammar" },
+  reading: { icon: BookOpen, color: "#c1bffd", labelKey: "homework.subject.reading" },
+  listening: { icon: Headphones, color: "#ffcc3e", labelKey: "homework.subject.listening" },
+  writing: { icon: PenTool, color: "#a7e237", labelKey: "homework.subject.writing" },
+}
+
+function sectionLabel(t: Translate, subject: ControlWorkSubject): string {
+  return t(SECTION_META[subject].labelKey)
 }
 
 const DEFAULT_ORDER: ControlWorkSubject[] = [
@@ -116,12 +123,13 @@ function stepIndicesForSubject(steps: ControlWorkStep[], subject: ControlWorkSub
 }
 
 function formatSubjectCell(
+  t: Translate,
   sub: ControlWorkSubmission | undefined,
   steps: ControlWorkStep[],
   subject: ControlWorkSubject,
 ): { label: string; tone: "muted" | "active" | "done" | "danger" } {
   const indices = stepIndicesForSubject(steps, subject)
-  if (!sub || indices.length === 0) return { label: "—", tone: "muted" }
+  if (!sub || indices.length === 0) return { label: t("homework.common.emDash"), tone: "muted" }
 
   let correct = 0
   let total = 0
@@ -150,7 +158,7 @@ function formatSubjectCell(
   }
 
   if (anyCheating && total === 0 && !anyCompleted) {
-    return { label: "Cheating", tone: "danger" }
+    return { label: t("control.status.cheating"), tone: "danger" }
   }
   if (total > 0) {
     return {
@@ -158,9 +166,9 @@ function formatSubjectCell(
       tone: anyInProgress ? "active" : "done",
     }
   }
-  if (anyCompleted) return { label: "Done", tone: "done" }
-  if (anyInProgress) return { label: "In progress", tone: "active" }
-  return { label: "—", tone: "muted" }
+  if (anyCompleted) return { label: t("control.cell.done"), tone: "done" }
+  if (anyInProgress) return { label: t("control.status.inProgress"), tone: "active" }
+  return { label: t("homework.common.emDash"), tone: "muted" }
 }
 
 function SectionBadge({
@@ -172,6 +180,7 @@ function SectionBadge({
   label?: string
   className?: string
 }) {
+  const { t } = useI18n()
   const meta = SECTION_META[subject]
   const Icon = meta.icon
   return (
@@ -183,18 +192,19 @@ function SectionBadge({
       style={{ backgroundColor: meta.color }}
     >
       <Icon className="h-3 w-3 shrink-0" />
-      {label ?? meta.label}
+      {label ?? sectionLabel(t, subject)}
     </span>
   )
 }
 
 function SectionColumnHeader({ subject }: { subject: ControlWorkSubject }) {
+  const { t } = useI18n()
   const meta = SECTION_META[subject]
   const Icon = meta.icon
   return (
     <span className="inline-flex items-center justify-center gap-1">
       <Icon className="h-3 w-3 shrink-0 text-slate-400" />
-      {meta.label}
+      {sectionLabel(t, subject)}
     </span>
   )
 }
@@ -237,35 +247,57 @@ function formatShortDateTime(iso: string) {
   })
 }
 
-const STATUS_META: Record<HomeworkStatus, { label: string; cls: string; dot: string }> = {
-  pending: { label: "Not started", cls: "bg-slate-100 text-slate-700", dot: "bg-slate-400" },
-  in_progress: { label: "In progress", cls: "bg-amber-100 text-amber-800", dot: "bg-amber-500" },
-  paused: { label: "Paused", cls: "bg-sky-100 text-sky-800", dot: "bg-sky-500" },
-  submitted: { label: "Submitted", cls: "bg-sky-100 text-sky-800", dot: "bg-sky-500" },
-  graded: { label: "Graded", cls: "bg-emerald-100 text-emerald-800", dot: "bg-emerald-500" },
+const STATUS_STYLE: Record<HomeworkStatus, { cls: string; dot: string }> = {
+  pending: { cls: "bg-slate-100 text-slate-700", dot: "bg-slate-400" },
+  in_progress: { cls: "bg-amber-100 text-amber-800", dot: "bg-amber-500" },
+  paused: { cls: "bg-sky-100 text-sky-800", dot: "bg-sky-500" },
+  needs_retry: { cls: "bg-orange-100 text-orange-800", dot: "bg-orange-500" },
+  submitted: { cls: "bg-sky-100 text-sky-800", dot: "bg-sky-500" },
+  graded: { cls: "bg-emerald-100 text-emerald-800", dot: "bg-emerald-500" },
 }
 
-const CHEATING_STATUS_META = {
-  label: "Cheating",
+const CHEATING_STATUS_STYLE = {
   cls: "bg-red-100 text-red-800",
   dot: "bg-red-500",
+} as const
+
+function controlStatusLabel(t: Translate, status: HomeworkStatus): string {
+  const key: Record<HomeworkStatus, string> = {
+    pending: "control.status.notStarted",
+    in_progress: "control.status.inProgress",
+    paused: "control.status.paused",
+    submitted: "control.status.submitted",
+    graded: "control.status.graded",
+    needs_retry: "homework.status.needsRetry",
+  }
+  return t(key[status] ?? key.pending)
 }
 
 const STATUS_RANK: Record<HomeworkStatus, number> = {
   graded: 0,
   submitted: 1,
-  in_progress: 2,
-  paused: 3,
-  pending: 4,
+  needs_retry: 2,
+  in_progress: 3,
+  paused: 4,
+  pending: 5,
 }
 
 type ResultsSortKey = "student" | "status" | "overall" | ControlWorkSubject
 type SortDir = "asc" | "desc"
 
-function submissionStatusMeta(sub?: ControlWorkSubmission) {
-  if (sub?.integrityStatus === "cheating_detected") return CHEATING_STATUS_META
+function submissionStatusMeta(t: Translate, sub?: ControlWorkSubmission) {
+  if (sub?.integrityStatus === "cheating_detected") {
+    return {
+      label: t("control.status.cheating"),
+      ...CHEATING_STATUS_STYLE,
+    }
+  }
   const status = (sub?.status ?? "pending") as HomeworkStatus
-  return STATUS_META[status]
+  const style = STATUS_STYLE[status] ?? STATUS_STYLE.pending
+  return {
+    label: controlStatusLabel(t, status),
+    ...style,
+  }
 }
 
 function StatusBadge({ meta }: { meta: { label: string; cls: string; dot: string } }) {
@@ -398,6 +430,7 @@ function ControlWorkStudentResults({
   students: Student[]
   submissions: ControlWorkSubmission[]
 }) {
+  const { t } = useI18n()
   const sectionSubjects = useMemo(() => uniqueSectionSubjects(cw.steps), [cw.steps])
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null)
   const [sortKey, setSortKey] = useState<ResultsSortKey>("status")
@@ -459,7 +492,7 @@ function ControlWorkStudentResults({
   )
 
   if (members.length === 0) {
-    return <p className="text-xs text-slate-500">No students in this group.</p>
+    return <p className="text-xs text-slate-500">{t("control.results.noStudents")}</p>
   }
 
   return (
@@ -477,14 +510,14 @@ function ControlWorkStudentResults({
           <thead>
             <tr className="border-b border-slate-200 bg-slate-50 text-[10px] uppercase tracking-wider text-slate-500">
               <SortableTh
-                label="Student"
+                label={t("control.results.student")}
                 active={sortKey === "student"}
                 dir={sortDir}
                 onSort={() => toggleSort("student")}
                 sticky
               />
               <SortableTh
-                label="Status"
+                label={t("control.results.status")}
                 active={sortKey === "status"}
                 dir={sortDir}
                 onSort={() => toggleSort("status")}
@@ -501,7 +534,7 @@ function ControlWorkStudentResults({
                 />
               ))}
               <SortableTh
-                label="Overall"
+                label={t("control.results.overall")}
                 active={sortKey === "overall"}
                 dir={sortDir}
                 onSort={() => toggleSort("overall")}
@@ -514,7 +547,7 @@ function ControlWorkStudentResults({
               const sub = submissions.find((s) => s.studentId === student.id)
               const cheating = sub?.integrityStatus === "cheating_detected"
               const overallPct = cheating ? null : submissionOverallPct(sub)
-              const statusMeta = submissionStatusMeta(sub)
+              const statusMeta = submissionStatusMeta(t, sub)
               return (
                 <tr
                   key={student.id}
@@ -531,7 +564,7 @@ function ControlWorkStudentResults({
                     <StatusBadge meta={statusMeta} />
                   </td>
                   {sectionSubjects.map((subject) => {
-                    const cell = formatSubjectCell(sub, cw.steps, subject)
+                    const cell = formatSubjectCell(t, sub, cw.steps, subject)
                     return (
                       <td
                         key={`${student.id}-${subject}`}
@@ -543,7 +576,7 @@ function ControlWorkStudentResults({
                   })}
                   <td className="py-2 px-2 text-center align-middle">
                     {cheating ? (
-                      <span className="font-semibold text-red-700">—</span>
+                      <span className="font-semibold text-red-700">{t("homework.common.emDash")}</span>
                     ) : overallPct != null ? (
                       <span
                         className={cn(
@@ -555,9 +588,9 @@ function ControlWorkStudentResults({
                         {overallPct}%
                       </span>
                     ) : sub?.status === "submitted" || sub?.status === "graded" ? (
-                      <span className="text-slate-600">Submitted</span>
+                      <span className="text-slate-600">{t("control.status.submitted")}</span>
                     ) : (
-                      <span className="text-slate-400">—</span>
+                      <span className="text-slate-400">{t("homework.common.emDash")}</span>
                     )}
                   </td>
                 </tr>
@@ -591,8 +624,10 @@ function SortableSectionCard({
   comingSoon?: boolean
   children: ReactNode
 }) {
+  const { t } = useI18n()
   const meta = SECTION_META[subject]
   const Icon = meta.icon
+  const label = sectionLabel(t, subject)
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: subject,
   })
@@ -620,7 +655,7 @@ function SortableSectionCard({
           type="button"
           {...attributes}
           {...listeners}
-          aria-label={`Drag to reorder ${meta.label}`}
+          aria-label={t("control.aria.dragReorder", { label })}
           className={cn(
             "flex h-7 w-7 shrink-0 touch-none items-center justify-center rounded-md",
             "text-slate-400 transition-colors duration-150",
@@ -640,10 +675,10 @@ function SortableSectionCard({
         >
           <Icon className="h-3.5 w-3.5 text-slate-900/80" />
         </span>
-        <span className="flex-1 font-semibold text-slate-900">{meta.label}</span>
+        <span className="flex-1 font-semibold text-slate-900">{label}</span>
         {comingSoon && (
           <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-            Soon
+            {t("control.section.soon")}
           </span>
         )}
       </div>
@@ -659,6 +694,7 @@ export default function ControlWorkManager({
   createdByName: string
   onChanged?: () => void
 }) {
+  const { t } = useI18n()
   const { toast } = useToast()
   const { groups, students, exercises: grammarExercises } = useAdminData()
   const assignableGroups = useMemo(() => selectableGroups(groups), [groups])
@@ -724,8 +760,8 @@ export default function ControlWorkManager({
       setVocabDecks(decks)
     } catch {
       toast({
-        title: "Failed to load progress tests",
-        description: "Make sure the backend is running.",
+        title: t("control.toast.loadFailed"),
+        description: t("homework.common.backendRunning"),
         variant: "destructive",
       })
     } finally {
@@ -795,7 +831,7 @@ export default function ControlWorkManager({
     const cfg = sections[subject]
     if (subject === "grammar") {
       if (cfg.topicSlugs.length === 0) {
-        toast({ title: "Select at least one grammar topic", variant: "destructive" })
+        toast({ title: t("control.toast.selectGrammarTopic"), variant: "destructive" })
         return
       }
       const pool = grammarExercises.filter((e) => cfg.topicSlugs.includes(e.topic))
@@ -805,7 +841,10 @@ export default function ControlWorkManager({
         mode: "mix",
         exerciseSlugs: picked.map((e) => e.slug),
       })
-      toast({ title: "Mix applied", description: `${picked.length} random exercises selected` })
+      toast({
+        title: t("control.toast.mixApplied"),
+        description: t("control.toast.mixExercises", { n: picked.length }),
+      })
     } else {
       const shuffled = [...vocabDecks].sort(() => Math.random() - 0.5)
       const picked = shuffled.slice(0, Math.min(cfg.mixCount, shuffled.length))
@@ -813,21 +852,24 @@ export default function ControlWorkManager({
         mode: "mix",
         deckSlugs: picked.map((d) => d.slug),
       })
-      toast({ title: "Mix applied", description: `${picked.length} random decks selected` })
+      toast({
+        title: t("control.toast.mixApplied"),
+        description: t("control.toast.mixDecks", { n: picked.length }),
+      })
     }
   }
 
   const submit = async () => {
     if (!form.title.trim()) {
-      toast({ title: "Enter a title", variant: "destructive" })
+      toast({ title: t("control.toast.enterTitle"), variant: "destructive" })
       return
     }
     if (!form.groupId) {
-      toast({ title: "Pick a group", variant: "destructive" })
+      toast({ title: t("homework.toast.pickGroup"), variant: "destructive" })
       return
     }
     if (enabledSections.length === 0) {
-      toast({ title: "Enable at least one section", variant: "destructive" })
+      toast({ title: t("control.toast.enableSection"), variant: "destructive" })
       return
     }
 
@@ -838,7 +880,7 @@ export default function ControlWorkManager({
       if (subject === "grammar") {
         if (cfg.mode === "mix") {
           if (cfg.topicSlugs.length === 0) {
-            toast({ title: "Grammar: select topics for mix", variant: "destructive" })
+            toast({ title: t("control.toast.grammarMixTopics"), variant: "destructive" })
             return
           }
           apiSections.grammar = {
@@ -848,7 +890,7 @@ export default function ControlWorkManager({
           }
         } else {
           if (cfg.exerciseSlugs.length === 0 && cfg.topicSlugs.length === 0) {
-            toast({ title: "Grammar: select topics or exercises", variant: "destructive" })
+            toast({ title: t("control.toast.grammarSelect"), variant: "destructive" })
             return
           }
           apiSections.grammar = {
@@ -862,7 +904,7 @@ export default function ControlWorkManager({
         if (cfg.mode === "mix") {
           apiSections.vocabulary = { mode: "mix", mixCount: cfg.mixCount }
         } else if (cfg.deckSlugs.length === 0) {
-          toast({ title: "Vocabulary: select at least one deck", variant: "destructive" })
+          toast({ title: t("control.toast.vocabSelect"), variant: "destructive" })
           return
         } else {
           apiSections.vocabulary = { mode: "manual", deckSlugs: cfg.deckSlugs }
@@ -873,7 +915,7 @@ export default function ControlWorkManager({
 
     const parsedLimit = Number.parseInt(form.timeLimitMinutes, 10)
     if (!form.unlimited && (!Number.isFinite(parsedLimit) || parsedLimit <= 0)) {
-      toast({ title: "Enter a valid time limit", variant: "destructive" })
+      toast({ title: t("homework.toast.validTimeLimit"), variant: "destructive" })
       return
     }
 
@@ -888,7 +930,7 @@ export default function ControlWorkManager({
         sectionOrder: enabledSections,
         sections: apiSections,
       })
-      toast({ title: "Progress test assigned" })
+      toast({ title: t("control.toast.assigned") })
       setShowCreate(false)
       setForm({ title: "", groupId: "", dueDate: defaultDueDate(), unlimited: true, timeLimitMinutes: "45" })
       setSections(
@@ -902,8 +944,8 @@ export default function ControlWorkManager({
       onChanged?.()
     } catch (err) {
       toast({
-        title: "Could not assign",
-        description: err instanceof Error ? err.message : "Try again.",
+        title: t("control.toast.assignFailed"),
+        description: err instanceof Error ? err.message : t("control.toast.tryAgain"),
         variant: "destructive",
       })
     } finally {
@@ -920,7 +962,7 @@ export default function ControlWorkManager({
       await refresh()
       onChanged?.()
     } catch {
-      toast({ title: "Delete failed", variant: "destructive" })
+      toast({ title: t("control.toast.deleteFailed"), variant: "destructive" })
     } finally {
       setDeletingId(null)
     }
@@ -932,33 +974,31 @@ export default function ControlWorkManager({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="text-sm text-slate-600">
-            Assign multi-section unit tests with a custom section order.
-          </p>
+          <p className="text-sm text-slate-600">{t("control.manager.intro")}</p>
         </div>
         <Button onClick={() => setShowCreate(true)} className="bg-slate-900 hover:bg-slate-800">
           <Plus className="h-4 w-4 mr-2" />
-          New progress test
+          {t("control.manager.new")}
         </Button>
       </div>
 
       {items.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-12 text-center">
           <Layers className="mx-auto h-8 w-8 text-slate-400" />
-          <p className="mt-2 font-medium text-slate-900">No progress tests yet</p>
-          <p className="text-sm text-slate-500">Create a unit test for a group.</p>
+          <p className="mt-2 font-medium text-slate-900">{t("control.manager.emptyTitle")}</p>
+          <p className="text-sm text-slate-500">{t("control.manager.emptyHint")}</p>
         </div>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-slate-200 text-left text-[11px] uppercase tracking-wider text-slate-500">
-                <th className="py-3 px-3 font-semibold">Assigned by</th>
-                <th className="py-3 px-3 font-semibold">Title</th>
-                <th className="py-3 px-3 font-semibold">Group</th>
-                <th className="py-3 px-3 font-semibold">Sections</th>
-                <th className="py-3 px-3 font-semibold">Due</th>
-                <th className="py-3 px-3 font-semibold">Progress</th>
+                <th className="py-3 px-3 font-semibold">{t("control.table.assignedBy")}</th>
+                <th className="py-3 px-3 font-semibold">{t("control.table.title")}</th>
+                <th className="py-3 px-3 font-semibold">{t("control.table.group")}</th>
+                <th className="py-3 px-3 font-semibold">{t("control.table.sections")}</th>
+                <th className="py-3 px-3 font-semibold">{t("control.table.due")}</th>
+                <th className="py-3 px-3 font-semibold">{t("control.table.progress")}</th>
                 <th className="py-3 px-3 w-16"></th>
               </tr>
             </thead>
@@ -980,9 +1020,13 @@ export default function ControlWorkManager({
                       aria-expanded={isExpanded}
                       onClick={() => toggleExpanded(cw.id)}
                     >
-                      <td className="py-3 px-3 text-slate-700">{cw.createdBy || "—"}</td>
+                      <td className="py-3 px-3 text-slate-700">
+                        {cw.createdBy || t("homework.common.emDash")}
+                      </td>
                       <td className="py-3 px-3 font-medium text-slate-900">{cw.title}</td>
-                      <td className="py-3 px-3 text-slate-600">{group?.name ?? "—"}</td>
+                      <td className="py-3 px-3 text-slate-600">
+                        {group?.name ?? t("homework.common.emDash")}
+                      </td>
                       <td className="py-3 px-3">
                         <span className="inline-flex flex-wrap gap-1">
                           {uniqueSectionSubjects(cw.steps).map((subject) => (
@@ -1052,28 +1096,26 @@ export default function ControlWorkManager({
       >
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
-            <DialogTitle>New progress test</DialogTitle>
-            <DialogDescription>
-              Build a unit test: enable sections, set their order, pick topics manually or use Mix.
-            </DialogDescription>
+            <DialogTitle>{t("control.create.title")}</DialogTitle>
+            <DialogDescription>{t("control.create.description")}</DialogDescription>
           </DialogHeader>
 
           <div className="space-y-4 py-2">
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="sm:col-span-2">
-                <Label>Title</Label>
+                <Label>{t("control.create.titleLabel")}</Label>
                 <Input
                   value={form.title}
                   onChange={(e) => setForm((p) => ({ ...p, title: e.target.value }))}
-                  placeholder="Unit 3 — Mid-term check"
+                  placeholder={t("control.create.titlePlaceholder")}
                   className="mt-1"
                 />
               </div>
               <div>
-                <Label>Group</Label>
+                <Label>{t("control.create.group")}</Label>
                 <Select value={form.groupId} onValueChange={(v) => setForm((p) => ({ ...p, groupId: v }))}>
                   <SelectTrigger className="mt-1">
-                    <SelectValue placeholder="Select group" />
+                    <SelectValue placeholder={t("control.create.selectGroup")} />
                   </SelectTrigger>
                   <SelectContent>
                     {assignableGroups.map((g) => (
@@ -1085,7 +1127,7 @@ export default function ControlWorkManager({
                 </Select>
               </div>
               <div>
-                <Label>Due date</Label>
+                <Label>{t("control.create.dueDate")}</Label>
                 <Input
                   type="date"
                   value={form.dueDate}
@@ -1099,7 +1141,7 @@ export default function ControlWorkManager({
                     checked={form.unlimited}
                     onCheckedChange={(c) => setForm((p) => ({ ...p, unlimited: c === true }))}
                   />
-                  Unlimited time
+                  {t("control.create.unlimitedTime")}
                 </label>
                 {!form.unlimited && (
                   <div className="flex items-center gap-2">
@@ -1110,7 +1152,7 @@ export default function ControlWorkManager({
                       onChange={(e) => setForm((p) => ({ ...p, timeLimitMinutes: e.target.value }))}
                       className="w-24"
                     />
-                    <span className="text-sm text-slate-500">min total</span>
+                    <span className="text-sm text-slate-500">{t("control.create.minTotal")}</span>
                   </div>
                 )}
               </div>
@@ -1118,11 +1160,9 @@ export default function ControlWorkManager({
 
             <div>
               <Label className="text-xs uppercase tracking-wider text-slate-500">
-                Section order
+                {t("control.create.sectionOrder")}
               </Label>
-              <p className="mt-1 text-xs text-slate-500">
-                Drag sections to reorder. Students complete enabled sections top to bottom.
-              </p>
+              <p className="mt-1 text-xs text-slate-500">{t("control.create.sectionOrderHint")}</p>
               <DndContext
                 sensors={sectionSensors}
                 collisionDetection={closestCenter}
@@ -1162,7 +1202,7 @@ export default function ControlWorkManager({
                               variant={cfg.mode === "manual" ? "default" : "outline"}
                               onClick={() => patchSection("grammar", { mode: "manual" })}
                             >
-                              Manual
+                              {t("control.create.manual")}
                             </Button>
                             <Button
                               type="button"
@@ -1171,7 +1211,7 @@ export default function ControlWorkManager({
                               onClick={() => patchSection("grammar", { mode: "mix" })}
                             >
                               <Shuffle className="h-3.5 w-3.5 mr-1" />
-                              Mix
+                              {t("control.create.mix")}
                             </Button>
                             {cfg.mode === "mix" && (
                               <Input
@@ -1189,11 +1229,11 @@ export default function ControlWorkManager({
                             )}
                             {cfg.mode === "mix" && (
                               <Button type="button" size="sm" variant="secondary" onClick={() => applyMix("grammar")}>
-                                Apply mix
+                                {t("control.create.applyMix")}
                               </Button>
                             )}
                           </div>
-                          <p className="text-[11px] text-slate-500">Topics</p>
+                          <p className="text-[11px] text-slate-500">{t("control.create.topics")}</p>
                           <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
                             {grammarTopics.map((t) => (
                               <button
@@ -1213,7 +1253,7 @@ export default function ControlWorkManager({
                           </div>
                           {cfg.mode === "manual" && cfg.topicSlugs.length > 0 && (
                             <>
-                              <p className="text-[11px] text-slate-500">Exercises</p>
+                              <p className="text-[11px] text-slate-500">{t("control.create.exercises")}</p>
                               <div className="max-h-32 space-y-1 overflow-y-auto rounded-lg border border-slate-100 p-2">
                                 {topicExercises.map((ex) => (
                                   <label
@@ -1242,7 +1282,7 @@ export default function ControlWorkManager({
                               variant={cfg.mode === "manual" ? "default" : "outline"}
                               onClick={() => patchSection("vocabulary", { mode: "manual" })}
                             >
-                              Manual
+                              {t("control.create.manual")}
                             </Button>
                             <Button
                               type="button"
@@ -1251,7 +1291,7 @@ export default function ControlWorkManager({
                               onClick={() => patchSection("vocabulary", { mode: "mix" })}
                             >
                               <Shuffle className="h-3.5 w-3.5 mr-1" />
-                              Mix
+                              {t("control.create.mix")}
                             </Button>
                             {cfg.mode === "mix" && (
                               <>
@@ -1268,7 +1308,7 @@ export default function ControlWorkManager({
                                   className="h-8 w-16"
                                 />
                                 <Button type="button" size="sm" variant="secondary" onClick={() => applyMix("vocabulary")}>
-                                  Apply mix
+                                  {t("control.create.applyMix")}
                                 </Button>
                               </>
                             )}
@@ -1304,18 +1344,18 @@ export default function ControlWorkManager({
 
             {enabledSections.length > 0 && (
               <div className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
-                <span className="font-semibold text-slate-800">Preview order: </span>
-                {enabledSections.map((s) => SECTION_META[s].label).join(" → ")}
+                <span className="font-semibold text-slate-800">{t("control.create.previewOrder")} </span>
+                {enabledSections.map((s) => sectionLabel(t, s)).join(" → ")}
               </div>
             )}
           </div>
 
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowCreate(false)}>
-              Cancel
+              {t("common.cancel")}
             </Button>
             <Button onClick={() => void submit()} loading={assigning}>
-              Assign to group
+              {t("control.create.assignToGroup")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1324,14 +1364,11 @@ export default function ControlWorkManager({
       <ConfirmDialog
         open={!!pendingDelete}
         onOpenChange={(open) => !open && setPendingDelete(null)}
-        title="Delete this progress test?"
+        title={t("control.confirm.deleteTitle")}
         description={
-          pendingDelete && (
-            <>
-              This will permanently remove{" "}
-              <span className="font-semibold text-foreground">{pendingDelete.title}</span>.
-            </>
-          )
+          pendingDelete
+            ? t("control.confirm.deleteDesc", { title: pendingDelete.title })
+            : undefined
         }
         onConfirm={confirmDelete}
         loading={!!pendingDelete && deletingId === pendingDelete.id}

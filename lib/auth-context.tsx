@@ -1,6 +1,6 @@
 "use client"
 
-import { createContext, useContext, useState, useEffect, type ReactNode } from "react"
+import { createContext, useCallback, useContext, useState, useEffect, type ReactNode } from "react"
 import { authApi, type AuthUser, type OrgStatus } from "./api"
 import { setTokens, clearTokens, getAccessToken } from "./api-client"
 
@@ -56,6 +56,11 @@ interface User {
   name: string
   type: UserType
   isPremium: boolean
+  locale?: "uz" | "ru" | "en"
+  role?: AuthUser["role"]
+  teaches?: boolean
+  permissions?: string[]
+  legacyPermissions?: string[]
   testHistory: TestResult[]
   completedSections: {
     reading: boolean
@@ -70,6 +75,7 @@ interface AuthContextType {
   login: (login: string, password: string) => Promise<User>
   register: (email: string, password: string, name: string) => Promise<User>
   logout: () => void
+  refreshUser: () => Promise<void>
   isLoading: boolean
 }
 
@@ -83,6 +89,11 @@ function toUser(u: AuthUser): User {
     name: u.name,
     type: u.type,
     isPremium: u.isPremium,
+    locale: u.locale,
+    role: u.role ?? null,
+    teaches: u.teaches,
+    permissions: u.permissions ?? [],
+    legacyPermissions: u.legacyPermissions ?? [],
     testHistory: [],
     completedSections: { reading: true, listening: true, writing: true },
   }
@@ -92,6 +103,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [orgStatus, setOrgStatus] = useState<OrgStatus>(null)
   const [isLoading, setIsLoading] = useState(true)
+
+  const refreshUser = useCallback(async () => {
+    if (!getAccessToken()) {
+      setUser(null)
+      setOrgStatus(null)
+      return
+    }
+    const { user: u, orgStatus: status } = await authApi.me()
+    setUser(toUser(u))
+    setOrgStatus(status ?? null)
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -143,7 +165,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, orgStatus, login, register, logout, isLoading }}>
+    <AuthContext.Provider
+      value={{ user, orgStatus, login, register, logout, refreshUser, isLoading }}
+    >
       {children}
     </AuthContext.Provider>
   )

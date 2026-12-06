@@ -5,6 +5,7 @@ import { AlertTriangle, Info, Megaphone, Wrench, X } from "lucide-react"
 import type { OrgAnnouncement } from "@/lib/api"
 import { getOrgBanner, peekOrgBanner } from "@/lib/org-banner-cache"
 import { cn } from "@/lib/utils"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 
 const SEVERITY_STYLES: Record<
   OrgAnnouncement["severity"],
@@ -32,6 +33,7 @@ function writeDismissed(ids: Set<string>) {
 }
 
 export const OrgNewsBanner = memo(function OrgNewsBanner() {
+  const { t } = useI18n()
   const [items, setItems] = useState<OrgAnnouncement[]>(() => peekOrgBanner() ?? [])
   const [dismissed, setDismissed] = useState<Set<string>>(() => readDismissed())
 
@@ -77,7 +79,7 @@ export const OrgNewsBanner = memo(function OrgNewsBanner() {
               <p className="flex items-center gap-2 text-sm font-semibold">
                 {item.type === "maintenance" ? (
                   <span className="rounded bg-white/20 px-1.5 py-0.5 text-[10px] uppercase tracking-wide">
-                    Maintenance
+                    {t("org.maintenance")}
                   </span>
                 ) : (
                   <Megaphone className="h-3.5 w-3.5 opacity-80" />
@@ -90,7 +92,7 @@ export const OrgNewsBanner = memo(function OrgNewsBanner() {
               type="button"
               onClick={() => dismiss(item.id)}
               className="shrink-0 rounded p-1 text-white/80 hover:bg-white/10 hover:text-white"
-              aria-label="Dismiss"
+              aria-label={t("org.dismiss")}
             >
               <X className="h-4 w-4" />
             </button>

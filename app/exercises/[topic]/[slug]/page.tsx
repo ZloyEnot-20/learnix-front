@@ -34,6 +34,7 @@ import { resolveQuestionType } from "@/lib/grammar-question-types"
 import { homeworkApi, analyticsApi } from "@/lib/api"
 import { useAuth } from "@/lib/auth-context"
 import { cn } from "@/lib/utils"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 import SpeakingRunner from "@/components/exercises/speaking-runner"
 
 /** Normalized review item shared between exercise types. */
@@ -43,6 +44,15 @@ interface ReviewItem {
   userAnswer: string
   correctAnswer: string
   explanation?: string
+}
+
+function ExerciseLoadingFallback() {
+  const { t } = useI18n()
+  return (
+    <div className="min-h-screen bg-slate-50 flex items-center justify-center text-slate-500 text-sm">
+      {t("appExercises.loading")}
+    </div>
+  )
 }
 
 export default function ExerciseRunnerPage() {
@@ -2089,14 +2099,15 @@ function ProgressBar({
   correctCount: number
   progressPct: number
 }) {
+  const { t } = useI18n()
   return (
     <>
       <div className="flex items-center justify-between text-sm">
         <p className="font-medium text-slate-900">
-          Question {index + 1} of {total}
+          {t("appExercises.questionOf", { n: index + 1, total })}
         </p>
         <p className="text-slate-500">
-          <span className="font-semibold text-slate-900 tabular-nums">{correctCount}</span> correct so far
+          {t("appExercises.correctSoFar", { n: correctCount })}
         </p>
       </div>
       <div className="h-1 w-full overflow-hidden rounded-full bg-slate-200">
@@ -2118,6 +2129,7 @@ function HintRow({
   setShowHint: (fn: (v: boolean) => boolean) => void
   hint?: string
 }) {
+  const { t } = useI18n()
   return (
     <div className="flex flex-wrap items-center gap-2">
       <button
@@ -2131,7 +2143,7 @@ function HintRow({
         )}
       >
         <Lightbulb className="h-3.5 w-3.5" />
-        hint
+        {t("appExercises.hint")}
         <ChevronRight
           className={cn("h-3.5 w-3.5 transition-transform", showHint && "rotate-90")}
         />
@@ -2154,6 +2166,7 @@ function FeedbackBox({
   correctAnswer: string
   explanation?: string
 }) {
+  const { t } = useI18n()
   return (
     <div
       className={cn(
@@ -2167,12 +2180,12 @@ function FeedbackBox({
         {correct ? (
           <>
             <CheckCircle2 className="h-4 w-4" />
-            Correct!
+            {t("appExercises.correctBang")}
           </>
         ) : (
           <>
             <XCircle className="h-4 w-4" />
-            Not quite — correct answer:{" "}
+            {t("appExercises.notQuite")}
             <span className="font-bold">{correctAnswer}</span>
           </>
         )}
@@ -2197,6 +2210,7 @@ function ActionRow({
   onCheck: () => void
   onNext: () => void
 }) {
+  const { t } = useI18n()
   return (
     <div className="flex items-center justify-center pt-1">
       {result === "idle" ? (
@@ -2205,11 +2219,11 @@ function ActionRow({
           disabled={!canCheck}
           className="bg-blue-500 hover:bg-blue-600 disabled:bg-blue-200 disabled:text-white disabled:opacity-100"
         >
-          Check Answer
+          {t("appExercises.checkAnswer")}
         </Button>
       ) : (
         <Button onClick={onNext} className="gap-1.5 bg-blue-500 hover:bg-blue-600 text-white">
-          {isLast ? "See results" : "Next question"}
+          {isLast ? t("appExercises.seeResults") : t("appExercises.nextQuestion")}
           <ArrowRight className="h-4 w-4" />
         </Button>
       )}
@@ -2240,6 +2254,7 @@ function ResultsScreen({
   studentId?: string
   timedOut?: boolean
 }) {
+  const { t } = useI18n()
   const elapsedMs = (finishedAt ?? Date.now()) - startedAt
   const minutes = Math.max(1, Math.round(elapsedMs / 60000))
   const answeredCount = correctCount + mistakes.length
@@ -2308,24 +2323,25 @@ function ResultsScreen({
                 <div className="flex h-14 w-14 items-center justify-center rounded-full bg-rose-100 text-rose-700">
                   <TimerIcon className="h-7 w-7" />
                 </div>
-                <h2 className="text-2xl font-bold text-slate-900">Time&apos;s up!</h2>
+                <h2 className="text-2xl font-bold text-slate-900">{t("appExercises.timesUp")}</h2>
                 <p className="text-sm text-slate-500">
-                  You ran out of time before finishing. This attempt is marked as failed due to
-                  the time limit
-                  {unanswered > 0
-                    ? ` — ${unanswered} question${unanswered === 1 ? "" : "s"} left unanswered.`
-                    : "."}
+                  {t("appExercises.timesUpHint", {
+                    tail:
+                      unanswered > 0
+                        ? t("appExercises.unansweredTail", { n: unanswered })
+                        : ".",
+                  })}
                 </p>
                 <div className="mt-2 grid grid-cols-3 gap-3 w-full max-w-md">
-                  <SummaryStat icon={Target} label="Answered" value={`${answeredCount}/${total}`} />
-                  <SummaryStat icon={CheckCircle2} label="Correct" value={`${correctCount}`} />
-                  <SummaryStat icon={Clock} label="Time" value={`${minutes} min`} />
+                  <SummaryStat icon={Target} label={t("appExercises.answered")} value={`${answeredCount}/${total}`} />
+                  <SummaryStat icon={CheckCircle2} label={t("appExercises.correct")} value={`${correctCount}`} />
+                  <SummaryStat icon={Clock} label={t("appExercises.time")} value={t("appExercises.timeMin", { n: minutes })} />
                 </div>
                 <div className="mt-4 flex items-center justify-center">
                   <Link href="/dashboard">
                     <Button className="gap-1.5 bg-blue-500 hover:bg-blue-600 text-white">
                       <ArrowLeft className="h-4 w-4" />
-                      Back to main menu
+                      {t("appExercises.backMain")}
                     </Button>
                   </Link>
                 </div>
@@ -2356,23 +2372,23 @@ function ResultsScreen({
                 {passed ? <CheckCircle2 className="h-7 w-7" /> : <XCircle className="h-7 w-7" />}
               </div>
               <h2 className="text-2xl font-bold text-slate-900">
-                {passed ? "Well done!" : "Almost there"}
+                {passed ? t("appExercises.wellDone") : t("appExercises.almostThere")}
               </h2>
               <p className="text-sm text-slate-500">
                 {passed
-                  ? `You reached the passing score of ${exercise.passingScore}/${total}.`
-                  : `You needed ${exercise.passingScore}/${total} to pass. Try again to improve.`}
+                  ? t("appExercises.passedHint", { pass: exercise.passingScore, total })
+                  : t("appExercises.failedHint", { pass: exercise.passingScore, total })}
               </p>
               <div className="mt-2 grid grid-cols-3 gap-3 w-full max-w-md">
-                <SummaryStat icon={Target} label="Score" value={`${correctCount}/${total}`} />
-                <SummaryStat icon={Sparkles} label="Accuracy" value={`${scorePct}%`} />
-                <SummaryStat icon={Clock} label="Time" value={`${minutes} min`} />
+                <SummaryStat icon={Target} label={t("appExercises.score")} value={`${correctCount}/${total}`} />
+                <SummaryStat icon={Sparkles} label={t("profile.accuracy")} value={`${scorePct}%`} />
+                <SummaryStat icon={Clock} label={t("appExercises.time")} value={t("appExercises.timeMin", { n: minutes })} />
               </div>
               <div className="mt-4 flex items-center justify-center">
                 <Link href="/dashboard">
                   <Button className="gap-1.5 bg-blue-500 hover:bg-blue-600 text-white">
                     <ArrowLeft className="h-4 w-4" />
-                    Back to main menu
+                    {t("appExercises.backMain")}
                   </Button>
                 </Link>
               </div>
@@ -2397,6 +2413,7 @@ function ExerciseHeader({
   secondsLeft?: number | null
   hideBack?: boolean
 }) {
+  const { t } = useI18n()
   return (
     <div className="bg-white border-b border-slate-200">
       <div className="max-w-3xl mx-auto px-4 sm:px-6 py-5">
@@ -2410,7 +2427,7 @@ function ExerciseHeader({
                 className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-900"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
-                Back to topic
+                {t("appExercises.backToTopic")}
               </Link>
             )}
             {secondsLeft != null && <TimerBadge secondsLeft={secondsLeft} />}
@@ -2420,10 +2437,11 @@ function ExerciseHeader({
         <p className="mt-1 text-sm text-slate-500">{exercise.description}</p>
         <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-slate-500">
           <span>
-            Level: <span className="font-semibold text-slate-700">{exercise.level}</span>
+            {t("appExercises.levelLabel")}{" "}
+            <span className="font-semibold text-slate-700">{exercise.level}</span>
           </span>
           <span>
-            Questions:{" "}
+            {t("appExercises.questionsLabel")}{" "}
             <span className="font-semibold text-slate-700">{exercise.totalQuestions}</span>
           </span>
         </div>
@@ -2433,6 +2451,7 @@ function ExerciseHeader({
 }
 
 function TimerBadge({ secondsLeft }: { secondsLeft: number }) {
+  const { t } = useI18n()
   const mm = Math.floor(Math.max(secondsLeft, 0) / 60)
   const ss = Math.max(secondsLeft, 0) % 60
   const low = secondsLeft <= 60
@@ -2449,7 +2468,7 @@ function TimerBadge({ secondsLeft }: { secondsLeft: number }) {
       )}
     >
       <TimerIcon className="h-5 w-5" />
-      {out ? "Time's up" : `${mm}:${String(ss).padStart(2, "0")}`}
+      {out ? t("appExercises.timesUpShort") : `${mm}:${String(ss).padStart(2, "0")}`}
     </span>
   )
 }
@@ -2515,14 +2534,15 @@ function SummaryStat({
 }
 
 function MistakesReview({ mistakes, total }: { mistakes: ReviewItem[]; total: number }) {
+  const { t } = useI18n()
   if (mistakes.length === 0) return null
   return (
     <Card className="mt-4">
       <CardContent className="pt-6 pb-6 space-y-3">
         <div className="flex items-baseline gap-2">
-          <h3 className="text-base font-semibold text-slate-900">Review mistakes</h3>
+          <h3 className="text-base font-semibold text-slate-900">{t("appExercises.reviewMistakes")}</h3>
           <span className="text-xs text-slate-500">
-            {mistakes.length} of {total} question{total === 1 ? "" : "s"}
+            {t("appExercises.ofQuestions", { n: mistakes.length, total })}
           </span>
         </div>
         <ul className="space-y-2.5">
@@ -2532,19 +2552,20 @@ function MistakesReview({ mistakes, total }: { mistakes: ReviewItem[]; total: nu
                 <XCircle className="h-5 w-5 shrink-0 text-rose-500" aria-hidden />
                 <div className="min-w-0 space-y-1">
                   <p className="font-medium text-slate-900 leading-snug">
-                    Question {a.id}:{" "}
+                    {t("appExercises.questionPrompt", { id: a.id })}{" "}
                     <span className="font-normal">&ldquo;{a.prompt}&rdquo;</span>
                   </p>
                   <p className="text-sm text-rose-600">
-                    Your answer:{" "}
+                    {t("appExercises.yourAnswer")}{" "}
                     <span className="font-medium">&ldquo;{a.userAnswer || "—"}&rdquo;</span>
                   </p>
                   <p className="text-sm text-emerald-700">
-                    Correct: <span className="font-medium">&ldquo;{a.correctAnswer}&rdquo;</span>
+                    {t("appExercises.correctLabel")}{" "}
+                    <span className="font-medium">&ldquo;{a.correctAnswer}&rdquo;</span>
                   </p>
                   {a.explanation && (
                     <p className="text-sm text-slate-700">
-                      <span className="font-semibold">Why:</span> {a.explanation}
+                      <span className="font-semibold">{t("appExercises.why")}</span> {a.explanation}
                     </p>
                   )}
                 </div>

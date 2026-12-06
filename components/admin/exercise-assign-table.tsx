@@ -14,6 +14,7 @@ import {
 import { TableCardSkeleton } from "@/components/admin/skeletons"
 import { Eye, UserPlus } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 
 export type AssignableExercisePayload = {
   id: string
@@ -58,9 +59,10 @@ export function ExerciseAssignTable({
   onSelectionChange,
   onBulkAssign,
   onPreview,
-  emptyMessage = "No exercises found.",
+  emptyMessage,
   levelBadgeClass,
 }: ExerciseAssignTableProps) {
+  const { t } = useI18n()
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds])
   const allSelected = rows.length > 0 && rows.every((r) => selectedSet.has(r.id))
   const someSelected = rows.some((r) => selectedSet.has(r.id))
@@ -88,7 +90,7 @@ export function ExerciseAssignTable({
   if (rows.length === 0) {
     return (
       <div className="rounded-xl border border-dashed border-slate-200 bg-white px-4 py-12 text-center">
-        <p className="text-sm text-slate-500">{emptyMessage}</p>
+        <p className="text-sm text-slate-500">{emptyMessage ?? t("exercises.table.empty")}</p>
       </div>
     )
   }
@@ -100,8 +102,8 @@ export function ExerciseAssignTable({
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <span className="font-medium text-slate-700">
               {selectedIds.length > 0
-                ? `${selectedIds.length} selected`
-                : "Select exercises to assign"}
+                ? t("exercises.table.selectedCount", { n: selectedIds.length })
+                : t("exercises.table.selectHint")}
             </span>
             <span className="text-slate-300">·</span>
             <button
@@ -110,7 +112,7 @@ export function ExerciseAssignTable({
               disabled={allSelected}
               className="text-xs font-medium text-slate-600 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40"
             >
-              Select all
+              {t("exercises.table.selectAll")}
             </button>
             <span className="text-slate-300">·</span>
             <button
@@ -119,7 +121,7 @@ export function ExerciseAssignTable({
               disabled={!someSelected}
               className="text-xs font-medium text-slate-600 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40"
             >
-              Clear
+              {t("exercises.table.clear")}
             </button>
           </div>
           <Button
@@ -129,7 +131,7 @@ export function ExerciseAssignTable({
             className="gap-1.5 bg-blue-500 text-white hover:bg-blue-600"
           >
             <UserPlus className="h-4 w-4" />
-            Assign to group
+            {t("exercises.assignToGroup")}
             {selectedIds.length > 0 ? ` (${selectedIds.length})` : ""}
           </Button>
         </div>
@@ -147,17 +149,23 @@ export function ExerciseAssignTable({
                       if (checked) selectAll()
                       else clearSelection()
                     }}
-                    aria-label="Select all"
+                    aria-label={t("exercises.table.selectAll")}
                   />
                 </TableHead>
               )}
-              <TableHead>Title</TableHead>
-              <TableHead className="hidden md:table-cell">Details</TableHead>
-              <TableHead className="hidden sm:table-cell">Level</TableHead>
-              <TableHead className="hidden lg:table-cell text-right">Questions</TableHead>
-              <TableHead className="hidden lg:table-cell text-right">Time</TableHead>
-              <TableHead className="hidden xl:table-cell">Difficulty</TableHead>
-              {onPreview && <TableHead className="w-20 text-right pr-4">Actions</TableHead>}
+              <TableHead>{t("exercises.table.title")}</TableHead>
+              <TableHead className="hidden md:table-cell">{t("exercises.table.details")}</TableHead>
+              <TableHead className="hidden sm:table-cell">{t("exercises.table.level")}</TableHead>
+              <TableHead className="hidden lg:table-cell text-right">
+                {t("exercises.table.questions")}
+              </TableHead>
+              <TableHead className="hidden lg:table-cell text-right">
+                {t("exercises.table.time")}
+              </TableHead>
+              <TableHead className="hidden xl:table-cell">{t("exercises.table.difficulty")}</TableHead>
+              {onPreview && (
+                <TableHead className="w-20 text-right pr-4">{t("exercises.table.actions")}</TableHead>
+              )}
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -171,18 +179,14 @@ export function ExerciseAssignTable({
                     canAssign && "cursor-pointer",
                     selected ? "bg-blue-50/40" : canAssign && "hover:bg-slate-50/80",
                   )}
-                  onClick={
-                    canAssign
-                      ? () => toggleRow(row.id)
-                      : undefined
-                  }
+                  onClick={canAssign ? () => toggleRow(row.id) : undefined}
                 >
                   {canAssign && (
                     <TableCell className="pl-4" onClick={(e) => e.stopPropagation()}>
                       <Checkbox
                         checked={selected}
                         onCheckedChange={() => toggleRow(row.id)}
-                        aria-label={`Select ${row.title}`}
+                        aria-label={t("exercises.table.selectRow", { title: row.title })}
                       />
                     </TableCell>
                   )}
@@ -241,7 +245,9 @@ export function ExerciseAssignTable({
                     {row.questionCount != null ? row.questionCount : "—"}
                   </TableCell>
                   <TableCell className="hidden lg:table-cell text-right tabular-nums text-slate-600">
-                    {row.timeMinutes != null ? `${row.timeMinutes} min` : "—"}
+                    {row.timeMinutes != null
+                      ? t("exercises.minShort", { n: row.timeMinutes })
+                      : "—"}
                   </TableCell>
                   <TableCell className="hidden xl:table-cell">
                     {row.difficulty ? (
@@ -269,7 +275,7 @@ export function ExerciseAssignTable({
                         className="h-8 gap-1.5 px-2.5 bg-sky-500 text-white shadow-sm hover:bg-sky-600"
                       >
                         <Eye className="h-4 w-4" />
-                        <span className="sr-only sm:not-sr-only">Preview</span>
+                        <span className="sr-only sm:not-sr-only">{t("exercises.preview")}</span>
                       </Button>
                     </TableCell>
                   )}

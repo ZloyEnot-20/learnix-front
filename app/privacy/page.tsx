@@ -1,7 +1,11 @@
 import type { Metadata } from "next"
-import Link from "next/link"
 import { IELTSLogo } from "@/components/ielts-logo"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import {
+  PrivacyPolicyBackLink,
+  PrivacyPolicyHeading,
+  PrivacyPolicySignInLink,
+} from "@/components/privacy-policy-chrome"
 import {
   PRIVACY_POLICY_LAST_UPDATED,
   PRIVACY_POLICY_SECTIONS,
@@ -19,25 +23,17 @@ export default function PrivacyPolicyPage() {
       <header className="border-b bg-white/80 backdrop-blur-sm">
         <div className="mx-auto flex max-w-3xl items-center justify-between px-4 py-4">
           <IELTSLogo />
-          <Link
-            href="/login"
-            className="text-sm font-medium text-primary hover:text-primary/80 transition-colors"
-          >
-            Sign in
-          </Link>
+          <PrivacyPolicySignInLink className="text-sm font-medium text-primary hover:text-primary/80 transition-colors" />
         </div>
       </header>
 
       <main className="mx-auto max-w-3xl px-4 py-8 sm:py-12">
-        <div className="mb-8 space-y-3">
-          <h1 className="text-3xl font-bold tracking-tight text-slate-900">Privacy Policy</h1>
-          <p className="text-sm text-muted-foreground">Last updated: {PRIVACY_POLICY_LAST_UPDATED}</p>
-          <p className="text-base leading-relaxed text-slate-600">
-            Learnix (&quot;we&quot;, &quot;our&quot;, or &quot;us&quot;) respects your privacy. This policy
-            explains what information we collect, how we use it, how we protect it, and the choices
-            available to you — including how to delete your account.
-          </p>
-        </div>
+        <PrivacyPolicyHeading lastUpdated={PRIVACY_POLICY_LAST_UPDATED} />
+        <p className="mb-8 text-base leading-relaxed text-slate-600">
+          Learnix (&quot;we&quot;, &quot;our&quot;, or &quot;us&quot;) respects your privacy. This policy
+          explains what information we collect, how we use it, how we protect it, and the choices
+          available to you — including how to delete your account.
+        </p>
 
         <div className="space-y-4">
           {PRIVACY_POLICY_SECTIONS.map((section) => (
@@ -60,9 +56,7 @@ export default function PrivacyPolicyPage() {
         </div>
 
         <p className="mt-8 text-center text-sm text-muted-foreground">
-          <Link href="/login" className="text-primary hover:underline">
-            Back to sign in
-          </Link>
+          <PrivacyPolicyBackLink className="text-primary hover:underline" />
         </p>
       </main>
     </div>

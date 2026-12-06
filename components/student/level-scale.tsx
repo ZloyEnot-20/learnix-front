@@ -19,9 +19,11 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog"
 import { cn } from "@/lib/utils"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 
 /** Modal that showcases every tier so each level feels like a prestige goal. */
 function AllLevelsDialog({ currentLevel }: { currentLevel: number }) {
+  const { t } = useI18n()
   const currentTier = tierForLevel(currentLevel)
   return (
     <Dialog>
@@ -30,15 +32,15 @@ function AllLevelsDialog({ currentLevel }: { currentLevel: number }) {
           type="button"
           className="inline-flex items-center gap-0.5 rounded-full px-2 py-1 text-xs font-semibold text-indigo-600 transition-colors hover:bg-indigo-50 hover:text-indigo-700"
         >
-          All levels
+          {t("student.level.allLevels")}
           <ChevronRight className="h-3.5 w-3.5" />
         </button>
       </DialogTrigger>
       <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>All levels</DialogTitle>
+          <DialogTitle>{t("student.level.allLevels")}</DialogTitle>
           <DialogDescription>
-            Each tier is a new milestone. Earn points to unlock the next rank.
+            {t("student.level.allLevelsHint")}
           </DialogDescription>
         </DialogHeader>
         <ol className="mt-2 space-y-3">
@@ -47,8 +49,8 @@ function AllLevelsDialog({ currentLevel }: { currentLevel: number }) {
             const isPassed = currentLevel > tier.maxLevel
             const range =
               tier.maxLevel === tier.minLevel
-                ? `Lvl ${tier.minLevel}`
-                : `Lvl ${tier.minLevel}–${tier.maxLevel}`
+                ? t("common.lvlN", { n: tier.minLevel })
+                : `${t("common.lvlN", { n: tier.minLevel })}–${tier.maxLevel}`
             const isLegend = tier.id === "legend"
             return (
               <li
@@ -81,11 +83,11 @@ function AllLevelsDialog({ currentLevel }: { currentLevel: number }) {
                     </span>
                     {isCurrent && (
                       <span className="rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">
-                        You are here
+                        {t("student.level.youAreHere")}
                       </span>
                     )}
                     {isPassed && (
-                      <Check className="h-4 w-4 text-emerald-500" aria-label="Completed" />
+                      <Check className="h-4 w-4 text-emerald-500" aria-label={t("student.level.completedAria")} />
                     )}
                   </div>
                   <p className="mt-1 text-xs font-medium text-slate-700">{tier.tagline}</p>
@@ -120,6 +122,7 @@ interface LevelScaleProps {
 const CEFR_ORDER = ["A1", "A2", "B1", "B2", "C1", "C2"]
 
 export function LevelScale({ studentId, compact = false, className }: LevelScaleProps) {
+  const { t } = useI18n()
   const [data, setData] = useState<StudentLevel | null>(null)
   const [loading, setLoading] = useState(true)
 
@@ -191,10 +194,13 @@ export function LevelScale({ studentId, compact = false, className }: LevelScale
               {data.tierLabel}
             </span>
             <p className="text-xs text-slate-500">
-              {data.totalPoints.toLocaleString()} pts
+              {t("student.level.pts", { n: data.totalPoints.toLocaleString() })}
               {data.isMaxLevel
-                ? " · Max level reached"
-                : ` · ${data.pointsToNextLevel.toLocaleString()} pts to level ${data.level + 1}`}
+                ? t("student.level.maxReached")
+                : t("student.level.ptsToLevel", {
+                    pts: data.pointsToNextLevel.toLocaleString(),
+                    level: data.level + 1,
+                  })}
             </p>
           </div>
         </div>
@@ -212,7 +218,7 @@ export function LevelScale({ studentId, compact = false, className }: LevelScale
       {!compact && (
         <div className="mt-4">
           <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
-            Unlocked levels
+            {t("student.level.unlocked")}
           </p>
           <div className="mt-2 flex flex-wrap gap-1.5">
             {CEFR_ORDER.map((cefr) => {
@@ -222,7 +228,9 @@ export function LevelScale({ studentId, compact = false, className }: LevelScale
                 <span
                   key={cefr}
                   title={
-                    unlocked ? `${cefr} unlocked` : `Reach level ${required} to unlock ${cefr}`
+                    unlocked
+                      ? t("student.level.cefrUnlocked", { cefr })
+                      : t("student.level.reachToUnlock", { n: required, cefr })
                   }
                   className={cn(
                     "inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold",
@@ -233,7 +241,9 @@ export function LevelScale({ studentId, compact = false, className }: LevelScale
                 >
                   {!unlocked && <Lock className="h-3 w-3" />}
                   {cefr}
-                  {!unlocked && <span className="font-normal">· Lvl {required}</span>}
+                  {!unlocked && (
+                    <span className="font-normal">· {t("common.lvlN", { n: required })}</span>
+                  )}
                 </span>
               )
             })}

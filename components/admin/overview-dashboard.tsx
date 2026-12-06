@@ -17,15 +17,11 @@ import {
   AlertTriangle,
   BookOpen,
   CalendarClock,
-  CalendarDays,
   CheckCircle2,
-  ClipboardCheck,
   ClipboardList,
   Coins,
-  Layers,
   TrendingUp,
   Users,
-  Wallet,
 } from "lucide-react"
 import type {
   Group,
@@ -36,10 +32,12 @@ import type {
 } from "@/lib/admin-storage"
 import { useAdminData } from "@/lib/admin-data-context"
 import { StatCardsSkeleton, TableCardSkeleton } from "./skeletons"
-import { homeworkApi, paymentsApi } from "@/lib/api"
+import { DashboardKpiBoard, type MetricSnapshot } from "./dashboard-kpi-board"
+import { adminApi, homeworkApi, paymentsApi, type AdminDashboardStats } from "@/lib/api"
 import { cn, formatMoney } from "@/lib/utils"
 import { TeacherLessonsCalendar } from "./teacher-lessons-calendar"
 import { groupToLessonSchedule, todayDateString, upcomingScheduledLessons } from "@/lib/lesson-schedule"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 
 interface Props {
   refreshKey?: number
@@ -57,29 +55,36 @@ export default function OverviewDashboard({
   variant = "admin",
 }: Props) {
   const isTeacher = variant === "teacher"
+  const { t, formatMoney: fmtMoney } = useI18n()
   const { students, groups } = useAdminData()
   const [homework, setHomework] = useState<HomeworkAssignment[]>([])
   const [submissions, setSubmissions] = useState<HomeworkSubmission[]>([])
   const [payments, setPayments] = useState<Payment[]>([])
+  const [platformStats, setPlatformStats] = useState<AdminDashboardStats | null>(null)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     let cancelled = false
-    const requests: [Promise<{ assignments: HomeworkAssignment[]; records: HomeworkSubmission[] }>, Promise<Payment[]>?] = [
-      homeworkApi.check(),
-    ]
+    setLoading(true)
+    const tasks: Promise<unknown>[] = [homeworkApi.check()]
     if (!isTeacher) {
-      requests.push(paymentsApi.list())
+      tasks.push(paymentsApi.list())
+      tasks.push(adminApi.dashboard().catch(() => null))
     }
 
-    Promise.all(requests)
+    Promise.all(tasks)
       .then((results) => {
         if (cancelled) return
-        const [check, p] = results
+        const check = results[0] as { assignments: HomeworkAssignment[]; records: HomeworkSubmission[] }
         setHomework(check.assignments)
         setSubmissions(check.records)
-        if (p) setPayments(p)
-        else setPayments([])
+        if (!isTeacher) {
+          setPayments((results[1] as Payment[]) ?? [])
+          setPlatformStats((results[2] as AdminDashboardStats | null) ?? null)
+        } else {
+          setPayments([])
+          setPlatformStats(null)
+        }
       })
       .catch(() => {})
       .finally(() => {
@@ -201,22 +206,104 @@ export default function OverviewDashboard({
   }, [groupsWithSchedule])
 
   const submissionPieData = [
-    { name: "Pending", value: submissionStats.pending, color: "#cbd5e1" },
-    { name: "In progress", value: submissionStats.in_progress, color: "#fbbf24" },
-    { name: "Submitted", value: submissionStats.submitted, color: "#60a5fa" },
-    { name: "Graded", value: submissionStats.graded, color: "#34d399" },
+    { name: t("dash.pending"), value: submissionStats.pending, color: "#cbd5e1" },
+    { name: t("dash.inProgress"), value: submissionStats.in_progress, color: "#fbbf24" },
+    { name: t("dash.submitted"), value: submissionStats.submitted, color: "#60a5fa" },
+    { name: t("dash.graded"), value: submissionStats.graded, color: "#34d399" },
   ].filter((d) => d.value > 0)
 
   const paymentPieData = [
-    { name: "Collected", value: paymentStats.collected, color: "#34d399" },
-    { name: "Pending", value: paymentStats.pending, color: "#fbbf24" },
-    { name: "Overdue", value: paymentStats.overdue, color: "#fb7185" },
+    { name: t("dash.collected"), value: paymentStats.collected, color: "#34d399" },
+    { name: t("dash.pending"), value: paymentStats.pending, color: "#fbbf24" },
+    { name: t("dash.overdue"), value: paymentStats.overdue, color: "#fb7185" },
   ].filter((d) => d.value > 0)
+
+  const kpiMetrics: MetricSnapshot = useMemo(
+    () => ({
+      revenue30d: {
+        value: fmtMoney(paymentStats.collectedThisMonth),
+        sub: t("dash.subCollectionRate", { rate: paymentStats.rate }),
+        tab: "finance",
+      },
+      newStudentsMonth: {
+        value: studentStats.newThisMonth,
+        sub: t("dash.subInGroups", { n: studentStats.inGroup }),
+        tab: "students",
+      },
+      newStudentsToday: {
+        value: platformStats?.newRegistrationsToday ?? 0,
+        sub: t("dash.subToday"),
+        tab: "students",
+      },
+      overdue: {
+        value: fmtMoney(paymentStats.overdue),
+        sub:
+          paymentStats.overdue > 0 ? t("dash.subNeedsAttention") : t("dash.subAllCaughtUp"),
+        tab: "finance",
+      },
+      students: {
+        value: studentStats.total,
+        sub: t("dash.subInGroups", { n: studentStats.inGroup }),
+        tab: "students",
+      },
+      groups: {
+        value: groupStats.total,
+        sub: t("dash.subAvgPerGroup", { n: groupStats.avgPerGroup }),
+        tab: "groups",
+      },
+      toGrade: {
+        value: submissionStats.needGrading,
+        sub:
+          submissionStats.avgScore !== null
+            ? t("dash.subAvgScore", {
+                score: submissionStats.avgScore,
+                rate: submissionStats.completionRate,
+              })
+            : t("dash.subCompletion", { rate: submissionStats.completionRate }),
+        tab: "homework",
+      },
+      lessonsWeek: {
+        value: lessonsThisWeek,
+        sub:
+          groupsWithSchedule.length > 0
+            ? t("dash.subGroupsScheduled", { n: groupsWithSchedule.length })
+            : t("dash.subNoSchedules"),
+        tab: "groups",
+      },
+      unassigned: {
+        value: studentStats.unassigned,
+        sub: t("dash.subNoGroup"),
+        tab: "students",
+      },
+      completionRate: {
+        value: `${submissionStats.completionRate}%`,
+        sub: t("dash.subSubmissions", { n: submissionStats.total }),
+        tab: "homework",
+      },
+      expectedTotal: {
+        value: fmtMoney(paymentStats.expected),
+        sub: t("dash.subCollectedTotal", { amount: fmtMoney(paymentStats.collected) }),
+        tab: "finance",
+      },
+    }),
+    [
+      paymentStats,
+      studentStats,
+      platformStats,
+      groupStats,
+      submissionStats,
+      lessonsThisWeek,
+      groupsWithSchedule.length,
+      isTeacher,
+      t,
+      fmtMoney,
+    ],
+  )
 
   if (loading) {
     return (
       <div className="space-y-6">
-        <StatCardsSkeleton count={isTeacher ? 4 : 5} />
+        <StatCardsSkeleton count={isTeacher ? 6 : 10} />
         {isTeacher ? (
           <TableCardSkeleton rows={8} columns={3} />
         ) : (
@@ -231,89 +318,11 @@ export default function OverviewDashboard({
 
   return (
     <div className="space-y-6">
-      {/* KPI strip */}
-      <div
-        className={cn(
-          "grid grid-cols-2 gap-4",
-          isTeacher ? "md:grid-cols-4" : "md:grid-cols-3 xl:grid-cols-5",
-        )}
-      >
-        <Kpi
-          icon={Users}
-          label="Students"
-          value={studentStats.total}
-          sub={`${studentStats.inGroup} in groups · +${studentStats.newThisMonth} this month`}
-          accent="bg-blue-50 text-blue-700"
-          onClick={() => onSelectTab?.("students")}
-        />
-        <Kpi
-          icon={Layers}
-          label="Active groups"
-          value={groupStats.total}
-          sub={`avg ${groupStats.avgPerGroup} students / group`}
-          accent="bg-violet-50 text-violet-700"
-          onClick={() => onSelectTab?.("groups")}
-        />
-        {isTeacher ? (
-          <>
-            <Kpi
-              icon={CalendarDays}
-              label="Lessons this week"
-              value={lessonsThisWeek}
-              sub={
-                groupsWithSchedule.length > 0
-                  ? `${groupsWithSchedule.length} group${groupsWithSchedule.length === 1 ? "" : "s"} with schedule`
-                  : "no schedules set"
-              }
-              accent="bg-sky-50 text-sky-700"
-              onClick={() => onSelectTab?.("groups")}
-            />
-            <Kpi
-              icon={ClipboardCheck}
-              label="To grade"
-              value={submissionStats.needGrading}
-              sub={
-                submissionStats.avgScore !== null
-                  ? `avg ${submissionStats.avgScore} · ${submissionStats.completionRate}% completion`
-                  : `${submissionStats.completionRate}% completion`
-              }
-              accent="bg-amber-50 text-amber-700"
-              onClick={() => onSelectTab?.("homework")}
-            />
-          </>
-        ) : (
-          <>
-            <Kpi
-              icon={Wallet}
-              label="Collected (30d)"
-              value={formatMoney(paymentStats.collectedThisMonth)}
-              sub={`${paymentStats.rate}% collection rate`}
-              accent="bg-emerald-50 text-emerald-700"
-              onClick={() => onSelectTab?.("finance")}
-            />
-            <Kpi
-              icon={AlertTriangle}
-              label="Overdue"
-              value={formatMoney(paymentStats.overdue)}
-              sub={paymentStats.overdue > 0 ? "needs attention" : "all caught up"}
-              accent={paymentStats.overdue > 0 ? "bg-rose-50 text-rose-700" : "bg-slate-100 text-slate-700"}
-              onClick={() => onSelectTab?.("finance")}
-            />
-            <Kpi
-              icon={ClipboardCheck}
-              label="To grade"
-              value={submissionStats.needGrading}
-              sub={
-                submissionStats.avgScore !== null
-                  ? `avg ${submissionStats.avgScore} · ${submissionStats.completionRate}% completion`
-                  : `${submissionStats.completionRate}% completion`
-              }
-              accent="bg-amber-50 text-amber-700"
-              onClick={() => onSelectTab?.("homework")}
-            />
-          </>
-        )}
-      </div>
+      <DashboardKpiBoard
+        variant={isTeacher ? "teacher" : "admin"}
+        metrics={kpiMetrics}
+        onSelectTab={onSelectTab}
+      />
 
       {isTeacher && (
         <TeacherLessonsCalendar
@@ -332,14 +341,14 @@ export default function OverviewDashboard({
               <div>
                 <CardTitle className="flex items-center gap-2">
                   <Coins className="h-5 w-5 text-emerald-600" />
-                  Payments breakdown
+                  {t("dash.paymentsBreakdown")}
                 </CardTitle>
                 <CardDescription>
-                  {formatMoney(paymentStats.expected)} expected across all groups
+                  {t("dash.expectedAcross", { amount: formatMoney(paymentStats.expected) })}
                 </CardDescription>
               </div>
               <Badge variant="secondary" className={cn("text-xs", accentChip)}>
-                {paymentStats.rate}% collected
+                {t("dash.pctCollected", { rate: paymentStats.rate })}
               </Badge>
             </div>
           </CardHeader>
@@ -348,7 +357,7 @@ export default function OverviewDashboard({
               <div className="relative h-[180px]">
                 {paymentPieData.length === 0 ? (
                   <div className="flex h-full items-center justify-center text-xs text-slate-400">
-                    No payments yet
+                    {t("dash.noPaymentsYet")}
                   </div>
                 ) : (
                   <ResponsiveContainer width="100%" height="100%">
@@ -377,20 +386,20 @@ export default function OverviewDashboard({
                   </ResponsiveContainer>
                 )}
                 <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-                  <p className="text-[10px] uppercase tracking-wider text-slate-400">Collected</p>
+                  <p className="text-[10px] uppercase tracking-wider text-slate-400">{t("dash.collected")}</p>
                   <p className="text-base font-bold tabular-nums text-slate-900">
                     {paymentStats.rate}%
                   </p>
                 </div>
               </div>
               <div className="space-y-2">
-                <LegendRow color="#34d399" label="Collected" value={formatMoney(paymentStats.collected)} />
-                <LegendRow color="#fbbf24" label="Pending" value={formatMoney(paymentStats.pending)} />
-                <LegendRow color="#fb7185" label="Overdue" value={formatMoney(paymentStats.overdue)} />
+                <LegendRow color="#34d399" label={t("dash.collected")} value={formatMoney(paymentStats.collected)} />
+                <LegendRow color="#fbbf24" label={t("dash.pending")} value={formatMoney(paymentStats.pending)} />
+                <LegendRow color="#fb7185" label={t("dash.overdue")} value={formatMoney(paymentStats.overdue)} />
                 <div className="my-2 h-px bg-slate-100" />
                 <LegendRow
                   color="#0f172a"
-                  label="Expected total"
+                  label={t("dash.expectedTotal")}
                   value={formatMoney(paymentStats.expected)}
                   bold
                 />
@@ -406,14 +415,14 @@ export default function OverviewDashboard({
               <div>
                 <CardTitle className="flex items-center gap-2">
                   <ClipboardList className="h-5 w-5 text-blue-600" />
-                  Homework status
+                  {t("dash.homeworkStatus")}
                 </CardTitle>
                 <CardDescription>
-                  {submissionStats.total} submissions tracked
+                  {t("dash.submissionsTracked", { n: submissionStats.total })}
                 </CardDescription>
               </div>
               <Badge variant="secondary" className="bg-blue-50 text-blue-700 text-xs">
-                {submissionStats.completionRate}% done
+                {t("dash.pctDone", { rate: submissionStats.completionRate })}
               </Badge>
             </div>
           </CardHeader>
@@ -422,7 +431,7 @@ export default function OverviewDashboard({
               <div className="relative h-[180px]">
                 {submissionPieData.length === 0 ? (
                   <div className="flex h-full items-center justify-center text-xs text-slate-400">
-                    No submissions yet
+                    {t("dash.noSubmissionsYet")}
                   </div>
                 ) : (
                   <ResponsiveContainer width="100%" height="100%">
@@ -450,17 +459,17 @@ export default function OverviewDashboard({
                   </ResponsiveContainer>
                 )}
                 <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-                  <p className="text-[10px] uppercase tracking-wider text-slate-400">Avg score</p>
+                  <p className="text-[10px] uppercase tracking-wider text-slate-400">{t("dash.avgScore")}</p>
                   <p className="text-base font-bold tabular-nums text-slate-900">
                     {submissionStats.avgScore !== null ? submissionStats.avgScore : "—"}
                   </p>
                 </div>
               </div>
               <div className="space-y-2">
-                <LegendRow color="#cbd5e1" label="Pending" value={String(submissionStats.pending)} />
-                <LegendRow color="#fbbf24" label="In progress" value={String(submissionStats.in_progress)} />
-                <LegendRow color="#60a5fa" label="Submitted" value={String(submissionStats.submitted)} />
-                <LegendRow color="#34d399" label="Graded" value={String(submissionStats.graded)} />
+                <LegendRow color="#cbd5e1" label={t("dash.pending")} value={String(submissionStats.pending)} />
+                <LegendRow color="#fbbf24" label={t("dash.inProgress")} value={String(submissionStats.in_progress)} />
+                <LegendRow color="#60a5fa" label={t("dash.submitted")} value={String(submissionStats.submitted)} />
+                <LegendRow color="#34d399" label={t("dash.graded")} value={String(submissionStats.graded)} />
               </div>
             </div>
           </CardContent>
@@ -473,20 +482,20 @@ export default function OverviewDashboard({
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <CalendarClock className="h-5 w-5 text-amber-600" />
-              Upcoming deadlines
+              {t("dash.upcomingDeadlines")}
             </CardTitle>
             <CardDescription>
-              Next homework assignments due
+              {t("dash.nextHomeworkDue")}
               {homeworkStats.overdue > 0 && (
                 <span className="ml-1 text-rose-600">
-                  · {homeworkStats.overdue} overdue
+                  {t("dash.overdueCount", { n: homeworkStats.overdue })}
                 </span>
               )}
             </CardDescription>
           </CardHeader>
           <CardContent className="pt-0">
             {upcomingHomework.length === 0 ? (
-              <p className="text-sm text-slate-500">No upcoming deadlines.</p>
+              <p className="text-sm text-slate-500">{t("dash.noUpcomingDeadlines")}</p>
             ) : (
               <ul className="divide-y divide-slate-100">
                 {upcomingHomework.map((h) => {
@@ -501,7 +510,7 @@ export default function OverviewDashboard({
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-medium text-slate-900">{h.title}</p>
                         <p className="truncate text-xs text-slate-500">
-                          {group?.name ?? "Unknown group"} · {h.subject}
+                          {group?.name ?? t("dash.unknownGroup")} · {h.subject}
                         </p>
                       </div>
                       <div className="shrink-0 text-right">
@@ -514,7 +523,11 @@ export default function OverviewDashboard({
                             daysLeft <= 1 ? "text-rose-600" : daysLeft <= 3 ? "text-amber-600" : "text-slate-500",
                           )}
                         >
-                          {daysLeft === 0 ? "today" : daysLeft === 1 ? "1 day" : `${daysLeft} days`}
+                          {daysLeft === 0
+                            ? t("dash.today")
+                            : daysLeft === 1
+                              ? t("dash.oneDay")
+                              : t("dash.nDays", { n: daysLeft })}
                         </p>
                       </div>
                     </li>
@@ -530,19 +543,19 @@ export default function OverviewDashboard({
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <BookOpen className="h-5 w-5 text-violet-600" />
-                Overdue homework
+                {t("dash.overdueHomework")}
               </CardTitle>
               <CardDescription>
                 {homeworkStats.overdue > 0
-                  ? `${homeworkStats.overdue} assignment${homeworkStats.overdue === 1 ? "" : "s"} past due`
-                  : "All deadlines on track"}
+                  ? t("dash.assignmentsPastDue", { n: homeworkStats.overdue })
+                  : t("dash.allDeadlinesOnTrack")}
               </CardDescription>
             </CardHeader>
             <CardContent className="pt-0">
               {homeworkStats.overdue === 0 ? (
                 <div className="flex items-center gap-2 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-700">
                   <CheckCircle2 className="h-4 w-4" />
-                  No overdue assignments right now.
+                  {t("dash.noOverdueAssignments")}
                 </div>
               ) : (
                 <ul className="divide-y divide-slate-100">
@@ -562,12 +575,12 @@ export default function OverviewDashboard({
                           <div className="min-w-0 flex-1">
                             <p className="truncate text-sm font-medium text-slate-900">{h.title}</p>
                             <p className="truncate text-xs text-slate-500">
-                              {group?.name ?? "Unknown group"} · {h.subject}
+                              {group?.name ?? t("dash.unknownGroup")} · {h.subject}
                             </p>
                           </div>
                           <div className="shrink-0 text-right">
                             <p className="text-xs font-semibold text-rose-700">
-                              {daysOverdue} day{daysOverdue === 1 ? "" : "s"} late
+                              {t("dash.nDaysLate", { n: daysOverdue })}
                             </p>
                           </div>
                         </li>
@@ -582,19 +595,19 @@ export default function OverviewDashboard({
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <AlertTriangle className="h-5 w-5 text-rose-600" />
-                Overdue payments
+                {t("dash.overduePayments")}
               </CardTitle>
               <CardDescription>
                 {overduePayments.length === 0
-                  ? "All students up to date"
-                  : `${overduePayments.length} student${overduePayments.length === 1 ? "" : "s"} late`}
+                  ? t("dash.allStudentsUpToDate")
+                  : t("dash.studentsLate", { n: overduePayments.length })}
               </CardDescription>
             </CardHeader>
             <CardContent className="pt-0">
               {overduePayments.length === 0 ? (
                 <div className="flex items-center gap-2 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-700">
                   <CheckCircle2 className="h-4 w-4" />
-                  Nothing to chase right now.
+                  {t("dash.nothingToChase")}
                 </div>
               ) : (
                 <ul className="divide-y divide-slate-100">
@@ -610,10 +623,10 @@ export default function OverviewDashboard({
                       >
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-sm font-medium text-slate-900">
-                            {student?.name ?? "Unknown student"}
+                            {student?.name ?? t("dash.unknownStudent")}
                           </p>
                           <p className="truncate text-xs text-slate-500">
-                            {group?.name ?? "Unknown"} · {p.periodLabel}
+                            {group?.name ?? t("dash.unknown")} · {p.periodLabel}
                           </p>
                         </div>
                         <div className="shrink-0 text-right">
@@ -621,7 +634,7 @@ export default function OverviewDashboard({
                             {formatMoney(p.amount)}
                           </p>
                           <p className="text-[11px] text-rose-500">
-                            {daysOverdue} day{daysOverdue === 1 ? "" : "s"} late
+                            {t("dash.nDaysLate", { n: daysOverdue })}
                           </p>
                         </div>
                       </li>
@@ -642,36 +655,26 @@ export default function OverviewDashboard({
               <div>
                 <CardTitle className="flex items-center gap-2">
                   <TrendingUp className="h-5 w-5 text-slate-700" />
-                  IELTS assessment catalogue
+                  {t("dash.ieltsCatalogue")}
                   <Badge
                     variant="secondary"
                     className="text-[10px] font-semibold uppercase tracking-wide"
                   >
-                    Soon
+                    {t("common.soon")}
                   </Badge>
                 </CardTitle>
                 <CardDescription>
-                  Reading, Listening, Writing and Speaking tests are coming soon
+                  {t("dash.ieltsComingSoon")}
                 </CardDescription>
               </div>
             </div>
           </CardHeader>
           <CardContent>
             <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-slate-200 bg-slate-50 py-16 text-center">
-              <p className="font-medium text-slate-900">IELTS assessment is not available yet</p>
+              <p className="font-medium text-slate-900">{t("dash.ieltsNotAvailable")}</p>
               <p className="max-w-sm text-sm text-slate-500">
-                You&apos;ll be able to create and manage full practice tests from the IELTS
-                Assessment section once this feature launches.
+                {t("dash.ieltsNotAvailableHint")}
               </p>
-              {onSelectTab && (
-                <button
-                  type="button"
-                  onClick={() => onSelectTab("tests")}
-                  className="mt-2 text-sm font-medium text-slate-700 underline-offset-2 hover:underline"
-                >
-                  Open IELTS Assessment
-                </button>
-              )}
             </div>
           </CardContent>
         </Card>
@@ -680,13 +683,13 @@ export default function OverviewDashboard({
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Users className={cn("h-5 w-5", accent === "violet" ? "text-violet-600" : "text-rose-600")} />
-              Groups at a glance
+              {t("dash.groupsGlance")}
             </CardTitle>
-            <CardDescription>Tap to manage</CardDescription>
+            <CardDescription>{t("dash.tapToManage")}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-2">
             {groups.length === 0 ? (
-              <p className="text-sm text-slate-500">No groups yet.</p>
+              <p className="text-sm text-slate-500">{t("dash.noGroupsYet")}</p>
             ) : (
               groups.slice(0, 4).map((g) => {
                 const groupStudents = students.filter((s) => s.groupId === g.id).length
@@ -704,13 +707,16 @@ export default function OverviewDashboard({
                     <div className="flex items-center justify-between gap-2">
                       <p className="truncate text-sm font-semibold text-slate-900">{g.name}</p>
                       <Badge variant="secondary" className="text-[10px]">
-                        {groupStudents} student{groupStudents === 1 ? "" : "s"}
+                        {t("dash.studentsCount", { n: groupStudents })}
                       </Badge>
                     </div>
                     <p className="mt-1 text-xs text-slate-500">
                       {isTeacher
-                        ? `${groupHomework} homework assignment${groupHomework === 1 ? "" : "s"}`
-                        : `${groupHomework} homework · ${formatMoney((g.monthlyFee ?? 0) * groupStudents)} / mo`}
+                        ? t("dash.homeworkCount", { n: groupHomework })
+                        : t("dash.homeworkFeeMo", {
+                            n: groupHomework,
+                            amount: formatMoney((g.monthlyFee ?? 0) * groupStudents),
+                          })}
                     </p>
                   </button>
                 )
@@ -722,61 +728,13 @@ export default function OverviewDashboard({
                 onClick={() => onSelectTab?.("groups")}
                 className="w-full rounded-xl border border-dashed border-slate-200 p-2 text-center text-xs text-slate-500 transition-colors hover:bg-slate-50"
               >
-                View all {groups.length} groups →
+                {t("dash.viewAllGroups", { n: groups.length })}
               </button>
             )}
           </CardContent>
         </Card>
       </div>
     </div>
-  )
-}
-
-function Kpi({
-  icon: Icon,
-  label,
-  value,
-  sub,
-  accent,
-  onClick,
-}: {
-  icon: typeof Wallet
-  label: string
-  value: number | string
-  sub?: string
-  accent: string
-  onClick?: () => void
-}) {
-  const Component = onClick ? "button" : "div"
-  return (
-    <Component
-      type={onClick ? "button" : undefined}
-      onClick={onClick}
-      className={cn(
-        "group relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 text-left transition-all",
-        onClick && "hover:-translate-y-0.5 hover:shadow-md hover:border-slate-300",
-      )}
-    >
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
-            {label}
-          </p>
-          <p className="mt-1 text-2xl font-bold tabular-nums text-slate-900">{value}</p>
-          {sub && (
-            <p className="mt-1 line-clamp-1 text-[11px] text-slate-500">{sub}</p>
-          )}
-        </div>
-        <span
-          className={cn(
-            "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl",
-            accent,
-          )}
-        >
-          <Icon className="h-4 w-4" />
-        </span>
-      </div>
-    </Component>
   )
 }
 

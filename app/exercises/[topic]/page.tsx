@@ -57,6 +57,7 @@ import { useToast } from "@/hooks/use-toast"
 import { CardGridSkeleton } from "@/components/admin/skeletons"
 import { cn } from "@/lib/utils"
 import { selectableGroups } from "@/lib/entry-test-group"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 
 const DIFFICULTY_META: Record<
   GrammarExercise["difficulty"],
@@ -111,6 +112,7 @@ export default function ExercisesTopicPage() {
   const router = useRouter()
   const { user } = useAuth()
   const { toast } = useToast()
+  const { t } = useI18n()
 
   const canAssign = user ? user.type !== "student" : false
 
@@ -192,15 +194,17 @@ export default function ExercisesTopicPage() {
           >
             <Link href="/exercises">
               <ChevronLeft className="h-4 w-4" />
-              All topics
+              {t("appExercises.allTopics")}
             </Link>
           </Button>
           <h1 className="mt-2 text-2xl font-bold text-slate-900">{title}</h1>
           {summary && (
             <p className="mt-1 text-sm text-slate-500">
-              {summary.exerciseCount} exercise{summary.exerciseCount === 1 ? "" : "s"} ·{" "}
-              {summary.questionCount} question{summary.questionCount === 1 ? "" : "s"} ·{" "}
-              {summary.levels.join(", ")}
+              {t("appExercises.summaryLine", {
+                exercises: summary.exerciseCount,
+                questions: summary.questionCount,
+                levels: summary.levels.join(", "),
+              })}
             </p>
           )}
 
@@ -217,7 +221,7 @@ export default function ExercisesTopicPage() {
                 )}
               >
                 <FileText className="h-4 w-4" />
-                {view === "materials" ? "Back to exercises" : "Materials"}
+                {view === "materials" ? t("appExercises.backToExercises") : t("appExercises.materials")}
                 {view !== "materials" && (
                   <span className="ml-1 rounded-full bg-slate-200 px-1.5 text-[10px] font-semibold tabular-nums text-slate-700">
                     {materials.length}
@@ -240,8 +244,8 @@ export default function ExercisesTopicPage() {
           <div className="space-y-3">
             <h2 className="text-xl font-bold text-slate-900">
               {typeFilter === "all"
-                ? `All ${totalCount} ${title} ${totalCount === 1 ? "Exercise" : "Exercises"}`
-                : `${visibleCount} ${title} ${visibleCount === 1 ? "Exercise" : "Exercises"}`}
+                ? t("appExercises.allExercises", { n: totalCount, title })
+                : t("appExercises.filteredExercises", { n: visibleCount, title })}
             </h2>
             <ExerciseTypeFilter
               exercises={exercises}
@@ -259,11 +263,10 @@ export default function ExercisesTopicPage() {
               </span>
             </div>
             <p className="mt-3 font-semibold text-slate-900">
-              {isComingSoon ? "Coming soon" : "No exercises in this topic yet"}
+              {isComingSoon ? t("appExercises.comingSoon") : t("appExercises.noInTopic")}
             </p>
             <p className="mt-1 mx-auto max-w-md text-sm text-slate-500">
-              {summary?.description ??
-                "Exercises for this topic haven't been added yet. Try another topic from the previous page."}
+              {summary?.description ?? t("appExercises.noInTopicHint")}
             </p>
             <Button
               asChild
@@ -273,15 +276,15 @@ export default function ExercisesTopicPage() {
             >
               <Link href="/exercises">
                 <ChevronLeft className="h-4 w-4" />
-                Back to all topics
+                {t("appExercises.backAllTopics")}
               </Link>
             </Button>
           </div>
         ) : visibleExercises.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-200 bg-white px-4 py-12 text-center">
-            <p className="font-semibold text-slate-900">No exercises of this type</p>
+            <p className="font-semibold text-slate-900">{t("appExercises.noOfType")}</p>
             <p className="mt-1 mx-auto max-w-md text-sm text-slate-500">
-              There are no matching exercises in this topic. Try another type.
+              {t("appExercises.noOfTypeHint")}
             </p>
             <Button
               variant="outline"
@@ -289,13 +292,16 @@ export default function ExercisesTopicPage() {
               onClick={() => setTypeFilter("all")}
               className="mt-4 gap-1.5 border-slate-300 bg-white text-slate-700 shadow-sm hover:bg-slate-50 hover:text-slate-900"
             >
-              Show all types
+              {t("appExercises.showAllTypes")}
             </Button>
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
             {visibleExercises.map((ex) => {
-              const diff = DIFFICULTY_META[ex.difficulty]
+              const diffBase = DIFFICULTY_META[ex.difficulty]
+              const diff = diffBase
+                ? { ...diffBase, label: t(`appExercises.difficulty.${ex.difficulty}`) }
+                : diffBase
               const levelCls = levelBadgeClass(ex.level)
               return (
                 <Card
@@ -330,12 +336,12 @@ export default function ExercisesTopicPage() {
                       <span className="inline-flex items-center gap-1 rounded-lg bg-slate-50 px-2 py-1 text-xs font-medium text-slate-700">
                         <ListChecks className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                         <span className="tabular-nums">{ex.totalQuestions}</span>
-                        <span className="hidden text-slate-500 sm:inline">questions</span>
+                        <span className="hidden text-slate-500 sm:inline">{t("common.questions")}</span>
                       </span>
                       <span className="inline-flex items-center gap-1 rounded-lg bg-slate-50 px-2 py-1 text-xs font-medium text-slate-700">
                         <Clock className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                         <span className="tabular-nums">{ex.estimatedTime}</span>
-                        <span className="text-slate-500">min</span>
+                        <span className="text-slate-500">{t("common.minutes")}</span>
                       </span>
                       <span
                         className={cn(
@@ -354,7 +360,7 @@ export default function ExercisesTopicPage() {
                           onClick={() => router.push(`/exercises/${topic}/${ex.slug}`)}
                           className="h-9 w-full gap-1.5 bg-blue-500 text-white hover:bg-blue-600 sm:flex-1"
                         >
-                          Start
+                          {t("common.start")}
                           <ArrowRight className="h-4 w-4" />
                         </Button>
                         {canAssign && (
@@ -364,7 +370,7 @@ export default function ExercisesTopicPage() {
                             className="h-9 w-full gap-1.5 sm:w-auto"
                           >
                             <Eye className="h-4 w-4" />
-                            Preview
+                            {t("appExercises.preview")}
                           </Button>
                         )}
                       </div>
@@ -375,7 +381,7 @@ export default function ExercisesTopicPage() {
                           className="h-9 w-full gap-1.5"
                         >
                           <Send className="h-4 w-4" />
-                          Assign
+                          {t("appExercises.assign")}
                         </Button>
                       )}
                     </div>
@@ -395,7 +401,7 @@ export default function ExercisesTopicPage() {
         open={!!assignTarget}
         onOpenChange={(open) => !open && setAssignTarget(null)}
         onAssigned={() => {
-          toast({ title: "Exercise assigned to group" })
+          toast({ title: t("appExercises.assignedToast") })
           setAssignTarget(null)
         }}
         createdByName={user?.name ?? "Admin"}
@@ -425,6 +431,7 @@ function AssignDialog({
   onAssigned: () => void
   createdByName: string
 }) {
+  const { t } = useI18n()
   const { toast } = useToast()
   const [groupId, setGroupId] = useState<string>("")
   const [dueDate, setDueDate] = useState<string>("")
@@ -445,16 +452,16 @@ function AssignDialog({
   const submit = async () => {
     if (!exercise) return
     if (!groupId) {
-      toast({ title: "Pick a group", variant: "destructive" })
+      toast({ title: t("appExercises.pickGroup"), variant: "destructive" })
       return
     }
     if (!dueDate) {
-      toast({ title: "Pick a due date", variant: "destructive" })
+      toast({ title: t("appExercises.pickDue"), variant: "destructive" })
       return
     }
     const parsedLimit = Number.parseInt(timeLimit, 10)
     if (!unlimited && (!Number.isFinite(parsedLimit) || parsedLimit <= 0)) {
-      toast({ title: "Enter a valid time limit", variant: "destructive" })
+      toast({ title: t("appExercises.validTime"), variant: "destructive" })
       return
     }
     setAssigning(true)
@@ -473,8 +480,8 @@ function AssignDialog({
       onAssigned()
     } catch (err) {
       toast({
-        title: "Could not assign",
-        description: err instanceof Error ? err.message : "Please try again.",
+        title: t("appExercises.couldNotAssign"),
+        description: err instanceof Error ? err.message : t("common.retry"),
         variant: "destructive",
       })
     } finally {
@@ -488,25 +495,25 @@ function AssignDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Send className="h-4 w-4 text-slate-500" />
-            Assign exercise
+            {t("appExercises.assignTitle")}
           </DialogTitle>
           <DialogDescription>
             {exercise ? (
               <>
                 <span className="font-medium text-slate-900">{exercise.title}</span>
-                <span className="text-slate-500"> · {exercise.totalQuestions} questions</span>
+                <span className="text-slate-500"> · {t("appExercises.nQuestions", { n: exercise.totalQuestions })}</span>
               </>
             ) : (
-              "Pick a group and a due date"
+              t("appExercises.assignPick")
             )}
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
           <div className="space-y-1.5">
-            <Label>Group *</Label>
+            <Label>{t("appExercises.groupRequired")}</Label>
             <Select value={groupId} onValueChange={setGroupId}>
               <SelectTrigger>
-                <SelectValue placeholder={groups.length === 0 ? "No groups yet" : "Pick a group"} />
+                <SelectValue placeholder={groups.length === 0 ? t("exercises.noGroupsYet") : t("appExercises.pickGroup")} />
               </SelectTrigger>
               <SelectContent>
                 {groups.map((g) => (
@@ -515,7 +522,7 @@ function AssignDialog({
                       <Users className="h-3.5 w-3.5 text-slate-400" />
                       {g.name}
                       <span className="text-xs text-slate-500">
-                        · {g.studentIds.length} student{g.studentIds.length === 1 ? "" : "s"}
+                        · {t("appExercises.nStudents", { n: g.studentIds.length })}
                       </span>
                     </span>
                   </SelectItem>
@@ -524,7 +531,7 @@ function AssignDialog({
             </Select>
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="assign-due">Due date *</Label>
+            <Label htmlFor="assign-due">{t("appExercises.dueRequired")}</Label>
             <Input
               id="assign-due"
               type="date"
@@ -534,7 +541,7 @@ function AssignDialog({
           </div>
 
           <div className="space-y-1.5">
-            <Label>Time limit</Label>
+            <Label>{t("appExercises.timeLimit")}</Label>
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
@@ -548,7 +555,7 @@ function AssignDialog({
                 )}
               >
                 <Infinity className="h-3.5 w-3.5" />
-                Unlimited
+                {t("appExercises.unlimited")}
               </button>
               {!unlimited && (
                 <div className="flex items-center gap-1.5">
@@ -562,14 +569,14 @@ function AssignDialog({
                       className="h-9 w-24 pl-8"
                     />
                   </div>
-                  <span className="text-xs text-slate-500">minutes</span>
+                  <span className="text-xs text-slate-500">{t("appExercises.minutesUnit")}</span>
                 </div>
               )}
             </div>
             <p className="text-[11px] text-slate-500">
               {unlimited
-                ? "Students can take as long as they need."
-                : "A countdown timer will be shown on the exercise page."}
+                ? t("appExercises.unlimitedHint")
+                : t("appExercises.countdownHint")}
             </p>
           </div>
         </div>
@@ -581,10 +588,10 @@ function AssignDialog({
             className="bg-blue-500 hover:bg-blue-600 gap-1.5"
           >
             <Send className="h-4 w-4" />
-            Assign
+            {t("appExercises.assign")}
           </Button>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Cancel
+            {t("common.cancel")}
           </Button>
         </DialogFooter>
       </DialogContent>

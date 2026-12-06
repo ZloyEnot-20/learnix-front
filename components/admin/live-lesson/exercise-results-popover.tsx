@@ -4,6 +4,7 @@ import { useMemo, type CSSProperties } from "react"
 import { X } from "lucide-react"
 import type { LiveStudentProgress } from "@/lib/books/types"
 import { cn } from "@/lib/utils"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 
 export type ResultsMetric = "completion" | "accuracy"
 
@@ -33,10 +34,14 @@ function sortValue(s: LiveStudentProgress, metric: ResultsMetric): number {
   return -1
 }
 
-function displayValue(s: LiveStudentProgress, metric: ResultsMetric): string {
+function displayValue(
+  s: LiveStudentProgress,
+  metric: ResultsMetric,
+  doneLabel: string,
+): string {
   if (metric === "completion") {
     // Completion of the task — not correctness. Never show "100%" here.
-    if (s.status === "done") return "Done"
+    if (s.status === "done") return doneLabel
     if (s.status === "working") return "…"
     return "—"
   }
@@ -71,16 +76,18 @@ type Props = {
 function StudentColumn({
   rows,
   metric,
+  doneLabel,
   onStudentClick,
 }: {
   rows: LiveStudentProgress[]
   metric: ResultsMetric
+  doneLabel: string
   onStudentClick: (s: LiveStudentProgress) => void
 }) {
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-0.5">
       {rows.map((s) => {
-        const value = displayValue(s, metric)
+        const value = displayValue(s, metric, doneLabel)
         const numeric = sortValue(s, metric)
         const isAccuracy = metric === "accuracy"
         const tone =
@@ -123,6 +130,7 @@ export function ExerciseResultsPopover({
   className,
   style,
 }: Props) {
+  const { t } = useI18n()
   const sorted = useMemo(
     () => [...students].sort((a, b) => sortValue(b, metric) - sortValue(a, metric)),
     [students, metric],
@@ -134,10 +142,10 @@ export function ExerciseResultsPopover({
       const done = students.filter((s) => s.status === "done").length
       const total = students.length
       const pct = total > 0 ? Math.round((done / total) * 100) : 0
-      return { value: `${pct}%`, label: `${done}/${total} done` }
+      return { value: `${pct}%`, label: t("lessons.doneCount", { done, total }) }
     }
     const graded = students.filter((s) => s.scoreDetail && s.scoreDetail.total > 0)
-    if (graded.length === 0) return { value: "—", label: "No scores yet" }
+    if (graded.length === 0) return { value: "—", label: t("lessons.noScoresYet") }
     const avgCorrect = Math.round(
       graded.reduce((sum, s) => sum + (s.scoreDetail?.correct ?? 0), 0) / graded.length,
     )
@@ -148,9 +156,9 @@ export function ExerciseResultsPopover({
       graded.reduce((sum, s) => sum + (scorePercentValue(s) ?? 0), 0) / graded.length
     return {
       value: `${avgCorrect}/${avgTotal}`,
-      label: `avg ${Math.round(avg)}%`,
+      label: t("lessons.avgPct", { n: Math.round(avg) }),
     }
-  }, [students, metric])
+  }, [students, metric, t])
 
   return (
     <div className={cn("relative", className)} style={style}>
@@ -176,7 +184,7 @@ export function ExerciseResultsPopover({
         <div className="flex items-center justify-between border-b border-slate-100 px-2.5 py-2">
           <div className="min-w-0">
             <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-              Ex {exerciseId}
+              {t("lessons.exLabel", { id: exerciseId })}
             </p>
             <p className="text-lg font-bold tabular-nums leading-tight text-slate-900">
               {summary.value}
@@ -188,7 +196,7 @@ export function ExerciseResultsPopover({
               type="button"
               onClick={onClose}
               className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-600"
-              aria-label="Close"
+              aria-label={t("common.close")}
             >
               <X className="h-3 w-3" />
             </button>
@@ -206,7 +214,7 @@ export function ExerciseResultsPopover({
                 : "text-slate-500 hover:bg-slate-50",
             )}
           >
-            Done %
+            {t("lessons.donePct")}
           </button>
           <button
             type="button"
@@ -218,18 +226,28 @@ export function ExerciseResultsPopover({
                 : "text-slate-500 hover:bg-slate-50",
             )}
           >
-            Score
+            {t("lessons.score")}
           </button>
         </div>
 
         <div className="flex gap-1 px-1.5 py-2">
-          <StudentColumn rows={colA} metric={metric} onStudentClick={onStudentClick} />
+          <StudentColumn
+            rows={colA}
+            metric={metric}
+            doneLabel={t("lessons.statusDone")}
+            onStudentClick={onStudentClick}
+          />
           <div className="w-px shrink-0 bg-slate-100" />
-          <StudentColumn rows={colB} metric={metric} onStudentClick={onStudentClick} />
+          <StudentColumn
+            rows={colB}
+            metric={metric}
+            doneLabel={t("lessons.statusDone")}
+            onStudentClick={onStudentClick}
+          />
         </div>
 
         {students.length === 0 ? (
-          <p className="px-2 pb-3 text-center text-[10px] text-slate-400">No students</p>
+          <p className="px-2 pb-3 text-center text-[10px] text-slate-400">{t("lessons.noStudents")}</p>
         ) : null}
       </div>
     </div>

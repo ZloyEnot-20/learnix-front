@@ -17,6 +17,7 @@ import {
   type TopicWithSkill,
 } from "@/lib/language-profile"
 import { cn } from "@/lib/utils"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 
 function topicMasteryStyle(
   slug: string,
@@ -47,6 +48,7 @@ export function LearnixLevelScale({
   studentLevel,
   studentTopics,
 }: LearnixLevelScaleProps) {
+  const { t } = useI18n()
   const [catalogue, setCatalogue] = useState<LearnixLevelCatalogueEntry[] | null>(null)
   const [loading, setLoading] = useState(true)
   const [openLevel, setOpenLevel] = useState<string | null>(String(studentLevel))
@@ -72,9 +74,9 @@ export function LearnixLevelScale({
 
   const topicMap = useMemo(() => {
     const map = new Map<string, TopicWithSkill>()
-    for (const t of studentTopics) {
-      if (t.skill !== "grammar") continue
-      map.set(t.slug, t)
+    for (const topic of studentTopics) {
+      if (topic.skill !== "grammar") continue
+      map.set(topic.slug, topic)
     }
     return map
   }, [studentTopics])
@@ -93,7 +95,7 @@ export function LearnixLevelScale({
   if (!catalogue?.length) {
     return (
       <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-6 text-center text-xs text-slate-500">
-        Level catalogue unavailable
+        {t("levelScale.unavailable")}
       </div>
     )
   }
@@ -102,10 +104,10 @@ export function LearnixLevelScale({
     <div className="rounded-xl border border-slate-200 bg-white p-4">
       <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">
         <Layers className="h-3.5 w-3.5" />
-        Learnix level scale
+        {t("levelScale.title")}
       </p>
       <p className="mb-4 text-[11px] text-slate-500">
-        Expand a level to see its topics and how well the student knows each one.
+        {t("levelScale.expandHint")}
       </p>
 
       <div className="space-y-2">
@@ -137,7 +139,7 @@ export function LearnixLevelScale({
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-semibold text-slate-900">
-                        Level {entry.level}
+                        {t("levelScale.level", { n: entry.level })}
                       </span>
                       <Badge
                         variant="outline"
@@ -151,7 +153,7 @@ export function LearnixLevelScale({
                       </Badge>
                       <span className="text-xs text-slate-600">{entry.title}</span>
                       {isCurrent ? (
-                        <Badge className="bg-violet-600 text-[10px] text-white">Current</Badge>
+                        <Badge className="bg-violet-600 text-[10px] text-white">{t("common.current")}</Badge>
                       ) : null}
                     </div>
                     <p className="mt-0.5 text-[11px] text-slate-500 line-clamp-1">
@@ -163,7 +165,7 @@ export function LearnixLevelScale({
                         className="h-1.5 flex-1 bg-slate-200"
                       />
                       <span className="shrink-0 text-[10px] tabular-nums text-slate-500">
-                        {coveragePct}% topics mastered
+                        {t("levelScale.topicsMastered", { n: coveragePct })}
                       </span>
                     </div>
                   </div>
@@ -173,7 +175,7 @@ export function LearnixLevelScale({
                   {entry.grammarTopics.length > 0 ? (
                     <div className="space-y-3">
                       <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-                        Grammar topics
+                        {t("levelScale.grammarTopics")}
                       </p>
                       {entry.grammarTopics.map((topic) => {
                         const { status, score } = topicMasteryStyle(topic.slug, topicMap)
@@ -212,7 +214,7 @@ export function LearnixLevelScale({
                       })}
                     </div>
                   ) : (
-                    <p className="text-[10px] text-slate-400">No grammar topics at this level.</p>
+                    <p className="text-[10px] text-slate-400">{t("levelScale.noGrammarTopics")}</p>
                   )}
                 </CollapsibleContent>
               </div>

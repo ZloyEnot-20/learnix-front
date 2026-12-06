@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react"
 import { ChevronLeft, ChevronRight } from "lucide-react"
 import { TEXTBOOK } from "@/lib/books/textbook-theme"
 import { cn } from "@/lib/utils"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 import { Skeleton } from "@/components/ui/skeleton"
 
 const font: CSSProperties = { fontFamily: TEXTBOOK.font }
@@ -18,13 +19,14 @@ export function CambridgeUnitHeader({
   title: string
   subtitle?: string
 }) {
+  const { t } = useI18n()
   return (
     <header className="mb-3 text-center" style={font}>
       <p
         className="font-light uppercase leading-tight tracking-[1.5px] max-[650px]:text-lg"
         style={{ color: TEXTBOOK.heading, fontSize: TEXTBOOK.type.unitTitle }}
       >
-        Unit {unitNumber}
+        {t("lessons.unitLabel", { n: unitNumber })}
         {title ? `: ${title}` : ""}
       </p>
       {subtitle ? (
@@ -148,9 +150,10 @@ export function CambridgeBookChrome({
   /** Scale the sheet to fit the available height (no vertical scroll). */
   fitPage?: boolean
 }) {
+  const { t } = useI18n()
   const eyebrow =
     unit != null
-      ? `Unit ${unit} · p.${pageNum} · ${pageIndex + 1}/${pageCount || 1}`
+      ? `${t("lessons.unitLabel", { n: unit })} · p.${pageNum} · ${pageIndex + 1}/${pageCount || 1}`
       : `p.${pageNum} · ${pageIndex + 1}/${pageCount || 1}`
 
   const sheet = loading ? (
@@ -244,18 +247,18 @@ export function CambridgeBookChrome({
           }}
         >
           <ChevronLeft className={compact ? "h-3.5 w-3.5" : "h-4 w-4"} />
-          Prev
+          {t("lessons.prev")}
         </button>
         <div className="text-center">
           <p
             className={cn("font-semibold", compact ? "text-[11px]" : "text-xs")}
             style={{ color: TEXTBOOK.heading }}
           >
-            Page {pageNum}
+            {t("lessons.pageNum", { n: pageNum })}
           </p>
           {!compact ? (
             <p className="text-[11px]" style={{ color: TEXTBOOK.muted }}>
-              {pageIndex + 1} of {pageCount || 1}
+              {t("lessons.pageOf", { a: pageIndex + 1, b: pageCount || 1 })}
             </p>
           ) : null}
         </div>
@@ -272,7 +275,7 @@ export function CambridgeBookChrome({
             color: TEXTBOOK.headingAccent,
           }}
         >
-          Next
+          {t("lessons.next")}
           <ChevronRight className={compact ? "h-3.5 w-3.5" : "h-4 w-4"} />
         </button>
       </div>

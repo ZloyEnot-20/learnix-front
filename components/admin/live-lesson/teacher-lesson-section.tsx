@@ -1,5 +1,7 @@
 "use client"
 
+import { useI18n } from "@/lib/i18n/i18n-provider"
+
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { useParams, useRouter } from "next/navigation"
 import {
@@ -127,7 +129,7 @@ function buildLessonStats(live: LiveLessonState) {
     if (!byStudent.has(r.studentId)) {
       byStudent.set(r.studentId, {
         studentId: r.studentId,
-        name: r.name || "Student",
+        name: r.name || "",
         scores: [],
         results: [],
       })
@@ -207,6 +209,7 @@ function statusBadgeClass(status: string) {
 }
 
 export default function TeacherLessonSection() {
+  const { t } = useI18n()
   const router = useRouter()
   const params = useParams<{ section?: string[] }>()
   const { groups, students, ensureLists } = useAdminData()
@@ -254,8 +257,8 @@ export default function TeacherLessonSection() {
   const [popoverPos, setPopoverPos] = useState<{ top: number; left: number } | null>(null)
 
   const groupName = useCallback(
-    (id: string) => groups.find((g) => g.id === id)?.name ?? "Group",
-    [groups],
+    (id: string) => groups.find((g) => g.id === id)?.name ?? t("lessons.col.group"),
+    [groups, t],
   )
 
   const bookLabel = useCallback(
@@ -281,7 +284,7 @@ export default function TeacherLessonSection() {
       setHistory(list)
       setBooks(bookList)
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load lessons")
+      setError(e instanceof Error ? e.message : t("lessons.err.loadLessons"))
     } finally {
       setHistoryLoading(false)
       setLoading(false)
@@ -314,7 +317,7 @@ export default function TeacherLessonSection() {
     if (books.length === 0) {
       void fetchAvailableBooks()
         .then(setBooks)
-        .catch((e) => setError(e instanceof Error ? e.message : "Failed to load books"))
+        .catch((e) => setError(e instanceof Error ? e.message : t("lessons.err.loadBooks")))
     }
   }
 
@@ -345,7 +348,7 @@ export default function TeacherLessonSection() {
         setView("units")
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to open lesson")
+      setError(e instanceof Error ? e.message : t("lessons.err.openLesson"))
       router.replace("/admin/lessons", { scroll: false })
     } finally {
       setBusy(false)
@@ -363,7 +366,7 @@ export default function TeacherLessonSection() {
       setUnits(listUnitsFromMeta(meta.units))
       setView("units")
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to open book")
+      setError(e instanceof Error ? e.message : t("lessons.err.openBook"))
     } finally {
       setBusy(false)
     }
@@ -419,7 +422,7 @@ export default function TeacherLessonSection() {
       setUnitPages(pages)
       if (sessionForUnit) setLive(sessionForUnit)
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load unit")
+      setError(e instanceof Error ? e.message : t("lessons.err.loadUnit"))
       setSteps([])
       setUnitPages([])
     } finally {
@@ -571,7 +574,7 @@ export default function TeacherLessonSection() {
     try {
       await syncLive(await fn())
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Action failed")
+      setError(e instanceof Error ? e.message : t("lessons.err.actionFailed"))
     } finally {
       setBusy(false)
     }
@@ -579,7 +582,7 @@ export default function TeacherLessonSection() {
 
   const prepareLesson = async () => {
     if (!groupId) {
-      setError("Select a group before preparing the lesson")
+      setError(t("lessons.err.selectGroup"))
       return
     }
     setBusy(true)
@@ -593,7 +596,7 @@ export default function TeacherLessonSection() {
       await syncLive(session)
       router.replace(`/admin/lessons/${session.id}`, { scroll: false })
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to create live lesson")
+      setError(e instanceof Error ? e.message : t("lessons.err.createFailed"))
     } finally {
       setBusy(false)
     }
@@ -606,7 +609,7 @@ export default function TeacherLessonSection() {
   const assignExercise = async (step: LessonStep) => {
     if (!live || unitNumber == null) return
     if (live.lessonStatus !== "active") {
-      setError("Start the lesson before assigning an exercise")
+      setError(t("lessons.err.startBeforeAssign"))
       return
     }
     if (
@@ -614,7 +617,7 @@ export default function TeacherLessonSection() {
       live.currentUnit != null &&
       Number(live.currentUnit) !== Number(unitNumber)
     ) {
-      setError("Finish the current exercise before assigning from another unit")
+      setError(t("lessons.err.finishCurrent"))
       return
     }
 
@@ -635,7 +638,7 @@ export default function TeacherLessonSection() {
       setResultsPopoverOpen(false)
       setResultsPopoverExerciseId(null)
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to assign exercise")
+      setError(e instanceof Error ? e.message : t("lessons.err.assignFailed"))
     } finally {
       setBusy(false)
     }
@@ -652,7 +655,7 @@ export default function TeacherLessonSection() {
       setView("results")
       void loadHistory()
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Action failed")
+      setError(e instanceof Error ? e.message : t("lessons.err.actionFailed"))
     } finally {
       setBusy(false)
     }
@@ -669,7 +672,7 @@ export default function TeacherLessonSection() {
       setResultsPopoverOpen(true)
       setResultsMetric("accuracy")
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Action failed")
+      setError(e instanceof Error ? e.message : t("lessons.err.actionFailed"))
     } finally {
       setBusy(false)
     }
@@ -837,13 +840,19 @@ export default function TeacherLessonSection() {
           <td className="px-3 py-3">
             <div className="flex flex-wrap items-center gap-1.5">
               {finished ? (
-                <Badge variant="secondary">finished</Badge>
+                <Badge variant="secondary">{t("lessons.finished")}</Badge>
               ) : (
-                <Badge className={statusBadgeClass(item.lessonStatus)}>{item.lessonStatus}</Badge>
+                <Badge className={statusBadgeClass(item.lessonStatus)}>
+                  {item.lessonStatus === "active" ||
+                  item.lessonStatus === "idle" ||
+                  item.lessonStatus === "paused"
+                    ? t(`lessons.status.${item.lessonStatus}`)
+                    : item.lessonStatus}
+                </Badge>
               )}
               {!finished && item.openForStudents ? (
                 <Badge variant="outline" className="border-emerald-400 text-emerald-800">
-                  open
+                  {t("lessons.openBadge")}
                 </Badge>
               ) : null}
             </div>
@@ -878,7 +887,7 @@ export default function TeacherLessonSection() {
                 openLessonRoute(item.id)
               }}
             >
-              {finished ? "Results" : "Open"}
+              {finished ? t("lessons.resultsShort") : t("common.open")}
             </Button>
           </td>
         </tr>
@@ -888,14 +897,12 @@ export default function TeacherLessonSection() {
       <div className="space-y-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="text-lg font-semibold text-slate-900">Live lessons</h2>
-            <p className="text-sm text-slate-500">
-              Open rooms and past sessions. Start a new lesson to pick a book and unit.
-            </p>
+            <h2 className="text-lg font-semibold text-slate-900">{t("lessons.title")}</h2>
+            <p className="text-sm text-slate-500">{t("lessons.subtitle")}</p>
           </div>
           <Button onClick={startNewLesson}>
             <Plus className="mr-1 h-4 w-4" />
-            New lesson
+            {t("lessons.newLesson")}
           </Button>
         </div>
         {error && (
@@ -906,25 +913,23 @@ export default function TeacherLessonSection() {
 
         <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
           <div className="border-b border-slate-100 px-4 py-3">
-            <h3 className="text-sm font-semibold text-slate-900">Active &amp; ready</h3>
+            <h3 className="text-sm font-semibold text-slate-900">{t("lessons.activeReady")}</h3>
           </div>
           {openLessons.length === 0 ? (
-            <p className="px-4 py-10 text-center text-sm text-slate-500">
-              No open lessons. Tap New lesson to begin.
-            </p>
+            <p className="px-4 py-10 text-center text-sm text-slate-500">{t("lessons.emptyOpen")}</p>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead>
                   <tr className="border-b border-slate-100 text-[11px] uppercase tracking-wider text-slate-500">
-                    <th className="px-3 py-3 font-semibold">Status</th>
-                    <th className="px-3 py-3 font-semibold">Group</th>
-                    <th className="px-3 py-3 font-semibold">Book</th>
-                    <th className="px-3 py-3 font-semibold">Unit</th>
-                    <th className="px-3 py-3 font-semibold">Exercise</th>
-                    <th className="px-3 py-3 font-semibold">Students</th>
-                    <th className="px-3 py-3 font-semibold">Updated</th>
-                    <th className="px-3 py-3 font-semibold text-right">Action</th>
+                    <th className="px-3 py-3 font-semibold">{t("lessons.col.status")}</th>
+                    <th className="px-3 py-3 font-semibold">{t("lessons.col.group")}</th>
+                    <th className="px-3 py-3 font-semibold">{t("lessons.col.book")}</th>
+                    <th className="px-3 py-3 font-semibold">{t("lessons.col.unit")}</th>
+                    <th className="px-3 py-3 font-semibold">{t("lessons.col.exercise")}</th>
+                    <th className="px-3 py-3 font-semibold">{t("lessons.col.students")}</th>
+                    <th className="px-3 py-3 font-semibold">{t("lessons.col.updated")}</th>
+                    <th className="px-3 py-3 font-semibold text-right">{t("lessons.col.action")}</th>
                   </tr>
                 </thead>
                 <tbody>{renderRows(openLessons, { finished: false })}</tbody>
@@ -936,23 +941,23 @@ export default function TeacherLessonSection() {
         <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
           <div className="flex items-center gap-2 border-b border-slate-100 px-4 py-3">
             <History className="h-4 w-4 text-slate-500" />
-            <h3 className="text-sm font-semibold text-slate-900">History</h3>
+            <h3 className="text-sm font-semibold text-slate-900">{t("lessons.history")}</h3>
           </div>
           {pastLessons.length === 0 ? (
-            <p className="px-4 py-10 text-center text-sm text-slate-500">No finished lessons yet.</p>
+            <p className="px-4 py-10 text-center text-sm text-slate-500">{t("lessons.emptyFinished")}</p>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead>
                   <tr className="border-b border-slate-100 text-[11px] uppercase tracking-wider text-slate-500">
-                    <th className="px-3 py-3 font-semibold">Status</th>
-                    <th className="px-3 py-3 font-semibold">Group</th>
-                    <th className="px-3 py-3 font-semibold">Book</th>
-                    <th className="px-3 py-3 font-semibold">Unit</th>
-                    <th className="px-3 py-3 font-semibold">Exercise</th>
-                    <th className="px-3 py-3 font-semibold">Students</th>
-                    <th className="px-3 py-3 font-semibold">Finished</th>
-                    <th className="px-3 py-3 font-semibold text-right">Action</th>
+                    <th className="px-3 py-3 font-semibold">{t("lessons.col.status")}</th>
+                    <th className="px-3 py-3 font-semibold">{t("lessons.col.group")}</th>
+                    <th className="px-3 py-3 font-semibold">{t("lessons.col.book")}</th>
+                    <th className="px-3 py-3 font-semibold">{t("lessons.col.unit")}</th>
+                    <th className="px-3 py-3 font-semibold">{t("lessons.col.exercise")}</th>
+                    <th className="px-3 py-3 font-semibold">{t("lessons.col.students")}</th>
+                    <th className="px-3 py-3 font-semibold">{t("lessons.finished")}</th>
+                    <th className="px-3 py-3 font-semibold text-right">{t("lessons.col.action")}</th>
                   </tr>
                 </thead>
                 <tbody>{renderRows(pastLessons, { finished: true })}</tbody>
@@ -970,41 +975,45 @@ export default function TeacherLessonSection() {
       <div className="space-y-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="text-lg font-semibold text-slate-900">Lesson results</h2>
+            <h2 className="text-lg font-semibold text-slate-900">{t("lessons.results")}</h2>
             <p className="text-sm text-slate-500">
-              {bookTitle || "Live lesson"} · finished{" "}
-              {live.finishedAt ? new Date(live.finishedAt).toLocaleString() : ""}
+              {bookTitle || t("lessons.liveLesson")}
+              {live.finishedAt
+                ? ` · ${t("lessons.finishedMeta", {
+                    date: new Date(live.finishedAt).toLocaleString(),
+                  })}`
+                : ""}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" size="sm" onClick={backToHistory}>
-              All lessons
+              {t("lessons.allLessons")}
             </Button>
             <Button size="sm" onClick={startNewLesson}>
-              New lesson
+              {t("lessons.newLesson")}
             </Button>
           </div>
         </div>
 
         <div className="grid gap-3 sm:grid-cols-3">
           <div className="rounded-2xl border border-slate-200 bg-white p-4">
-            <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Class average</p>
+            <p className="text-xs font-medium uppercase tracking-wide text-slate-500">{t("lessons.classAverage")}</p>
             <p className="mt-1 text-2xl font-semibold text-slate-900">
               {stats.classAvg != null ? `${stats.classAvg}%` : "—"}
             </p>
           </div>
           <div className="rounded-2xl border border-slate-200 bg-white p-4">
-            <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Exercises</p>
+            <p className="text-xs font-medium uppercase tracking-wide text-slate-500">{t("lessons.exercises")}</p>
             <p className="mt-1 text-2xl font-semibold text-slate-900">{stats.exerciseCount}</p>
           </div>
           <div className="rounded-2xl border border-slate-200 bg-white p-4">
-            <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Submissions</p>
+            <p className="text-xs font-medium uppercase tracking-wide text-slate-500">{t("lessons.submissions")}</p>
             <p className="mt-1 text-2xl font-semibold text-slate-900">{stats.submissionCount}</p>
           </div>
         </div>
 
         <section className="space-y-3">
-          <h3 className="text-sm font-semibold uppercase tracking-wide text-slate-500">By unit</h3>
+          <h3 className="text-sm font-semibold uppercase tracking-wide text-slate-500">{t("lessons.byUnit")}</h3>
           {stats.units.length === 0 ? (
             <p className="rounded-2xl border border-dashed border-slate-200 bg-white p-6 text-sm text-slate-500">
               No graded submissions were recorded for this lesson.
@@ -1019,7 +1028,7 @@ export default function TeacherLessonSection() {
                     className="rounded-2xl border border-slate-200 bg-white p-4"
                   >
                     <h4 className="font-semibold text-slate-900">
-                      Unit {u.unitNumber}
+                      {t("lessons.unitLabel", { n: u.unitNumber })}
                       {unitMeta?.title ? `: ${unitMeta.title}` : ""}
                     </h4>
                     <ul className="mt-3 space-y-2">
@@ -1028,7 +1037,9 @@ export default function TeacherLessonSection() {
                           key={ex.exerciseId}
                           className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2 text-sm"
                         >
-                          <span className="font-medium text-slate-800">Ex {ex.exerciseId}</span>
+                          <span className="font-medium text-slate-800">
+                            {t("lessons.exLabel", { id: ex.exerciseId })}
+                          </span>
                           <span className="text-slate-500">
                             {ex.submissions} sub ·{" "}
                             {ex.avgScore != null ? `${ex.avgScore}% avg` : "—"}
@@ -1051,16 +1062,18 @@ export default function TeacherLessonSection() {
             <table className="w-full text-left text-sm">
               <thead className="border-b border-slate-100 bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                 <tr>
-                  <th className="px-4 py-3 font-medium">Student</th>
-                  <th className="px-4 py-3 font-medium">Overall</th>
-                  <th className="px-4 py-3 font-medium">Exercises</th>
-                  <th className="px-4 py-3 font-medium">Breakdown</th>
+                  <th className="px-4 py-3 font-medium">{t("lessons.student")}</th>
+                  <th className="px-4 py-3 font-medium">{t("lessons.overall")}</th>
+                  <th className="px-4 py-3 font-medium">{t("lessons.exercises")}</th>
+                  <th className="px-4 py-3 font-medium">{t("lessons.breakdown")}</th>
                 </tr>
               </thead>
               <tbody>
                 {stats.students.map((s) => (
                   <tr key={s.studentId} className="border-b border-slate-50 last:border-0">
-                    <td className="px-4 py-3 font-medium text-slate-900">{s.name}</td>
+                    <td className="px-4 py-3 font-medium text-slate-900">
+                      {s.name || t("lessons.student")}
+                    </td>
                     <td className="px-4 py-3">
                       {s.overallPct != null ? (
                         <span className="font-semibold text-emerald-700">{s.overallPct}%</span>
@@ -1072,7 +1085,7 @@ export default function TeacherLessonSection() {
                     <td className="px-4 py-3">
                       <div className="flex flex-wrap gap-1">
                         {s.results.length === 0 ? (
-                          <span className="text-slate-400">No submissions</span>
+                          <span className="text-slate-400">{t("lessons.noSubmissions")}</span>
                         ) : (
                           s.results.map((r) => (
                             <Badge key={`${r.unitNumber}-${r.exerciseId}`} variant="outline">
@@ -1099,13 +1112,11 @@ export default function TeacherLessonSection() {
         <div className="flex items-start gap-3">
           <Button variant="ghost" size="sm" onClick={backToHistory}>
             <ArrowLeft className="mr-1 h-4 w-4" />
-            Lessons
+            {t("lessons.lessons")}
           </Button>
           <div>
-            <h2 className="text-lg font-semibold text-slate-900">Choose a book</h2>
-            <p className="text-sm text-slate-500">
-              Then pick a unit. Pages open in the same Cambridge layout as on mobile.
-            </p>
+            <h2 className="text-lg font-semibold text-slate-900">{t("lessons.chooseBook")}</h2>
+            <p className="text-sm text-slate-500">{t("lessons.chooseBookHint")}</p>
           </div>
         </div>
         {error && (
@@ -1133,13 +1144,16 @@ export default function TeacherLessonSection() {
                   {b.year ? ` · ${b.year}` : ""}
                 </p>
                 <p className="mt-3 text-xs text-slate-400">
-                  {b.readyUnitCount ?? 0} units ready · {b.unitCount} total
+                  {t("lessons.unitsReadyMeta", {
+                    ready: b.readyUnitCount ?? 0,
+                    total: b.unitCount,
+                  })}
                 </p>
               </button>
             )
           })}
           {books.length === 0 && !error && (
-            <p className="text-sm text-slate-500">No books in the database yet. Run backend seed.</p>
+            <p className="text-sm text-slate-500">{t("lessons.noBooks")}</p>
           )}
         </div>
       </div>
@@ -1151,10 +1165,10 @@ export default function TeacherLessonSection() {
       <Select
         value={groupId || undefined}
         onValueChange={setGroupId}
-        disabled={Boolean(live) && live.lessonStatus !== "finished"}
+        disabled={Boolean(live) && live?.lessonStatus !== "finished"}
       >
         <SelectTrigger className="w-[200px]">
-          <SelectValue placeholder="Select group" />
+          <SelectValue placeholder={t("lessons.selectGroup")} />
         </SelectTrigger>
         <SelectContent>
           {groups.map((g) => (
@@ -1167,7 +1181,7 @@ export default function TeacherLessonSection() {
 
       {!live && (
         <Button disabled={busy || !groupId} onClick={() => void prepareLesson()}>
-          Prepare lesson
+          {t("lessons.prepareLesson")}
         </Button>
       )}
 
@@ -1180,7 +1194,7 @@ export default function TeacherLessonSection() {
               onClick={() => void runAction(() => liveLessonsApi.start(live.id))}
             >
               <Play className="mr-1 h-4 w-4" />
-              Start lesson
+              {t("lessons.startLesson")}
             </Button>
           )}
           {live.lessonStatus === "active" && (
@@ -1191,30 +1205,39 @@ export default function TeacherLessonSection() {
               onClick={() => setFinishOpen(true)}
             >
               <Square className="mr-1 h-4 w-4" />
-              Finish lesson
+              {t("lessons.finishLesson")}
             </Button>
           )}
           {live.lessonStatus === "finished" && (
             <Button size="sm" variant="outline" onClick={() => setView("results")}>
-              View results
+              {t("lessons.viewResults")}
             </Button>
           )}
           <div className="ml-auto flex flex-wrap gap-3 text-xs text-slate-600">
             <span>
-              Status: <strong className="capitalize">{live.lessonStatus}</strong>
+              {t("lessons.statusLabel")}{" "}
+              <strong className="capitalize">
+                {live.lessonStatus === "active" ||
+                live.lessonStatus === "idle" ||
+                live.lessonStatus === "paused"
+                  ? t(`lessons.status.${live.lessonStatus}`)
+                  : live.lessonStatus === "finished"
+                    ? t("lessons.finished")
+                    : live.lessonStatus}
+              </strong>
             </span>
             {assignedUnit != null && (
               <span>
-                Unit {assignedUnit}
-                {live.unitCompleted ? " · completed" : " · active"}
+                {t("lessons.unitLabel", { n: assignedUnit })}
+                {live.unitCompleted ? t("lessons.unitDotCompleted") : t("lessons.unitDotActive")}
               </span>
             )}
             <span className="inline-flex items-center gap-1">
               <Users className="h-3.5 w-3.5" />
-              Online {live.onlineCount}
+              {t("lessons.onlineN", { n: live.onlineCount })}
             </span>
-            <span>Working {live.workingCount}</span>
-            <span>Done {live.doneCount}</span>
+            <span>{t("lessons.workingN", { n: live.workingCount })}</span>
+            <span>{t("lessons.doneN", { n: live.doneCount })}</span>
           </div>
         </>
       )}
@@ -1227,13 +1250,11 @@ export default function TeacherLessonSection() {
         <div className="flex items-start gap-3">
           <Button variant="ghost" size="sm" onClick={() => setView("books")}>
             <ArrowLeft className="mr-1 h-4 w-4" />
-            Books
+            {t("lessons.books")}
           </Button>
           <div>
             <h2 className="text-lg font-semibold text-slate-900">{bookTitle}</h2>
-            <p className="text-sm text-slate-500">
-              Open a unit to browse pages like in the book. Assign exercises from each page.
-            </p>
+            <p className="text-sm text-slate-500">{t("lessons.booksHint")}</p>
           </div>
         </div>
         {error && (
@@ -1272,16 +1293,16 @@ export default function TeacherLessonSection() {
                   <div className="min-w-0 flex-1 p-3">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-semibold uppercase tracking-wide text-[#2980b9]">
-                        Unit {u.unitNumber}
+                        {t("lessons.unitLabel", { n: u.unitNumber })}
                       </span>
                       <div className="flex flex-wrap gap-1">
-                        {!u.ready && <Badge variant="secondary">Soon</Badge>}
+                        {!u.ready && <Badge variant="secondary">{t("common.soon")}</Badge>}
                         {isActive && (
-                          <Badge className="bg-emerald-600 hover:bg-emerald-600">Active</Badge>
+                          <Badge className="bg-emerald-600 hover:bg-emerald-600">{t("lessons.active")}</Badge>
                         )}
-                        {isCompleted && <Badge variant="secondary">Completed</Badge>}
+                        {isCompleted && <Badge variant="secondary">{t("lessons.completed")}</Badge>}
                         {u.ready && !isActive && !isCompleted && (
-                          <Badge variant="outline">{u.stepCount} exercises</Badge>
+                          <Badge variant="outline">{t("lessons.nExercises", { n: u.stepCount })}</Badge>
                         )}
                       </div>
                     </div>
@@ -1291,7 +1312,10 @@ export default function TeacherLessonSection() {
                     {u.subtitle && <p className="mt-0.5 text-xs text-[#7f8c8d]">{u.subtitle}</p>}
                     {u.pages && u.pages.length > 0 && (
                       <p className="mt-2 text-xs text-[#2980b9]">
-                        pp. {u.pages[0].page}–{u.pages[u.pages.length - 1].page}
+                        {t("lessons.pagesRange", {
+                          from: u.pages[0].page,
+                          to: u.pages[u.pages.length - 1].page,
+                        })}
                       </p>
                     )}
                   </div>
@@ -1304,13 +1328,11 @@ export default function TeacherLessonSection() {
         <AlertDialog open={finishOpen} onOpenChange={setFinishOpen}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Finish this lesson?</AlertDialogTitle>
-              <AlertDialogDescription>
-                Students will leave the live room. You cannot continue this session after finishing.
-              </AlertDialogDescription>
+              <AlertDialogTitle>{t("lessons.finishConfirmTitle")}</AlertDialogTitle>
+              <AlertDialogDescription>{t("lessons.finishConfirmDesc")}</AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
+              <AlertDialogCancel disabled={busy}>{t("common.cancel")}</AlertDialogCancel>
               <AlertDialogAction
                 disabled={busy}
                 className="bg-destructive text-white hover:bg-destructive/90"
@@ -1319,7 +1341,7 @@ export default function TeacherLessonSection() {
                   void confirmFinish()
                 }}
               >
-                Finish lesson
+                {t("lessons.finishLesson")}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
@@ -1347,14 +1369,14 @@ export default function TeacherLessonSection() {
           onClick={() => setView("units")}
         >
           <ArrowLeft className="mr-1 h-4 w-4" />
-          Units
+          {t("lessons.units")}
         </Button>
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold text-slate-900">
-            Unit {unitNumber}
+            {t("lessons.unitLabel", { n: unitNumber ?? "" })}
             {unitMeta?.title ? `: ${unitMeta.title}` : ""}
             {Number(live?.currentUnit) === Number(unitNumber) && !live?.unitCompleted ? (
-              <Badge className="ml-1.5 align-middle bg-emerald-600 hover:bg-emerald-600">Active</Badge>
+              <Badge className="ml-1.5 align-middle bg-emerald-600 hover:bg-emerald-600">{t("lessons.active")}</Badge>
             ) : null}
           </p>
           <p className="truncate text-[11px] text-slate-500">{bookTitle}</p>
@@ -1362,10 +1384,10 @@ export default function TeacherLessonSection() {
         <Select
           value={groupId || undefined}
           onValueChange={setGroupId}
-          disabled={Boolean(live) && live.lessonStatus !== "finished"}
+          disabled={Boolean(live) && live?.lessonStatus !== "finished"}
         >
           <SelectTrigger className="h-8 w-[160px] text-xs">
-            <SelectValue placeholder="Group" />
+            <SelectValue placeholder={t("lessons.col.group")} />
           </SelectTrigger>
           <SelectContent>
             {groups.map((g) => (
@@ -1382,7 +1404,7 @@ export default function TeacherLessonSection() {
             disabled={busy || !groupId}
             onClick={() => void prepareLesson()}
           >
-            Prepare
+            {t("lessons.prepare")}
           </Button>
         )}
         {live && live.lessonStatus !== "active" && live.lessonStatus !== "finished" && (
@@ -1393,7 +1415,7 @@ export default function TeacherLessonSection() {
             onClick={() => void runAction(() => liveLessonsApi.start(live.id))}
           >
             <Play className="mr-1 h-3.5 w-3.5" />
-            Start
+            {t("lessons.start")}
           </Button>
         )}
         {live?.lessonStatus === "active" && (
@@ -1405,7 +1427,7 @@ export default function TeacherLessonSection() {
             onClick={() => setFinishOpen(true)}
           >
             <Square className="mr-1 h-3.5 w-3.5" />
-            End lesson
+            {t("lessons.endLesson")}
           </Button>
         )}
         {live && (
@@ -1413,7 +1435,11 @@ export default function TeacherLessonSection() {
             {liveExerciseOpen ? (
               <span className="inline-flex items-center gap-1 font-medium text-emerald-700">
                 <Radio className="h-3 w-3" />
-                Ex {live.currentExercise} · {live.doneCount}/{studentTotal || live.studentCount || 0}
+                {t("lessons.exProgress", {
+                  id: live.currentExercise ?? "",
+                  done: live.doneCount,
+                  total: studentTotal || live.studentCount || 0,
+                })}
               </span>
             ) : null}
             <span className="inline-flex items-center gap-1">
@@ -1434,7 +1460,7 @@ export default function TeacherLessonSection() {
         <div ref={bookColumnRef} className="relative min-h-0 overflow-visible">
           <CambridgeBookChrome
             className="h-full"
-            title={unitMeta?.title || `Unit ${unitNumber}`}
+            title={unitMeta?.title || t("lessons.unitLabel", { n: unitNumber ?? "" })}
             unit={unitNumber}
             subtitle={unitMeta?.subtitle}
             pageNum={currentPage?.page ?? 0}
@@ -1451,13 +1477,13 @@ export default function TeacherLessonSection() {
             {pageIndex === 0 && unitNumber != null ? (
               <CambridgeUnitHeader
                 unitNumber={unitNumber}
-                title={unitMeta?.title || `Unit ${unitNumber}`}
+                title={unitMeta?.title || t("lessons.unitLabel", { n: unitNumber ?? "" })}
                 subtitle={unitMeta?.subtitle}
               />
             ) : null}
             {sectionBannerTitle ? <CambridgeSectionBanner title={sectionBannerTitle} /> : null}
             {pageSteps.length === 0 && !stepsLoading ? (
-              <p className="text-sm text-[#7f8c8d]">No exercises on this page.</p>
+              <p className="text-sm text-[#7f8c8d]">{t("lessons.noExercisesOnPage")}</p>
             ) : (
               pageSteps.map((step) => {
                 const isLiveExercise =
@@ -1490,7 +1516,7 @@ export default function TeacherLessonSection() {
                                 disabled={busy}
                                 onClick={() => void assignExercise(step)}
                               >
-                                Assign
+                                {t("lessons.assign")}
                               </Button>
                             ) : null}
                             {isLiveExercise ? (
@@ -1501,7 +1527,7 @@ export default function TeacherLessonSection() {
                                 onClick={() => void finishExercise(step.exerciseId)}
                               >
                                 <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
-                                Finish
+                                {t("lessons.finish")}
                               </Button>
                             ) : null}
                             {showResultsBtn ? (
@@ -1517,7 +1543,7 @@ export default function TeacherLessonSection() {
                                 onClick={() => openExerciseResults(step.exerciseId)}
                               >
                                 <BarChart3 className="mr-1 h-3 w-3" />
-                                Results
+                                {t("lessons.resultsShort")}
                               </Button>
                             ) : null}
                           </div>
@@ -1572,13 +1598,11 @@ export default function TeacherLessonSection() {
       <AlertDialog open={finishOpen} onOpenChange={setFinishOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Finish this lesson?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Students will leave the live room. You cannot continue this session after finishing.
-            </AlertDialogDescription>
+            <AlertDialogTitle>{t("lessons.finishConfirmTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("lessons.finishConfirmDesc")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={busy}>{t("common.cancel")}</AlertDialogCancel>
             <AlertDialogAction
               disabled={busy}
               className="bg-destructive text-white hover:bg-destructive/90"
@@ -1587,7 +1611,7 @@ export default function TeacherLessonSection() {
                 void confirmFinish()
               }}
             >
-              Finish lesson
+              {t("lessons.finishLesson")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -1601,11 +1625,11 @@ export default function TeacherLessonSection() {
       >
         <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>{inspectStudent?.name ?? "Student"}</DialogTitle>
+            <DialogTitle>{inspectStudent?.name || t("lessons.student")}</DialogTitle>
             <DialogDescription>
               {inspectStudent?.status === "done"
-                ? "Answers for the current exercise"
-                : "Student has not completed this exercise yet"}
+                ? t("lessons.answersForCurrent")
+                : t("lessons.studentNotDone")}
             </DialogDescription>
           </DialogHeader>
           {(() => {
@@ -1616,7 +1640,7 @@ export default function TeacherLessonSection() {
                 <div className="space-y-3">
                   {pct ? (
                     <p className="text-sm font-medium text-slate-800">
-                      {pct} correct
+                      {t("lessons.correctPct", { pct })}
                       {inspectStudent?.scoreDetail && inspectStudent.scoreDetail.total > 0
                         ? ` · ${inspectStudent.scoreDetail.correct}/${inspectStudent.scoreDetail.total}`
                         : ""}
@@ -1640,16 +1664,16 @@ export default function TeacherLessonSection() {
                               variant="outline"
                               className="border-emerald-400 text-emerald-800"
                             >
-                              Correct
+                              {t("lessons.correct")}
                             </Badge>
                           ) : null}
                         </div>
                         <p className="mt-1 text-xs text-slate-600">
-                          Student: <strong>{item.given}</strong>
+                          {t("lessons.studentLabel")} <strong>{item.given}</strong>
                         </p>
                         {item.ok === false && item.expected ? (
                           <p className="text-xs text-slate-600">
-                            Expected: <strong>{item.expected}</strong>
+                            {t("lessons.expectedLabel")} <strong>{item.expected}</strong>
                           </p>
                         ) : null}
                       </li>
@@ -1659,9 +1683,7 @@ export default function TeacherLessonSection() {
               )
             }
             return (
-              <p className="text-sm text-slate-500">
-                No answers yet. Ask the student to Complete after answering.
-              </p>
+              <p className="text-sm text-slate-500">{t("lessons.noAnswersYet")}</p>
             )
           })()}
         </DialogContent>

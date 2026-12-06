@@ -4,21 +4,22 @@ import { useMemo, useState } from "react"
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { cn } from "@/lib/utils"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 
-const MONTHS_SHORT = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-]
+const MONTH_KEYS = [
+  "date.month.jan",
+  "date.month.feb",
+  "date.month.mar",
+  "date.month.apr",
+  "date.month.may",
+  "date.month.jun",
+  "date.month.jul",
+  "date.month.aug",
+  "date.month.sep",
+  "date.month.oct",
+  "date.month.nov",
+  "date.month.dec",
+] as const
 
 interface MonthPickerProps {
   /** Selected month in `YYYY-MM` format. */
@@ -49,18 +50,20 @@ export function shiftMonth(value: string, delta: number): string {
 
 /** Branded month selector: a trigger button + popover with a year stepper and month grid. */
 export function MonthPicker({ value, onChange, className, showArrows = false, ...rest }: MonthPickerProps) {
+  const { t, locale } = useI18n()
   const [open, setOpen] = useState(false)
   const parsed = parseValue(value)
   const now = new Date()
   const [viewYear, setViewYear] = useState(parsed?.year ?? now.getFullYear())
+  const tag = locale === "uz" ? "uz-UZ" : locale === "ru" ? "ru-RU" : "en-US"
 
   const label = useMemo(() => {
-    if (!parsed) return "Pick a month"
-    return new Date(parsed.year, parsed.month, 1).toLocaleDateString("en-US", {
+    if (!parsed) return t("common.selectMonth")
+    return new Date(parsed.year, parsed.month, 1).toLocaleDateString(tag, {
       month: "long",
       year: "numeric",
     })
-  }, [parsed])
+  }, [parsed, t, tag])
 
   const select = (month: number) => {
     onChange(toValue(viewYear, month))
@@ -81,7 +84,7 @@ export function MonthPicker({ value, onChange, className, showArrows = false, ..
       <PopoverTrigger asChild>
         <button
           type="button"
-          aria-label={rest["aria-label"] ?? "Select month"}
+          aria-label={rest["aria-label"] ?? t("common.selectMonth")}
           className={cn(
             "inline-flex h-10 items-center gap-2 rounded-md border border-input bg-background px-3 text-sm font-medium text-slate-900 shadow-sm transition-colors hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
             showArrows && "min-w-0 flex-1 justify-center",
@@ -96,7 +99,7 @@ export function MonthPicker({ value, onChange, className, showArrows = false, ..
         <div className="mb-3 flex items-center justify-between">
           <button
             type="button"
-            aria-label="Previous year"
+            aria-label={t("common.prevYear")}
             onClick={() => setViewYear((y) => y - 1)}
             className="inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
           >
@@ -105,7 +108,7 @@ export function MonthPicker({ value, onChange, className, showArrows = false, ..
           <span className="text-sm font-semibold tabular-nums text-slate-900">{viewYear}</span>
           <button
             type="button"
-            aria-label="Next year"
+            aria-label={t("common.nextYear")}
             onClick={() => setViewYear((y) => y + 1)}
             className="inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
           >
@@ -113,12 +116,12 @@ export function MonthPicker({ value, onChange, className, showArrows = false, ..
           </button>
         </div>
         <div className="grid grid-cols-3 gap-1.5">
-          {MONTHS_SHORT.map((m, idx) => {
+          {MONTH_KEYS.map((key, idx) => {
             const isSelected = parsed?.year === viewYear && parsed?.month === idx
             const isCurrent = now.getFullYear() === viewYear && now.getMonth() === idx
             return (
               <button
-                key={m}
+                key={key}
                 type="button"
                 onClick={() => select(idx)}
                 className={cn(
@@ -129,7 +132,7 @@ export function MonthPicker({ value, onChange, className, showArrows = false, ..
                   !isSelected && isCurrent && "ring-1 ring-inset ring-slate-300",
                 )}
               >
-                {m}
+                {t(key)}
               </button>
             )
           })}
@@ -144,7 +147,7 @@ export function MonthPicker({ value, onChange, className, showArrows = false, ..
     <div className={cn("flex w-full items-center gap-1", className)}>
       <button
         type="button"
-        aria-label="Previous month"
+        aria-label={t("common.prevMonth")}
         onClick={() => onChange(shiftMonth(value, -1))}
         className={stepperBtn}
       >
@@ -153,7 +156,7 @@ export function MonthPicker({ value, onChange, className, showArrows = false, ..
       {picker}
       <button
         type="button"
-        aria-label="Next month"
+        aria-label={t("common.nextMonth")}
         onClick={() => onChange(shiftMonth(value, 1))}
         className={stepperBtn}
       >

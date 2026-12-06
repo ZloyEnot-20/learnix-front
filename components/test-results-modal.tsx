@@ -4,6 +4,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Button } from "@/components/ui/button"
 import { Check, X, Minus, Trophy, Target, TrendingUp } from "lucide-react"
 import { useRouter } from "next/navigation"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 
 interface Question {
   id: number
@@ -76,6 +77,7 @@ export function TestResultsModal({
   onBack,
 }: TestResultsModalProps) {
   const router = useRouter()
+  const { t } = useI18n()
   const themeColor = TEST_COLORS[testType]
 
   // Calculate results
@@ -135,11 +137,11 @@ export function TestResultsModal({
 
   // Get feedback message
   const getFeedback = (score: number) => {
-    if (score >= 8.0) return "Outstanding performance! You have excellent command of the language."
-    if (score >= 7.0) return "Great job! You demonstrate good operational command of the language."
-    if (score >= 6.0) return "Good work! You have generally effective command of the language."
-    if (score >= 5.0) return "Fair performance. Keep practicing to improve your skills."
-    return "You need more practice. Focus on understanding the fundamentals."
+    if (score >= 8.0) return t("ieltsTest.feedbackOutstanding")
+    if (score >= 7.0) return t("ieltsTest.feedbackGreat")
+    if (score >= 6.0) return t("ieltsTest.feedbackGood")
+    if (score >= 5.0) return t("ieltsTest.feedbackFair")
+    return t("ieltsTest.feedbackNeedPractice")
   }
 
   // Get question status
@@ -186,7 +188,7 @@ export function TestResultsModal({
             <div className="p-2 rounded-lg" style={{ backgroundColor: themeColor }}>
               <Trophy className="w-6 h-6 text-white" />
             </div>
-            Test Results - {testType.charAt(0).toUpperCase() + testType.slice(1)}
+            {t("ieltsTest.resultsTitle", { type: t(`ieltsTest.${testType}`) })}
           </DialogTitle>
         </DialogHeader>
 
@@ -195,13 +197,13 @@ export function TestResultsModal({
           <div className="bg-gradient-to-br from-slate-50 to-slate-100 rounded-lg p-6 text-center">
             <div className="flex items-center justify-center gap-2 mb-2">
               <Target className="w-5 h-5 text-muted-foreground" />
-              <p className="text-sm font-medium text-muted-foreground">Overall Band Score</p>
+              <p className="text-sm font-medium text-muted-foreground">{t("ieltsTest.overallBand")}</p>
             </div>
             <p className="text-5xl font-bold mb-2" style={{ color: themeColor }}>
               {bandScore.toFixed(1)}
             </p>
             <p className="text-sm text-muted-foreground mb-4">
-              {totalCorrect} out of {totalQuestions} correct answers
+              {t("ieltsTest.outOfCorrect", { correct: totalCorrect, total: totalQuestions })}
             </p>
             <div className="bg-white rounded-lg p-4 max-w-md mx-auto">
               <p className="text-sm leading-relaxed">{getFeedback(bandScore)}</p>
@@ -212,13 +214,13 @@ export function TestResultsModal({
           <div>
             <div className="flex items-center gap-2 mb-3">
               <TrendingUp className="w-5 h-5 text-muted-foreground" />
-              <h3 className="font-semibold text-lg">Performance by Part</h3>
+              <h3 className="font-semibold text-lg">{t("ieltsTest.byPart")}</h3>
             </div>
             <div className="grid gap-3">
               {partResults.map((result) => (
                 <div key={result.partNumber} className="bg-slate-50 rounded-lg p-4">
                   <div className="flex items-center justify-between mb-2">
-                    <span className="font-medium">Part {result.partNumber}</span>
+                    <span className="font-medium">{t("testApp.part", { n: result.partNumber })}</span>
                     <span className="text-sm font-semibold">
                       {result.correct}/{result.total} ({result.percentage}%)
                     </span>
@@ -236,11 +238,11 @@ export function TestResultsModal({
 
           {/* Question Details */}
           <div>
-            <h3 className="font-semibold text-lg mb-3">Question Details</h3>
+            <h3 className="font-semibold text-lg mb-3">{t("ieltsTest.questionDetails")}</h3>
             <div className="space-y-4">
               {parts.map((part) => (
                 <div key={part.partNumber} className="border rounded-lg p-4">
-                  <h4 className="font-medium mb-3">Part {part.partNumber}</h4>
+                  <h4 className="font-medium mb-3">{t("testApp.part", { n: part.partNumber })}</h4>
                   <div className="grid grid-cols-10 gap-2">
                     {part.questions.map((question) => {
                       const status = getQuestionStatus(question.id, question.correctAnswer)
@@ -273,15 +275,15 @@ export function TestResultsModal({
           <div className="flex items-center justify-center gap-6 text-sm">
             <div className="flex items-center gap-2">
               <div className="w-4 h-4 rounded bg-green-500" />
-              <span>Correct</span>
+              <span>{t("ieltsTest.correct")}</span>
             </div>
             <div className="flex items-center gap-2">
               <div className="w-4 h-4 rounded bg-red-500" />
-              <span>Incorrect</span>
+              <span>{t("ieltsTest.incorrect")}</span>
             </div>
             <div className="flex items-center gap-2">
               <div className="w-4 h-4 rounded bg-gray-400" />
-              <span>Unanswered</span>
+              <span>{t("ieltsTest.unanswered")}</span>
             </div>
           </div>
 
@@ -292,7 +294,7 @@ export function TestResultsModal({
                 className="flex-1 hover:cursor-pointer hover:opacity-[0.8]"
                 style={{ backgroundColor: themeColor }}
               >
-                Back
+                {t("common.back")}
               </Button>
             ) : (
               <Button
@@ -300,7 +302,7 @@ export function TestResultsModal({
                 className="flex-1 hover:cursor-pointer hover:opacity-[0.8]"
                 style={{ backgroundColor: themeColor }}
               >
-                Return to Dashboard
+                {t("ieltsTest.returnDashboard")}
               </Button>
             )}
           </div>

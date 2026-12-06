@@ -42,29 +42,41 @@ import { cn } from "@/lib/utils"
 import { useToast } from "@/hooks/use-toast"
 import { isPodcastHomework, PODCAST_SUBJECT_COLOR } from "@/lib/podcast-data"
 import { resolveMistakeCorrectAnswer } from "@/lib/homework-review"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 
-const SUBJECT_META: Record<Subject, { icon: typeof BookOpen; color: string; label: string }> = {
-  reading: { icon: BookOpen, color: "#c1bffd", label: "Reading" },
-  listening: { icon: Headphones, color: "#ffcc3e", label: "Listening" },
-  writing: { icon: PenTool, color: "#a7e237", label: "Writing" },
-  speaking: { icon: Mic, color: "#9fcffb", label: "Speaking" },
-  grammar: { icon: GraduationCap, color: "#fcd5a4", label: "Grammar" },
-  vocabulary: { icon: BookMarked, color: "#d8b4fe", label: "Vocabulary" },
+const SUBJECT_ICONS: Record<Subject, { icon: typeof BookOpen; color: string }> = {
+  reading: { icon: BookOpen, color: "#c1bffd" },
+  listening: { icon: Headphones, color: "#ffcc3e" },
+  writing: { icon: PenTool, color: "#a7e237" },
+  speaking: { icon: Mic, color: "#9fcffb" },
+  grammar: { icon: GraduationCap, color: "#fcd5a4" },
+  vocabulary: { icon: BookMarked, color: "#d8b4fe" },
 }
 
-function homeworkSubjectMeta(homework: HomeworkAssignment) {
+function homeworkSubjectMeta(
+  homework: HomeworkAssignment,
+  t: (key: string, vars?: Record<string, string | number>) => string,
+) {
   if (isPodcastHomework(homework.subject, homework.exerciseSlug)) {
-    return { icon: Headphones, color: PODCAST_SUBJECT_COLOR, label: "Podcast" }
+    return { icon: Headphones, color: PODCAST_SUBJECT_COLOR, label: t("homework.subject.podcast") }
   }
-  return SUBJECT_META[homework.subject]
+  const base = SUBJECT_ICONS[homework.subject]
+  return { ...base, label: t(`homework.subject.${homework.subject}`) }
 }
 
-const STATUS_META: Record<HomeworkStatus, { label: string; cls: string; dot: string }> = {
-  pending: { label: "Pending", cls: "bg-slate-100 text-slate-700", dot: "bg-slate-400" },
-  in_progress: { label: "In progress", cls: "bg-amber-100 text-amber-800", dot: "bg-amber-500" },
-  paused: { label: "Paused", cls: "bg-sky-100 text-sky-800", dot: "bg-sky-500" },
-  submitted: { label: "Submitted", cls: "bg-sky-100 text-sky-800", dot: "bg-sky-500" },
-  graded: { label: "Graded", cls: "bg-emerald-100 text-emerald-800", dot: "bg-emerald-500" },
+const STATUS_STYLE: Record<HomeworkStatus, { cls: string; dot: string }> = {
+  pending: { cls: "bg-slate-100 text-slate-700", dot: "bg-slate-400" },
+  in_progress: { cls: "bg-amber-100 text-amber-800", dot: "bg-amber-500" },
+  paused: { cls: "bg-sky-100 text-sky-800", dot: "bg-sky-500" },
+  needs_retry: { cls: "bg-orange-100 text-orange-800", dot: "bg-orange-500" },
+  submitted: { cls: "bg-sky-100 text-sky-800", dot: "bg-sky-500" },
+  graded: { cls: "bg-emerald-100 text-emerald-800", dot: "bg-emerald-500" },
+}
+
+function homeworkStatusKey(status: HomeworkStatus): string {
+  if (status === "in_progress") return "inProgress"
+  if (status === "needs_retry") return "needsRetry"
+  return status
 }
 
 interface HomeworkDetailModalProps {
@@ -104,6 +116,7 @@ export function HomeworkDetailModal({
   onOpenChange,
   onChanged,
 }: HomeworkDetailModalProps) {
+  const { t } = useI18n()
   const { toast } = useToast()
   const { students: allStudents, groups, exercises } = useAdminData()
   const exercise = useMemo(
@@ -111,7 +124,7 @@ export function HomeworkDetailModal({
     [exercises, homework?.exerciseSlug],
   )
   const [rows, setRows] = useState<Row[]>([])
-  const [groupName, setGroupName] = useState<string>("—")
+  const [groupName, setGroupName] = useState<string>("")
   const [filter, setFilter] = useState<"all" | HomeworkStatus>("all")
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [savingId, setSavingId] = useState<string | null>(null)
@@ -123,7 +136,7 @@ export function HomeworkDetailModal({
   useEffect(() => {
     if (!homework || !open) {
       setRows([])
-      setGroupName("—")
+      setGroupName("")
       return
     }
     let cancelled = false
@@ -132,7 +145,7 @@ export function HomeworkDetailModal({
       .then((submissions) => {
         if (cancelled) return
         const group = groups.find((g) => g.id === homework.groupId)
-        setGroupName(group?.name ?? "—")
+        setGroupName(group?.name ?? "")
         const built = buildHomeworkStudentRows(allStudents, submissions, homework.groupId)
         setRows(built)
         setFilter("all")
@@ -151,6 +164,8 @@ export function HomeworkDetailModal({
       all: rows.length,
       pending: 0,
       in_progress: 0,
+      paused: 0,
+      needs_retry: 0,
       submitted: 0,
       graded: 0,
     }
@@ -210,7 +225,10 @@ export function HomeworkDetailModal({
 
   if (!homework) return null
 
-  const meta = homeworkSubjectMeta(homework)
+  const emDash = t("homework.common.emDash")
+  const displayGroupName = groupName || emDash
+
+  const meta = homeworkSubjectMeta(homework, t)
   const Icon = meta.icon
   const overdue = new Date(homework.dueAt).getTime() < Date.now()
 
@@ -225,8 +243,8 @@ export function HomeworkDetailModal({
   const saveRow = async (row: Row) => {
     if (!row.submission) {
       toast({
-        title: "No submission record",
-        description: "This student wasn't in the group when homework was created.",
+        title: t("homework.toast.noSubmission"),
+        description: t("homework.toast.noSubmissionDesc"),
         variant: "destructive",
       })
       return
@@ -236,8 +254,8 @@ export function HomeworkDetailModal({
       : undefined
     if (parsedScore !== undefined && (Number.isNaN(parsedScore) || parsedScore < 0 || parsedScore > 9)) {
       toast({
-        title: "Invalid score",
-        description: "Score must be between 0 and 9.",
+        title: t("homework.toast.invalidScore"),
+        description: t("homework.toast.invalidScoreDesc"),
         variant: "destructive",
       })
       return
@@ -269,12 +287,15 @@ export function HomeworkDetailModal({
             : r,
         ),
       )
-      toast({ title: "Saved", description: `${row.studentName} updated` })
+      toast({
+        title: t("homework.toast.saved"),
+        description: t("homework.toast.savedDesc", { name: row.studentName }),
+      })
       onChanged?.()
     } catch (err) {
       toast({
-        title: "Could not save",
-        description: err instanceof Error ? err.message : "Please try again.",
+        title: t("homework.toast.saveFailed"),
+        description: err instanceof Error ? err.message : t("homework.common.pleaseTryAgain"),
         variant: "destructive",
       })
     } finally {
@@ -283,11 +304,13 @@ export function HomeworkDetailModal({
   }
 
   const filters: Array<{ key: "all" | HomeworkStatus; label: string }> = [
-    { key: "all", label: "All" },
-    { key: "pending", label: "Pending" },
-    { key: "in_progress", label: "In progress" },
-    { key: "submitted", label: "Submitted" },
-    { key: "graded", label: "Graded" },
+    { key: "all", label: t("homework.status.all") },
+    { key: "pending", label: t("homework.status.pending") },
+    { key: "in_progress", label: t("homework.status.inProgress") },
+    { key: "paused", label: t("homework.status.paused") },
+    { key: "needs_retry", label: t("homework.status.needsRetry") },
+    { key: "submitted", label: t("homework.status.submitted") },
+    { key: "graded", label: t("homework.status.graded") },
   ]
 
   return (
@@ -307,12 +330,12 @@ export function HomeworkDetailModal({
             <div className="min-w-0 flex-1">
               <DialogTitle className="text-lg">{homework.title}</DialogTitle>
               <DialogDescription className="mt-1 line-clamp-2 text-slate-500">
-                {homework.description || "No description provided"}
+                {homework.description || t("homework.detail.noDescription")}
               </DialogDescription>
               <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
                 <span className="inline-flex items-center gap-1">
                   <Users className="h-3.5 w-3.5" />
-                  {groupName}
+                  {displayGroupName}
                 </span>
                 <span
                   className={cn(
@@ -321,12 +344,12 @@ export function HomeworkDetailModal({
                   )}
                 >
                   <CalendarDays className="h-3.5 w-3.5" />
-                  {overdue ? "Overdue " : "Due "}
+                  {overdue ? t("homework.detail.overduePrefix") : t("homework.detail.duePrefix")}{" "}
                   {new Date(homework.dueAt).toLocaleDateString()}
                 </span>
                 <span className="inline-flex items-center gap-1">
                   <Clock className="h-3.5 w-3.5" />
-                  {homework.estimatedMinutes} min
+                  {t("homework.detail.min", { n: homework.estimatedMinutes })}
                 </span>
                 <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-600">
                   {meta.label}
@@ -341,61 +364,63 @@ export function HomeworkDetailModal({
             <div className="mb-3 flex items-center justify-between">
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  Class results
+                  {t("homework.detail.classResults")}
                 </p>
-                <p className="text-xs text-slate-500">
-                  Per-student performance for this assignment
-                </p>
+                <p className="text-xs text-slate-500">{t("homework.detail.classResultsHint")}</p>
               </div>
               <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 ring-1 ring-slate-200">
                 <Users className="h-3 w-3" />
-                {rows.length} student{rows.length === 1 ? "" : "s"}
+                {t("homework.common.studentsCount", { n: rows.length })}
               </span>
             </div>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
               <ResultMetric
                 icon={Award}
-                label="Avg correct"
+                label={t("homework.detail.avgCorrect")}
                 value={
                   resultsSummary.avgAccuracyPct != null
                     ? `${resultsSummary.avgAccuracyPct}%`
-                    : "—"
+                    : emDash
                 }
                 hint={
                   resultsSummary.avgCorrect != null && resultsSummary.avgTotal != null
-                    ? `${resultsSummary.avgCorrect.toFixed(1)} / ${Math.round(
-                        resultsSummary.avgTotal,
-                      )} avg`
-                    : "No attempts yet"
+                    ? t("homework.detail.avgHint", {
+                        avg: resultsSummary.avgCorrect.toFixed(1),
+                        total: Math.round(resultsSummary.avgTotal),
+                      })
+                    : t("homework.detail.noAttemptsYet")
                 }
                 accent="bg-violet-50 text-violet-700"
               />
               <ResultMetric
                 icon={CheckCircle2}
-                label="Completion"
+                label={t("homework.detail.completion")}
                 value={`${resultsSummary.completionPct}%`}
-                hint={`${counts.submitted + counts.graded}/${counts.all} done`}
+                hint={t("homework.detail.doneHint", {
+                  done: counts.submitted + counts.graded,
+                  all: counts.all,
+                })}
                 accent="bg-emerald-50 text-emerald-700"
               />
               <ResultMetric
                 icon={TrendingUp}
-                label="On time"
+                label={t("homework.detail.onTime")}
                 value={
                   counts.submitted + counts.graded > 0
                     ? `${resultsSummary.onTimePct}%`
-                    : "—"
+                    : emDash
                 }
-                hint="of submitted"
+                hint={t("homework.detail.ofSubmitted")}
                 accent="bg-sky-50 text-sky-700"
               />
               <ResultMetric
                 icon={Target}
-                label="Pending"
+                label={t("homework.detail.pending")}
                 value={String(counts.pending + counts.in_progress)}
                 hint={
                   counts.pending + counts.in_progress === 0
-                    ? "all in"
-                    : "still working"
+                    ? t("homework.detail.allIn")
+                    : t("homework.detail.stillWorking")
                 }
                 accent="bg-amber-50 text-amber-700"
               />
@@ -403,11 +428,15 @@ export function HomeworkDetailModal({
           </div>
 
           <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
-            <StatPill label="Total" value={counts.all} cls="bg-slate-100 text-slate-700" />
-            <StatPill label="Pending" value={counts.pending} cls="bg-slate-100 text-slate-700" />
-            <StatPill label="In progress" value={counts.in_progress} cls="bg-amber-50 text-amber-800" />
-            <StatPill label="Submitted" value={counts.submitted} cls="bg-sky-50 text-sky-800" />
-            <StatPill label="Graded" value={counts.graded} cls="bg-emerald-50 text-emerald-800" />
+            <StatPill label={t("homework.detail.statTotal")} value={counts.all} cls="bg-slate-100 text-slate-700" />
+            <StatPill label={t("homework.status.pending")} value={counts.pending} cls="bg-slate-100 text-slate-700" />
+            <StatPill
+              label={t("homework.status.inProgress")}
+              value={counts.in_progress}
+              cls="bg-amber-50 text-amber-800"
+            />
+            <StatPill label={t("homework.status.submitted")} value={counts.submitted} cls="bg-sky-50 text-sky-800" />
+            <StatPill label={t("homework.status.graded")} value={counts.graded} cls="bg-emerald-50 text-emerald-800" />
           </div>
 
           <div className="flex flex-wrap gap-2">
@@ -445,13 +474,14 @@ export function HomeworkDetailModal({
           {filtered.length === 0 ? (
             <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-12 text-center text-sm text-slate-500">
               {rows.length === 0
-                ? "No students in this group"
-                : "No submissions match the current filter"}
+                ? t("homework.detail.emptyNoStudents")
+                : t("homework.detail.emptyNoFilterMatch")}
             </div>
           ) : (
             <ul className="space-y-3">
               {filtered.map((row) => {
-                const sMeta = STATUS_META[row.status]
+                const sMeta = STATUS_STYLE[row.status]
+                const statusLabel = t(`homework.status.${homeworkStatusKey(row.status)}`)
                 const submittedAt = row.submission?.submittedAt
                 const numericScore = row.submission?.score
                 const dueAt = homework ? new Date(homework.dueAt).getTime() : 0
@@ -499,7 +529,7 @@ export function HomeworkDetailModal({
                               )}
                             >
                               <span className={cn("h-1.5 w-1.5 rounded-full", sMeta.dot)} />
-                              {sMeta.label}
+                              {statusLabel}
                             </span>
                           </div>
                         </div>
@@ -510,15 +540,17 @@ export function HomeworkDetailModal({
                               {new Date(submittedAt).toLocaleString()}
                             </span>
                           ) : (
-                            <span className="italic text-slate-400">Not submitted yet</span>
+                            <span className="italic text-slate-400">
+                              {t("homework.detail.notSubmittedYet")}
+                            </span>
                           )}
                           {submittedAt && lateBy > 0 && (
                             <span className="font-semibold text-rose-600">
-                              · {lateBy}d late
+                              {t("homework.detail.daysLate", { n: lateBy })}
                             </span>
                           )}
                           {submittedAt && lateBy <= 0 && (
-                            <span className="text-emerald-600">· on time</span>
+                            <span className="text-emerald-600">{t("homework.detail.onTimeSuffix")}</span>
                           )}
                           {row.feedback && (
                             <span className="truncate text-slate-500">
@@ -534,12 +566,20 @@ export function HomeworkDetailModal({
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-2">
                             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                              {isSpeaking ? "Speaking recordings" : "Exercise result"}
+                              {isSpeaking
+                                ? t("homework.detail.speakingRecordings")
+                                : t("homework.detail.exerciseResult")}
                             </span>
                             <span className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-[11px] font-bold tabular-nums text-slate-900 ring-1 ring-slate-200">
                               {isSpeaking
-                                ? `${speakingRecordings.length}/${attempt.totalQuestions} submitted`
-                                : `${attempt.correctCount}/${attempt.totalQuestions} correct`}
+                                ? t("homework.detail.recordingsSubmitted", {
+                                    n: speakingRecordings.length,
+                                    total: attempt.totalQuestions,
+                                  })
+                                : t("homework.detail.correctCount", {
+                                    n: attempt.correctCount,
+                                    total: attempt.totalQuestions,
+                                  })}
                             </span>
                             {accuracy != null && (
                               <span
@@ -549,14 +589,14 @@ export function HomeworkDetailModal({
                                 )}
                               >
                                 <Target className="h-3 w-3" />
-                                {accuracy}% accuracy
+                                {t("homework.detail.accuracy", { n: accuracy })}
                               </span>
                             )}
                           </div>
                           {attempt.durationSeconds ? (
                             <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
                               <Clock className="h-3 w-3" />
-                              {formatDuration(attempt.durationSeconds)}
+                              {formatDuration(attempt.durationSeconds, t)}
                             </span>
                           ) : null}
                         </div>
@@ -599,7 +639,7 @@ export function HomeworkDetailModal({
                                     <div className="mt-2 rounded-md border border-slate-100 bg-slate-50 px-2 py-1.5">
                                       <p className="text-[11px] text-slate-700">{m.transcription}</p>
                                       <p className="mt-1 text-[10px] text-amber-700">
-                                        Auto-generated — may be inaccurate.
+                                        {t("homework.detail.autoGenerated")}
                                       </p>
                                     </div>
                                   ) : null}
@@ -607,7 +647,9 @@ export function HomeworkDetailModal({
                               ))}
                             </ul>
                           ) : (
-                            <p className="mt-2 text-[11px] text-slate-500">No recordings submitted yet.</p>
+                            <p className="mt-2 text-[11px] text-slate-500">
+                              {t("homework.detail.noRecordings")}
+                            </p>
                           )
                         ) : attempt.mistakes.length > 0 ? (
                           <div className="mt-3">
@@ -619,7 +661,9 @@ export function HomeworkDetailModal({
                             >
                               <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-rose-700">
                                 <XCircle className="h-3 w-3" />
-                                {attempt.mistakes.length} mistake{attempt.mistakes.length === 1 ? "" : "s"}
+                                {attempt.mistakes.length === 1
+                                  ? t("homework.detail.mistakeOne")
+                                  : t("homework.detail.mistakes", { n: attempt.mistakes.length })}
                               </span>
                               <ChevronDown
                                 className={cn(
@@ -642,11 +686,14 @@ export function HomeworkDetailModal({
                                     <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
                                       <span className="inline-flex items-center gap-1 text-rose-700">
                                         <XCircle className="h-3 w-3" />
-                                        Answer: <span className="font-semibold">{m.userAnswer || "—"}</span>
+                                        {t("homework.detail.answer")}{" "}
+                                        <span className="font-semibold">
+                                          {m.userAnswer || emDash}
+                                        </span>
                                       </span>
                                       <span className="inline-flex items-center gap-1 text-emerald-700">
                                         <CheckCircle2 className="h-3 w-3" />
-                                        Correct:{" "}
+                                        {t("homework.detail.correct")}{" "}
                                         <span className="font-semibold">
                                           {resolveMistakeCorrectAnswer(exercise, m)}
                                         </span>
@@ -665,13 +712,13 @@ export function HomeworkDetailModal({
                         ) : (
                           <p className="mt-2 inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700">
                             <CheckCircle2 className="h-3 w-3" />
-                            All answers correct
+                            {t("homework.detail.allCorrect")}
                           </p>
                         )}
                       </div>
                     ) : row.status === "pending" ? null : (
                       <div className="mt-3 rounded-xl border border-dashed border-slate-200 bg-slate-50/60 px-3 py-2 text-[11px] text-slate-500">
-                        No detailed attempt recorded for this submission.
+                        {t("homework.detail.noAttempt")}
                       </div>
                     )}
 
@@ -679,24 +726,24 @@ export function HomeworkDetailModal({
                       {homework.subject === "speaking" ? (
                         <div>
                           <label className="text-[11px] uppercase tracking-wider text-slate-500">
-                            Score (0–9)
+                            {t("homework.detail.scoreLabel")}
                           </label>
                           <Input
                             value={row.score}
                             onChange={(e) => updateRow(row.studentId, { score: e.target.value })}
-                            placeholder="e.g. 6.5"
+                            placeholder={t("homework.detail.scorePlaceholder")}
                             className="mt-1"
                           />
                         </div>
                       ) : null}
                       <div className={homework.subject === "speaking" ? "" : "sm:col-span-2"}>
                         <label className="text-[11px] uppercase tracking-wider text-slate-500">
-                          Feedback
+                          {t("homework.detail.feedback")}
                         </label>
                         <Input
                           value={row.feedback}
                           onChange={(e) => updateRow(row.studentId, { feedback: e.target.value })}
-                          placeholder="Optional notes for the student"
+                          placeholder={t("homework.detail.feedbackPlaceholder")}
                           className="mt-1"
                         />
                       </div>
@@ -714,7 +761,7 @@ export function HomeworkDetailModal({
                         )}
                       >
                         <Save className="h-3.5 w-3.5 mr-1.5" />
-                        {row.dirty ? "Submit" : "Submitted"}
+                        {row.dirty ? t("homework.detail.submit") : t("homework.detail.submitted")}
                       </Button>
                     </div>
                   </li>
@@ -726,7 +773,7 @@ export function HomeworkDetailModal({
 
         <div className="flex justify-end gap-2 border-t bg-slate-50/60 px-6 py-3">
           <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Close
+            {t("common.close")}
           </Button>
         </div>
       </DialogContent>
@@ -806,11 +853,20 @@ function accuracyClass(pct: number): string {
   return "bg-rose-100 text-rose-800"
 }
 
-function formatDuration(totalSeconds: number): string {
-  if (totalSeconds < 60) return `${Math.round(totalSeconds)}s`
+function formatDuration(
+  totalSeconds: number,
+  t: (key: string, vars?: Record<string, string | number>) => string,
+): string {
+  if (totalSeconds < 60) {
+    return t("homework.detail.durationSeconds", { n: Math.round(totalSeconds) })
+  }
   const m = Math.floor(totalSeconds / 60)
   const s = totalSeconds % 60
-  if (m < 60) return s > 0 && m < 10 ? `${m}m ${s}s` : `${m} min`
+  if (m < 60) {
+    return s > 0 && m < 10
+      ? t("homework.detail.durationMinutesSeconds", { n: m, s })
+      : t("homework.detail.durationMinutes", { n: m })
+  }
   const h = Math.floor(m / 60)
-  return `${h}h ${m % 60}m`
+  return t("homework.detail.durationHours", { h, m: m % 60 })
 }

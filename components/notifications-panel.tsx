@@ -25,67 +25,54 @@ import {
 import { Skeleton } from "@/components/ui/skeleton"
 import { notificationsApi, type NotificationItem } from "@/lib/api"
 import { cn } from "@/lib/utils"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 
 type NotificationType = NotificationItem["type"]
+type GroupKey = "today" | "yesterday" | "earlier"
 
 const TYPE_META: Record<
   NotificationType,
-  { icon: typeof Bell; bg: string; fg: string; label: string }
+  { icon: typeof Bell; bg: string; fg: string; labelKey: string }
 > = {
   homework: {
     icon: ClipboardList,
     bg: "bg-violet-100",
     fg: "text-violet-700",
-    label: "Homework",
+    labelKey: "notifications.type.homework",
   },
   result: {
     icon: BookOpen,
     bg: "bg-emerald-100",
     fg: "text-emerald-700",
-    label: "Result",
+    labelKey: "notifications.type.result",
   },
   reminder: {
     icon: Bell,
     bg: "bg-amber-100",
     fg: "text-amber-700",
-    label: "Reminder",
+    labelKey: "notifications.type.reminder",
   },
   achievement: {
     icon: Trophy,
     bg: "bg-yellow-100",
     fg: "text-yellow-700",
-    label: "Achievement",
+    labelKey: "notifications.type.achievement",
   },
   system: {
     icon: Sparkles,
     bg: "bg-sky-100",
     fg: "text-sky-700",
-    label: "System",
+    labelKey: "notifications.type.system",
   },
   entry_test: {
     icon: ClipboardCheck,
     bg: "bg-rose-100",
     fg: "text-rose-700",
-    label: "Entry test",
+    labelKey: "notifications.type.entryTest",
   },
 }
 
-function formatRelative(iso: string): string {
-  const diff = Date.now() - new Date(iso).getTime()
-  const minutes = Math.floor(diff / 60000)
-  if (minutes < 1) return "just now"
-  if (minutes < 60) return `${minutes}m ago`
-  const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `${hours}h ago`
-  const days = Math.floor(hours / 24)
-  if (days < 7) return `${days}d ago`
-  return new Date(iso).toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-  })
-}
-
-function groupKey(iso: string): "Today" | "Yesterday" | "Earlier" {
+function groupKey(iso: string): GroupKey {
   const d = new Date(iso)
   const today = new Date()
   const yesterday = new Date()
@@ -94,12 +81,13 @@ function groupKey(iso: string): "Today" | "Yesterday" | "Earlier" {
     a.getFullYear() === b.getFullYear() &&
     a.getMonth() === b.getMonth() &&
     a.getDate() === b.getDate()
-  if (sameDay(d, today)) return "Today"
-  if (sameDay(d, yesterday)) return "Yesterday"
-  return "Earlier"
+  if (sameDay(d, today)) return "today"
+  if (sameDay(d, yesterday)) return "yesterday"
+  return "earlier"
 }
 
 export function NotificationsPanel() {
+  const { t, formatRelativeTime } = useI18n()
   const [items, setItems] = useState<NotificationItem[]>([])
   const [open, setOpen] = useState(false)
   const [loaded, setLoaded] = useState(false)
@@ -124,10 +112,10 @@ export function NotificationsPanel() {
   const unreadCount = useMemo(() => items.filter((n) => !n.read).length, [items])
 
   const grouped = useMemo(() => {
-    const groups: Record<"Today" | "Yesterday" | "Earlier", NotificationItem[]> = {
-      Today: [],
-      Yesterday: [],
-      Earlier: [],
+    const groups: Record<GroupKey, NotificationItem[]> = {
+      today: [],
+      yesterday: [],
+      earlier: [],
     }
     for (const n of items) groups[groupKey(n.createdAt)].push(n)
     return groups
@@ -150,13 +138,23 @@ export function NotificationsPanel() {
     void notificationsApi.markRead(id, nextRead).catch(() => {})
   }
 
+  const groupLabel = (key: GroupKey) => {
+    if (key === "today") return t("common.today")
+    if (key === "yesterday") return t("common.yesterday")
+    return t("notifications.earlier")
+  }
+
   return (
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
         <Button
           variant="outline"
           size="icon"
-          aria-label={`Notifications${unreadCount ? `, ${unreadCount} unread` : ""}`}
+          aria-label={
+            unreadCount
+              ? t("notifications.ariaUnread", { n: unreadCount })
+              : t("notifications.aria")
+          }
           className="relative"
         >
           <Bell className="w-4 h-4" />
@@ -174,11 +172,13 @@ export function NotificationsPanel() {
         <SheetHeader className="border-b px-5 py-4">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <SheetTitle className="text-lg">Notifications</SheetTitle>
+              <SheetTitle className="text-lg">{t("notifications.title")}</SheetTitle>
               <SheetDescription>
                 {unreadCount > 0
-                  ? `${unreadCount} unread notification${unreadCount > 1 ? "s" : ""}`
-                  : "You're all caught up"}
+                  ? t(unreadCount === 1 ? "notifications.unreadOne" : "notifications.unread", {
+                      n: unreadCount,
+                    })
+                  : t("notifications.allCaughtUp")}
               </SheetDescription>
             </div>
             {unreadCount > 0 && (
@@ -189,7 +189,7 @@ export function NotificationsPanel() {
                 className="gap-1.5 text-xs"
               >
                 <CheckCheck className="h-3.5 w-3.5" />
-                Mark all read
+                {t("notifications.markAllRead")}
               </Button>
             )}
           </div>
@@ -213,19 +213,19 @@ export function NotificationsPanel() {
               <div className="rounded-full bg-slate-100 p-3">
                 <Bell className="h-6 w-6 text-slate-400" />
               </div>
-              <p className="font-medium text-slate-900">No notifications</p>
+              <p className="font-medium text-slate-900">{t("notifications.empty")}</p>
               <p className="text-sm text-slate-500">
-                We'll let you know when something new arrives.
+                {t("notifications.emptyHint")}
               </p>
             </div>
           ) : (
-            (["Today", "Yesterday", "Earlier"] as const).map((label) => {
-              const group = grouped[label]
+            (["today", "yesterday", "earlier"] as const).map((key) => {
+              const group = grouped[key]
               if (group.length === 0) return null
               return (
-                <div key={label} className="py-2">
+                <div key={key} className="py-2">
                   <p className="px-5 pt-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                    {label}
+                    {groupLabel(key)}
                   </p>
                   <ul className="divide-y divide-slate-100">
                     {group.map((n) => {
@@ -252,6 +252,7 @@ export function NotificationsPanel() {
                                 "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg",
                                 meta.bg,
                               )}
+                              title={t(meta.labelKey)}
                             >
                               <Icon className={cn("h-4 w-4", meta.fg)} />
                             </div>
@@ -268,7 +269,7 @@ export function NotificationsPanel() {
                                   {n.title}
                                 </p>
                                 <span className="shrink-0 text-[11px] text-slate-400">
-                                  {formatRelative(n.createdAt)}
+                                  {formatRelativeTime(n.createdAt)}
                                 </span>
                               </div>
                               <p className="mt-0.5 line-clamp-2 text-xs text-slate-500">
