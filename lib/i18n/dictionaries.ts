@@ -5927,7 +5927,7 @@ const en: Dict = {
   "leads.stageName": "Column name",
   "leads.stageNamePlaceholder": "Stage name",
   "leads.stageColor": "Column color",
-  "leads.stageColorHint": "Column color; header becomes a brighter match automatically."
+  "leads.stageColorHint": "Column color; header becomes a brighter match automatically.",
   "leads.stageColorStripe": "Header",
   "leads.stageColorColumn": "Column",
   "leads.stageColorError": "Could not save column color",
