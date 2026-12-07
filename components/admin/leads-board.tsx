@@ -233,18 +233,6 @@ function stageColumnColor(stage: Pick<LeadStage, "columnColor">): string {
   return LEAD_COLUMN_BG
 }
 
-/**
- * Header uses the same hue as the column, but brighter (less muted).
- * No separate header color setting.
- */
-function headerFromColumnColor(columnColor: string): string {
-  const swatch = vibrantSwatchForColumnColor(columnColor)
-  if (swatch === "#f3f4f6" || colorDistance(columnColor, LEAD_COLUMN_BG) < 120) {
-    return LEAD_COLUMN_BG
-  }
-  return muteColumnHex(swatch, 0.4)
-}
-
 function isDarkHex(hex: string): boolean {
   const rgb = parseHex(hex)
   if (!rgb) return false
@@ -681,8 +669,7 @@ function StageColumn({
 }) {
   const { t } = useI18n()
   const columnBg = stageColumnColor(stage)
-  const headerBg = headerFromColumnColor(columnBg)
-  const headerOnDark = isDarkHex(headerBg)
+  const headerOnDark = isDarkHex(columnBg)
   const { setNodeRef, isOver } = useDroppable({
     id: stage.id,
     data: { type: "column", stage },
@@ -695,7 +682,7 @@ function StageColumn({
     >
       <div
         className="sticky top-0 z-10 shrink-0 rounded-t-2xl px-3 pb-2.5 pt-3"
-        style={{ backgroundColor: headerBg }}
+        style={{ backgroundColor: columnBg }}
       >
         <div className="mb-1 flex items-center gap-2">
           <p
@@ -759,10 +746,8 @@ function EditableStageColumn({
 }) {
   const { t } = useI18n()
   const [draft, setDraft] = useState(title)
-  // Local column color — instant paint; header derives brighter from it.
   const [columnBg, setColumnBg] = useState(() => stageColumnColor(stage))
-  const headerBg = headerFromColumnColor(columnBg)
-  const headerOnDark = isDarkHex(headerBg)
+  const headerOnDark = isDarkHex(columnBg)
   const {
     attributes,
     listeners,
@@ -815,7 +800,7 @@ function EditableStageColumn({
     >
       <div
         className="sticky top-0 z-10 shrink-0 rounded-t-2xl px-3 pb-2.5 pt-3"
-        style={{ backgroundColor: headerBg }}
+        style={{ backgroundColor: columnBg }}
       >
         <div className="mb-2 flex items-center gap-1">
           <button
