@@ -109,8 +109,28 @@ import {
 import { cn } from "@/lib/utils"
 import { TableSkeleton } from "./skeletons"
 
-const COURSE_BADGE =
-  "bg-amber-50 text-amber-800 ring-amber-100"
+/** Distinct subject badge colors — assigned by stable subject id order. */
+const SUBJECT_BADGE_PALETTE = [
+  "bg-amber-50 text-amber-800 ring-amber-100",
+  "bg-sky-50 text-sky-800 ring-sky-100",
+  "bg-violet-50 text-violet-800 ring-violet-100",
+  "bg-emerald-50 text-emerald-800 ring-emerald-100",
+  "bg-rose-50 text-rose-800 ring-rose-100",
+  "bg-cyan-50 text-cyan-800 ring-cyan-100",
+  "bg-orange-50 text-orange-800 ring-orange-100",
+  "bg-indigo-50 text-indigo-800 ring-indigo-100",
+  "bg-fuchsia-50 text-fuchsia-800 ring-fuchsia-100",
+  "bg-lime-50 text-lime-800 ring-lime-100",
+  "bg-teal-50 text-teal-800 ring-teal-100",
+  "bg-pink-50 text-pink-800 ring-pink-100",
+] as const
+
+function subjectBadgeClass(subjectId: string, subjects: { id: string }[]): string {
+  const ordered = [...subjects].sort((a, b) => a.id.localeCompare(b.id))
+  const idx = ordered.findIndex((s) => s.id === subjectId)
+  const i = idx >= 0 ? idx : 0
+  return SUBJECT_BADGE_PALETTE[i % SUBJECT_BADGE_PALETTE.length]
+}
 
 type ViewMode = "pipeline" | "list"
 
@@ -264,6 +284,30 @@ function initials(name: string) {
     .toUpperCase()
 }
 
+const AVATAR_PALETTE = [
+  { bg: "#dbeafe", fg: "#1d4ed8" }, // blue
+  { bg: "#dcfce7", fg: "#15803d" }, // green
+  { bg: "#fce7f3", fg: "#be185d" }, // pink
+  { bg: "#ffedd5", fg: "#c2410c" }, // orange
+  { bg: "#ede9fe", fg: "#6d28d9" }, // violet
+  { bg: "#cffafe", fg: "#0e7490" }, // cyan
+  { bg: "#fef3c7", fg: "#b45309" }, // amber
+  { bg: "#e0e7ff", fg: "#4338ca" }, // indigo
+  { bg: "#fce4ec", fg: "#c2185b" }, // rose
+  { bg: "#e8f5e9", fg: "#2e7d32" }, // mint
+  { bg: "#fff3e0", fg: "#ef6c00" }, // tangerine
+  { bg: "#f3e8ff", fg: "#7e22ce" }, // purple
+] as const
+
+function avatarColorForName(name?: string | null) {
+  if (!name?.trim()) return AVATAR_PALETTE[0]
+  let hash = 0
+  for (let i = 0; i < name.length; i++) {
+    hash = (hash * 31 + name.charCodeAt(i)) >>> 0
+  }
+  return AVATAR_PALETTE[hash % AVATAR_PALETTE.length]
+}
+
 function AvatarBubble({
   name,
   url,
@@ -277,12 +321,14 @@ function AvatarBubble({
   if (url) {
     return <img src={url} alt="" className={cn("shrink-0 rounded-full object-cover", dim)} />
   }
+  const palette = avatarColorForName(name)
   return (
     <span
       className={cn(
-        "inline-flex shrink-0 items-center justify-center rounded-full bg-slate-200 font-semibold text-slate-600",
+        "inline-flex shrink-0 items-center justify-center rounded-full font-semibold",
         dim,
       )}
+      style={{ backgroundColor: palette.bg, color: palette.fg }}
     >
       {name ? initials(name) : "?"}
     </span>
@@ -1165,7 +1211,9 @@ export default function LeadsBoard() {
   const cardBadge = useCallback(
     (lead: Lead) => {
       const subj = subjectLabel(lead.subjectId)
-      if (subj) return { label: subj, className: COURSE_BADGE }
+      if (subj && lead.subjectId) {
+        return { label: subj, className: subjectBadgeClass(lead.subjectId, subjects) }
+      }
       return { label: sourceLabel(lead.source), className: SOURCE_PILL[lead.source] }
     },
     // subjectLabel/sourceLabel close over locale + subjects + t

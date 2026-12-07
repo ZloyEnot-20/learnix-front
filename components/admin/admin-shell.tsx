@@ -275,39 +275,43 @@ function SideNav({
       </div>
 
       <div className="border-t border-slate-200 px-3 py-3">
-        {/* Left column stays inside the rail clip; text fades instead of remounting. */}
-        <div className="flex items-start gap-3">
-          <div className="flex w-9 shrink-0 flex-col items-center gap-2">
-            <NavTooltip label={user.name} enabled={rail}>
-              <div
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-primary to-blue-600 text-xs font-bold text-white"
-                aria-hidden={rail ? undefined : true}
-                title={rail ? user.name : undefined}
-              >
-                {initials(user.name)}
-              </div>
-            </NavTooltip>
-            <NavTooltip label={t("common.logOut")} enabled={rail}>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={t("common.logOut")}
-                onClick={onLogout}
-                className="h-8 w-8 text-slate-400 hover:text-slate-900"
-              >
-                <LogOut className="h-4 w-4" />
-              </Button>
-            </NavTooltip>
-          </div>
+        <div
+          className={cn(
+            "flex items-center gap-3",
+            rail && "flex-col justify-center gap-2",
+          )}
+        >
+          <NavTooltip label={user.name} enabled={rail}>
+            <div
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-primary to-blue-600 text-xs font-bold text-white"
+              aria-hidden={rail ? undefined : true}
+              title={rail ? user.name : undefined}
+            >
+              {initials(user.name)}
+            </div>
+          </NavTooltip>
           <div
             className={cn(
-              "min-w-0 flex-1 pt-1 transition-opacity duration-200",
-              rail ? "pointer-events-none opacity-0" : "opacity-100",
+              "min-w-0 flex-1 transition-opacity duration-200",
+              rail ? "pointer-events-none hidden opacity-0" : "opacity-100",
             )}
           >
-            <p className="truncate text-sm font-semibold text-slate-900">{user.name}</p>
-            <p className="truncate text-xs text-slate-500">{user.email}</p>
+            <p className="truncate text-sm font-semibold leading-tight text-slate-900">
+              {user.name}
+            </p>
+            <p className="truncate text-xs leading-tight text-slate-500">{user.email}</p>
           </div>
+          <NavTooltip label={t("common.logOut")} enabled={rail}>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={t("common.logOut")}
+              onClick={onLogout}
+              className="h-8 w-8 shrink-0 text-slate-400 hover:bg-slate-100 hover:text-slate-900"
+            >
+              <LogOut className="h-4 w-4" />
+            </Button>
+          </NavTooltip>
         </div>
       </div>
     </nav>
@@ -411,22 +415,25 @@ export function AdminShell({
     <div className="min-h-screen bg-slate-50">
       <aside
         className={cn(
-          "fixed inset-y-0 left-0 z-30 hidden overflow-hidden border-r border-slate-200/80 bg-white will-change-[width] lg:block",
+          "fixed inset-y-0 left-0 z-30 hidden border-r border-slate-200/80 bg-white will-change-[width] lg:block",
           "transition-[width] duration-300 ease-[cubic-bezier(0.4,0,0.2,1)] motion-reduce:transition-none",
           sidebarCollapsed ? "w-[4.25rem]" : "w-64",
         )}
       >
-        <SideNav
-          sections={sections}
-          active={active}
-          collapsedSections={collapsedSections}
-          onToggleSection={toggleSection}
-          onNavigate={navigate}
-          user={user}
-          onLogout={onLogout}
-          scrollRef={desktopScrollRef}
-          rail={sidebarCollapsed}
-        />
+        {/* Clip nav reflow separately so the rail toggle can sit on the edge. */}
+        <div className="h-full overflow-hidden">
+          <SideNav
+            sections={sections}
+            active={active}
+            collapsedSections={collapsedSections}
+            onToggleSection={toggleSection}
+            onNavigate={navigate}
+            user={user}
+            onLogout={onLogout}
+            scrollRef={desktopScrollRef}
+            rail={sidebarCollapsed}
+          />
+        </div>
         <Tooltip>
           <TooltipTrigger asChild>
             <button
@@ -436,7 +443,7 @@ export function AdminShell({
                 sidebarCollapsed ? t("common.expandSidebar") : t("common.collapseSidebar")
               }
               aria-expanded={!sidebarCollapsed}
-              className="absolute top-5 -right-3 z-40 flex h-6 w-6 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 shadow-sm transition-colors hover:bg-slate-50 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2"
+              className="absolute top-[1.375rem] right-0 z-40 flex h-6 w-6 translate-x-1/2 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 shadow-sm transition-colors hover:bg-slate-50 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2"
             >
               {sidebarCollapsed ? (
                 <PanelLeftOpen className="h-3.5 w-3.5" aria-hidden />
