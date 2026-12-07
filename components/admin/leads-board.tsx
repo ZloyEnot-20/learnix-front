@@ -2,12 +2,15 @@
 
 import {
   memo,
+  startTransition,
   useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
+  type RefObject,
 } from "react"
 import {
   DndContext,
@@ -15,34 +18,54 @@ import {
   PointerSensor,
   closestCenter,
   defaultDropAnimationSideEffects,
+  getFirstCollision,
+  pointerWithin,
+  rectIntersection,
   useDroppable,
   useSensor,
   useSensors,
+  type CollisionDetection,
   type DragEndEvent,
   type DragOverEvent,
   type DragStartEvent,
   type DropAnimation,
+  type UniqueIdentifier,
 } from "@dnd-kit/core"
 import {
   SortableContext,
   arrayMove,
+  horizontalListSortingStrategy,
   useSortable,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
 import {
+  Check,
   ExternalLink,
   GripVertical,
   LayoutGrid,
   List,
   ListFilter,
+  Palette,
   Phone,
   Plus,
   Search,
+  Settings,
+  Trash2,
   X,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import {
   Dialog,
   DialogClose,
@@ -102,13 +125,36 @@ const LEAD_DROP_ANIMATION: DropAnimation = {
   }),
 }
 
-const STAGE_BAR: Record<string, string> = {
-  new: "bg-slate-400",
-  contacted: "bg-sky-500",
-  trial: "bg-amber-400",
-  paid: "bg-emerald-500",
-  lost: "bg-rose-500",
+/** Fixed kanban column width — board scrolls as one surface; columns stretch to tallest. */
+const LEAD_COLUMN_WIDTH_PX = 260
+const LEAD_COLUMN_BG = "#f3f4f6"
+const LEAD_COLUMN_CLASS =
+  "lead-column flex min-h-full w-[260px] min-w-[260px] shrink-0 flex-col self-stretch rounded-t-2xl"
+
+const DEFAULT_STAGE_HEX: Record<string, string> = {
+  new: "#94a3b8",
+  contacted: "#0ea5e9",
+  trial: "#fbbf24",
+  paid: "#10b981",
+  lost: "#f43f5e",
 }
+
+/** Vibrant swatches in the picker; column fill uses a muted mix. */
+const STAGE_COLOR_SWATCHES = [
+  "#f3f4f6",
+  "#f0c929",
+  "#e8a598",
+  "#e67e22",
+  "#e74c3c",
+  "#582259",
+  "#e91e8c",
+  "#9b59b6",
+  "#497bf9",
+  "#1abc9c",
+  "#27ae60",
+  "#94a3b8",
+  "#1e293b",
+] as const
 
 const SOURCE_PILL: Record<LeadSource, string> = {
   instagram: "bg-sky-50 text-sky-700 ring-sky-100",
@@ -124,10 +170,100 @@ function stageLabel(stage: LeadStage, locale: string) {
   return stage.nameEn
 }
 
-function stageBarClass(stage: LeadStage) {
-  if (stage.isWon) return STAGE_BAR.paid
-  if (stage.isLost) return STAGE_BAR.lost
-  return STAGE_BAR[stage.key] ?? "bg-slate-400"
+function stageNameField(locale: string): "nameUz" | "nameRu" | "nameEn" {
+  if (locale === "uz") return "nameUz"
+  if (locale === "ru") return "nameRu"
+  return "nameEn"
+}
+
+function parseHex(hex: string): [number, number, number] | null {
+  const raw = hex.replace("#", "")
+  if (raw.length !== 6) return null
+  const r = Number.parseInt(raw.slice(0, 2), 16)
+  const g = Number.parseInt(raw.slice(2, 4), 16)
+  const b = Number.parseInt(raw.slice(4, 6), 16)
+  if ([r, g, b].some((n) => Number.isNaN(n))) return null
+  return [r, g, b]
+}
+
+function toHex(r: number, g: number, b: number): string {
+  return `#${[r, g, b].map((n) => n.toString(16).padStart(2, "0")).join("")}`
+}
+
+/** Soften a vibrant swatch for column body fill (picker still shows vibrant). */
+function muteColumnHex(hex: string, whiteRatio = 0.78): string {
+  const rgb = parseHex(hex)
+  if (!rgb) return LEAD_COLUMN_BG
+  const [r, g, b] = rgb
+  return toHex(
+    Math.round(r + (255 - r) * whiteRatio),
+    Math.round(g + (255 - g) * whiteRatio),
+    Math.round(b + (255 - b) * whiteRatio),
+  )
+}
+
+function colorDistance(a: string, b: string): number {
+  const left = parseHex(a)
+  const right = parseHex(b)
+  if (!left || !right) return Number.POSITIVE_INFINITY
+  const dr = left[0] - right[0]
+  const dg = left[1] - right[1]
+  const db = left[2] - right[2]
+  return dr * dr + dg * dg + db * db
+}
+
+/** Map a stored muted column color back to the closest vibrant swatch. */
+function vibrantSwatchForColumnColor(columnColor: string): string {
+  let best: string = STAGE_COLOR_SWATCHES[0]
+  let bestDist = Number.POSITIVE_INFINITY
+  for (const swatch of STAGE_COLOR_SWATCHES) {
+    const dist = colorDistance(muteColumnHex(swatch), columnColor)
+    if (dist < bestDist) {
+      bestDist = dist
+      best = swatch
+    }
+  }
+  return best
+}
+
+function stageColumnColor(stage: Pick<LeadStage, "columnColor">): string {
+  if (stage.columnColor && /^#[0-9A-Fa-f]{6}$/.test(stage.columnColor)) {
+    return stage.columnColor.toLowerCase()
+  }
+  return LEAD_COLUMN_BG
+}
+
+/**
+ * Header uses the same hue as the column, but brighter (less muted).
+ * No separate header color setting.
+ */
+function headerFromColumnColor(columnColor: string): string {
+  const swatch = vibrantSwatchForColumnColor(columnColor)
+  if (swatch === "#f3f4f6" || colorDistance(columnColor, LEAD_COLUMN_BG) < 120) {
+    return LEAD_COLUMN_BG
+  }
+  return muteColumnHex(swatch, 0.4)
+}
+
+function isDarkHex(hex: string): boolean {
+  const rgb = parseHex(hex)
+  if (!rgb) return false
+  const [r, g, b] = rgb
+  return (r * 299 + g * 587 + b * 114) / 1000 < 150
+}
+
+/** List / detail accent — follows column hue when set, else stage defaults. */
+function stageAccentColor(
+  stage: Pick<LeadStage, "key" | "color" | "columnColor" | "isWon" | "isLost">,
+): string {
+  if (stage.columnColor && /^#[0-9A-Fa-f]{6}$/.test(stage.columnColor)) {
+    const swatch = vibrantSwatchForColumnColor(stage.columnColor.toLowerCase())
+    if (swatch !== "#f3f4f6") return swatch
+  }
+  if (stage.color && /^#[0-9A-Fa-f]{6}$/.test(stage.color)) return stage.color.toLowerCase()
+  if (stage.isWon) return DEFAULT_STAGE_HEX.paid
+  if (stage.isLost) return DEFAULT_STAGE_HEX.lost
+  return DEFAULT_STAGE_HEX[stage.key] ?? "#94a3b8"
 }
 
 function initials(name: string) {
@@ -198,22 +334,18 @@ const LeadCardVisual = memo(function LeadCardVisual({
   return (
     <div
       className={cn(
-        "lead-card w-full select-none rounded-2xl border p-3.5 text-left",
+        "lead-card w-full select-none rounded-lg border p-3.5 text-left",
         variant === "dragging" && "lead-card--dragging",
         variant === "placeholder" && "lead-card--placeholder",
         variant === "idle" && "lead-card--idle border-slate-200/70 bg-white shadow-sm",
       )}
     >
       <div className="mb-2.5 flex items-start justify-between gap-2">
-        <GripVertical
-          className={cn(
-            "mt-0.5 h-4 w-4 shrink-0",
-            variant === "dragging" ? "text-emerald-400" : "text-slate-300",
-          )}
-        />
+        <p className="min-w-0 truncate text-[13px] font-semibold leading-snug text-slate-900">
+          {name}
+        </p>
         <AvatarBubble name={assigneeName} url={assigneeAvatarUrl} />
       </div>
-      <p className="truncate text-[13px] font-semibold leading-snug text-slate-900">{name}</p>
       <span
         className={cn(
           "mt-2 inline-flex max-w-full truncate rounded px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset",
@@ -302,11 +434,233 @@ const SortableLeadCard = memo(function SortableLeadCard({
           variant="idle"
         />
       ) : (
-        <div className="lead-card lead-card--placeholder h-[7.5rem] w-full rounded-2xl border border-dashed border-slate-300 bg-slate-50/80" />
+        <div className="lead-card lead-card--placeholder h-[7.5rem] w-full rounded-lg border border-dashed border-slate-300 bg-slate-50/80" />
       )}
     </div>
   )
 })
+
+/** Monaco-style overview for panning a wide kanban board. */
+function LeadsKanbanMinimap({
+  scrollRef,
+  columnCounts,
+  stageKeys,
+  label,
+  hint,
+  remountKey,
+}: {
+  scrollRef: RefObject<HTMLDivElement | null>
+  columnCounts: number[]
+  stageKeys: string[]
+  label: string
+  hint: string
+  /** Remount scroll listeners when the board DOM node swaps (e.g. edit mode). */
+  remountKey: string | number | boolean
+}) {
+  const trackRef = useRef<HTMLDivElement>(null)
+  const draggingRef = useRef(false)
+  const [metrics, setMetrics] = useState({
+    scrollLeft: 0,
+    clientWidth: 0,
+    scrollWidth: 0,
+  })
+
+  const syncMetrics = useCallback(() => {
+    const el = scrollRef.current
+    if (!el) return
+    setMetrics({
+      scrollLeft: el.scrollLeft,
+      clientWidth: el.clientWidth,
+      scrollWidth: el.scrollWidth,
+    })
+  }, [scrollRef])
+
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el) return
+    syncMetrics()
+    el.addEventListener("scroll", syncMetrics, { passive: true })
+    const ro = new ResizeObserver(syncMetrics)
+    ro.observe(el)
+    return () => {
+      el.removeEventListener("scroll", syncMetrics)
+      ro.disconnect()
+    }
+  }, [scrollRef, syncMetrics, columnCounts.length, remountKey])
+
+  const overflows = metrics.scrollWidth > metrics.clientWidth + 2
+  if (!overflows || columnCounts.length === 0) return null
+
+  const maxScroll = Math.max(1, metrics.scrollWidth - metrics.clientWidth)
+  const viewLeftPct = (metrics.scrollLeft / metrics.scrollWidth) * 100
+  const viewWidthPct = (metrics.clientWidth / metrics.scrollWidth) * 100
+
+  const scrollToRatio = (clientX: number) => {
+    const track = trackRef.current
+    const el = scrollRef.current
+    if (!track || !el) return
+    const rect = track.getBoundingClientRect()
+    const x = Math.min(Math.max(clientX - rect.left, 0), rect.width)
+    const centerRatio = x / rect.width
+    const nextLeft = centerRatio * metrics.scrollWidth - metrics.clientWidth / 2
+    el.scrollLeft = Math.min(Math.max(nextLeft, 0), maxScroll)
+  }
+
+  const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    e.preventDefault()
+    draggingRef.current = true
+    e.currentTarget.setPointerCapture(e.pointerId)
+    scrollToRatio(e.clientX)
+  }
+
+  const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!draggingRef.current) return
+    scrollToRatio(e.clientX)
+  }
+
+  const onPointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+    draggingRef.current = false
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId)
+    }
+  }
+
+  return (
+    <div className="pointer-events-none absolute bottom-3 right-3 z-20">
+      <div
+        ref={trackRef}
+        role="slider"
+        aria-label={label}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round((metrics.scrollLeft / maxScroll) * 100)}
+        title={hint}
+        tabIndex={0}
+        className="pointer-events-auto relative h-[88px] w-[168px] cursor-grab touch-none select-none rounded-xl border border-slate-200/90 bg-white/95 p-1.5 shadow-lg backdrop-blur-sm active:cursor-grabbing"
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+        onKeyDown={(e) => {
+          const el = scrollRef.current
+          if (!el) return
+          const step = Math.max(LEAD_COLUMN_WIDTH_PX, Math.round(el.clientWidth * 0.35))
+          if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+            e.preventDefault()
+            el.scrollLeft = Math.max(0, el.scrollLeft - step)
+          }
+          if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+            e.preventDefault()
+            el.scrollLeft = Math.min(maxScroll, el.scrollLeft + step)
+          }
+          if (e.key === "Home") {
+            e.preventDefault()
+            el.scrollLeft = 0
+          }
+          if (e.key === "End") {
+            e.preventDefault()
+            el.scrollLeft = maxScroll
+          }
+        }}
+      >
+        <div className="flex h-full gap-0.5">
+          {columnCounts.map((count, i) => {
+            const dots = Math.min(Math.max(count, 0), 10)
+            return (
+              <div
+                key={stageKeys[i] ?? i}
+                className="flex min-w-0 flex-1 flex-col gap-0.5 rounded-md bg-slate-100 px-0.5 py-1"
+              >
+                {Array.from({ length: dots }).map((_, j) => (
+                  <span
+                    key={j}
+                    className="block h-1.5 w-full rounded-[2px] bg-slate-300/90"
+                  />
+                ))}
+              </div>
+            )
+          })}
+        </div>
+        <div
+          aria-hidden
+          className="pointer-events-none absolute top-1.5 bottom-1.5 rounded-md border-2 border-emerald-500/80 bg-emerald-400/15 shadow-[inset_0_0_0_1px_rgba(16,185,129,0.12)]"
+          style={{
+            left: `calc(${viewLeftPct}% + 2px)`,
+            width: `max(18px, calc(${viewWidthPct}% - 4px))`,
+          }}
+        />
+      </div>
+    </div>
+  )
+}
+
+function StageColorPicker({
+  columnColor,
+  onChange,
+}: {
+  columnColor: string
+  onChange: (color: string) => void
+}) {
+  const { t } = useI18n()
+  const appliedColor = columnColor.toLowerCase()
+  const selectedSwatch = vibrantSwatchForColumnColor(appliedColor)
+
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className="inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-400 transition hover:bg-white hover:text-slate-700"
+          aria-label={t("leads.stageColor")}
+          title={t("leads.stageColor")}
+        >
+          <Palette className="h-3.5 w-3.5" style={{ color: selectedSwatch }} />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-[min(22rem,calc(100vw-2rem))] p-3.5">
+        <div className="mb-3">
+          <p className="text-sm font-medium text-slate-900">{t("leads.stageColor")}</p>
+          <p className="mt-0.5 text-xs text-slate-500">{t("leads.stageColorHint")}</p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {STAGE_COLOR_SWATCHES.map((swatch) => {
+              const selected = selectedSwatch === swatch
+              return (
+                <button
+                  key={swatch}
+                  type="button"
+                  title={swatch}
+                  aria-label={swatch}
+                  aria-pressed={selected}
+                  onClick={() => onChange(muteColumnHex(swatch))}
+                  className={cn(
+                    "h-7 w-7 rounded-full border border-black/5 transition",
+                    selected
+                      ? "ring-1 ring-slate-900 ring-offset-2 ring-offset-white"
+                      : "hover:scale-105",
+                  )}
+                  style={{ backgroundColor: swatch }}
+                />
+              )
+            })}
+          </div>
+          <div className="inline-flex h-8 items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5">
+            <span
+              className="h-4 w-4 shrink-0 rounded-[4px] border border-black/10"
+              style={{ backgroundColor: appliedColor }}
+              aria-hidden
+            />
+            <span className="font-mono text-xs uppercase tabular-nums text-slate-700">
+              {appliedColor}
+            </span>
+          </div>
+        </div>
+      </PopoverContent>
+    </Popover>
+  )
+}
 
 function StageColumn({
   stage,
@@ -326,6 +680,9 @@ function StageColumn({
   children: ReactNode
 }) {
   const { t } = useI18n()
+  const columnBg = stageColumnColor(stage)
+  const headerBg = headerFromColumnColor(columnBg)
+  const headerOnDark = isDarkHex(headerBg)
   const { setNodeRef, isOver } = useDroppable({
     id: stage.id,
     data: { type: "column", stage },
@@ -333,32 +690,209 @@ function StageColumn({
   return (
     <div
       ref={setNodeRef}
-      className={cn(
-        "lead-column flex min-h-full min-w-[220px] flex-1 flex-col rounded-t-2xl bg-[#F3F4F6]",
-        isOver && "lead-column--over",
-      )}
+      className={cn(LEAD_COLUMN_CLASS, isOver && "lead-column--over")}
+      style={{ backgroundColor: columnBg }}
     >
-      <div className="sticky top-0 z-10 shrink-0 rounded-t-2xl bg-[#F3F4F6] px-3 pb-2.5 pt-3">
+      <div
+        className="sticky top-0 z-10 shrink-0 rounded-t-2xl px-3 pb-2.5 pt-3"
+        style={{ backgroundColor: headerBg }}
+      >
         <div className="mb-1 flex items-center gap-2">
-          <span className={cn("h-4 w-1 shrink-0 rounded-full", stageBarClass(stage))} />
-          <p className="truncate text-[13px] font-semibold text-slate-900">
+          <p
+            className={cn(
+              "truncate text-[13px] font-semibold",
+              headerOnDark ? "text-white" : "text-slate-900",
+            )}
+          >
             {title}{" "}
-            <span className="font-medium text-slate-400">({count})</span>
+            <span className={cn("font-medium", headerOnDark ? "text-white/70" : "text-slate-500")}>
+              ({count})
+            </span>
           </p>
         </div>
-        <p className="pl-3 text-[12px] tabular-nums text-slate-500">{valueLabel}</p>
+        <p
+          className={cn(
+            "text-[12px] tabular-nums",
+            headerOnDark ? "text-white/75" : "text-slate-500",
+          )}
+        >
+          {valueLabel}
+        </p>
       </div>
       <SortableContext items={itemIds} strategy={verticalListSortingStrategy}>
-        <div className="flex flex-1 flex-col gap-2.5 px-2.5 pb-1">{children}</div>
+        <div className="flex flex-col gap-2.5 px-2.5 pb-3">
+          {children}
+          <button
+            type="button"
+            onClick={onAdd}
+            className="flex h-8 shrink-0 items-center justify-center rounded-lg border border-dashed border-slate-300 text-slate-400 transition hover:border-slate-400 hover:bg-white hover:text-slate-600"
+            aria-label={t("common.add")}
+          >
+            <Plus className="h-4 w-4" />
+          </button>
+        </div>
       </SortableContext>
-      <button
-        type="button"
-        onClick={onAdd}
-        className="mx-2.5 mb-3 mt-1 flex h-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-white/80 hover:text-slate-600"
-        aria-label={t("common.add")}
+    </div>
+  )
+}
+
+function EditableStageColumn({
+  stage,
+  title,
+  count,
+  valueLabel,
+  canDelete,
+  onRename,
+  onColorChange,
+  onDelete,
+  children,
+}: {
+  stage: LeadStage
+  title: string
+  count: number
+  valueLabel: string
+  canDelete: boolean
+  onRename: (next: string) => void
+  onColorChange: (color: string) => void
+  onDelete: () => void
+  children: ReactNode
+}) {
+  const { t } = useI18n()
+  const [draft, setDraft] = useState(title)
+  // Local column color — instant paint; header derives brighter from it.
+  const [columnBg, setColumnBg] = useState(() => stageColumnColor(stage))
+  const headerBg = headerFromColumnColor(columnBg)
+  const headerOnDark = isDarkHex(headerBg)
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({
+    id: `stage:${stage.id}`,
+    data: { type: "stage", stageId: stage.id },
+  })
+
+  useEffect(() => {
+    setDraft(title)
+  }, [title])
+
+  useEffect(() => {
+    setColumnBg(stageColumnColor(stage))
+  }, [stage.id, stage.columnColor])
+
+  const style = {
+    transform: CSS.Translate.toString(transform),
+    transition,
+    backgroundColor: columnBg,
+  }
+
+  const commitRename = () => {
+    const next = draft.trim()
+    if (!next || next === title) {
+      setDraft(title)
+      return
+    }
+    onRename(next)
+  }
+
+  const handleColorChange = (color: string) => {
+    setColumnBg(color)
+    onColorChange(color)
+  }
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={style}
+      className={cn(
+        LEAD_COLUMN_CLASS,
+        "border border-dashed border-emerald-200/80",
+        isDragging && "z-20 opacity-80 shadow-md",
+      )}
+    >
+      <div
+        className="sticky top-0 z-10 shrink-0 rounded-t-2xl px-3 pb-2.5 pt-3"
+        style={{ backgroundColor: headerBg }}
       >
-        <Plus className="h-4 w-4" />
-      </button>
+        <div className="mb-2 flex items-center gap-1">
+          <button
+            type="button"
+            className={cn(
+              "inline-flex h-8 w-8 cursor-grab touch-none items-center justify-center rounded-lg transition active:cursor-grabbing",
+              headerOnDark
+                ? "text-white/70 hover:bg-white/15 hover:text-white"
+                : "text-slate-400 hover:bg-white hover:text-slate-600",
+            )}
+            aria-label={t("leads.editStages")}
+            {...listeners}
+            {...attributes}
+          >
+            <GripVertical className="h-4 w-4" />
+          </button>
+          <Label htmlFor={`stage-name-${stage.id}`} className="sr-only">
+            {t("leads.stageName")}
+          </Label>
+          <Input
+            id={`stage-name-${stage.id}`}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onBlur={commitRename}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.currentTarget.blur()
+              }
+              if (e.key === "Escape") {
+                setDraft(title)
+                e.currentTarget.blur()
+              }
+            }}
+            placeholder={t("leads.stageNamePlaceholder")}
+            className="h-8 min-w-0 flex-1 rounded-lg border-slate-200 bg-white px-2 text-[13px] font-semibold shadow-none"
+          />
+          <span
+            className={cn(
+              "shrink-0 text-[12px] font-medium",
+              headerOnDark ? "text-white/70" : "text-slate-400",
+            )}
+          >
+            ({count})
+          </span>
+        </div>
+        <div className="flex items-center justify-between gap-2 pl-1">
+          <p
+            className={cn(
+              "text-[12px] tabular-nums",
+              headerOnDark ? "text-white/75" : "text-slate-500",
+            )}
+          >
+            {valueLabel}
+          </p>
+          <div className="inline-flex items-center gap-0.5">
+            <StageColorPicker columnColor={columnBg} onChange={handleColorChange} />
+            <button
+              type="button"
+              disabled={!canDelete}
+              onClick={onDelete}
+              aria-label={t("leads.deleteStage")}
+              title={canDelete ? t("leads.deleteStage") : t("leads.deleteStageLast")}
+              className={cn(
+                "inline-flex h-7 w-7 items-center justify-center rounded-md transition disabled:pointer-events-none disabled:opacity-30",
+                headerOnDark
+                  ? "text-white/70 hover:bg-rose-500/20 hover:text-rose-200"
+                  : "text-slate-400 hover:bg-rose-50 hover:text-rose-600",
+              )}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      </div>
+      <div className="pointer-events-none flex flex-1 flex-col gap-2.5 px-2.5 pb-3 opacity-60">
+        {children}
+      </div>
     </div>
   )
 }
@@ -400,6 +934,7 @@ export default function LeadsBoard() {
   const { groups } = useAdminData()
   const [loading, setLoading] = useState(true)
   const [view, setView] = useState<ViewMode>("pipeline")
+  const [stagesEditMode, setStagesEditMode] = useState(false)
   const [stages, setStages] = useState<LeadStage[]>([])
   const [leads, setLeads] = useState<Lead[]>([])
   const [subjects, setSubjects] = useState<Subject[]>([])
@@ -426,9 +961,11 @@ export default function LeadsBoard() {
   const [createStageId, setCreateStageId] = useState<string | null>(null)
   const [lossOpen, setLossOpen] = useState<{ leadId: string; stageId: string } | null>(null)
   const [lossReason, setLossReason] = useState<LeadLossReason>("other")
+  const [stageDeleteId, setStageDeleteId] = useState<string | null>(null)
   const [commentText, setCommentText] = useState("")
   const [saving, setSaving] = useState(false)
   const commentInputRef = useRef<HTMLInputElement>(null)
+  const boardScrollRef = useRef<HTMLDivElement>(null)
   const [form, setForm] = useState({
     name: "",
     phone: "",
@@ -441,6 +978,45 @@ export default function LeadsBoard() {
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
+  )
+
+  const stageIdSet = useMemo(() => new Set(stages.map((s) => s.id)), [stages])
+  const lastOverIdRef = useRef<UniqueIdentifier | null>(null)
+
+  /**
+   * Empty tall columns fail with closestCenter alone (column center is far below
+   * the pointer). Prefer pointerWithin, then closest card inside a hit column.
+   */
+  const leadCollisionDetection: CollisionDetection = useCallback(
+    (args) => {
+      const pointerHits = pointerWithin(args)
+      const intersections = pointerHits.length > 0 ? pointerHits : rectIntersection(args)
+      let overId = getFirstCollision(intersections, "id")
+
+      if (overId != null) {
+        const overKey = String(overId)
+        if (stageIdSet.has(overKey)) {
+          const containerItems = columnItemsRef.current[overKey] ?? []
+          if (containerItems.length > 0) {
+            const closest = closestCenter({
+              ...args,
+              droppableContainers: args.droppableContainers.filter((c) =>
+                containerItems.includes(String(c.id)),
+              ),
+            })
+            if (closest[0]) overId = closest[0].id
+          }
+        }
+        lastOverIdRef.current = overId
+        return [{ id: overId }]
+      }
+
+      if (lastOverIdRef.current != null) {
+        return [{ id: lastOverIdRef.current }]
+      }
+      return []
+    },
+    [stageIdSet],
   )
 
   const load = useCallback(async () => {
@@ -583,6 +1159,11 @@ export default function LeadsBoard() {
     [leads, leadCourseValue],
   )
 
+  const minimapColumnCounts = useMemo(
+    () => stages.map((s) => byStage.get(s.id)?.length ?? 0),
+    [stages, byStage],
+  )
+
   const activeLead = activeId ? leads.find((l) => l.id === activeId) ?? null : null
   const sourceLabel = (src: LeadSource) => t(`leads.source.${src}`)
   const lossLabel = (r: LeadLossReason) => t(`leads.loss.${r}`)
@@ -620,6 +1201,192 @@ export default function LeadsBoard() {
     setCreateOpen(true)
   }
 
+  const toggleStagesEditMode = () => {
+    setStagesEditMode((prev) => {
+      const next = !prev
+      if (next) {
+        setView("pipeline")
+      } else {
+        void flushPendingStageColors()
+      }
+      return next
+    })
+  }
+
+  const persistStageOrder = useCallback(
+    async (ordered: LeadStage[]) => {
+      const withOrder = ordered.map((s, i) => ({ ...s, sortOrder: (i + 1) * 10 }))
+      setStages(withOrder)
+      try {
+        await Promise.all(
+          withOrder.map((s) => leadsApi.renameStage(s.id, { sortOrder: s.sortOrder })),
+        )
+      } catch (err) {
+        toast({
+          title: t("leads.stageReorderError"),
+          description: err instanceof Error ? err.message : t("common.retry"),
+          variant: "destructive",
+        })
+        void load()
+      }
+    },
+    [load, t, toast],
+  )
+
+  const renameStageTitle = useCallback(
+    async (stageId: string, nextTitle: string) => {
+      const field = stageNameField(locale)
+      const prev = stages
+      setStages((rows) =>
+        rows.map((s) => (s.id === stageId ? { ...s, [field]: nextTitle } : s)),
+      )
+      try {
+        const updated = await leadsApi.renameStage(stageId, { [field]: nextTitle })
+        setStages((rows) => rows.map((s) => (s.id === updated.id ? updated : s)))
+      } catch (err) {
+        setStages(prev)
+        toast({
+          title: t("leads.stageRenameError"),
+          description: err instanceof Error ? err.message : t("common.retry"),
+          variant: "destructive",
+        })
+      }
+    },
+    [locale, stages, t, toast],
+  )
+
+  const colorSaveTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map())
+  const pendingColorRef = useRef<Map<string, string>>(new Map())
+
+  const persistStageColumnColor = useCallback(
+    async (stageId: string, color: string) => {
+      const key = stageId
+      try {
+        const updated = await leadsApi.renameStage(stageId, { columnColor: color })
+        // Skip board sync if a newer pick is already queued.
+        if (pendingColorRef.current.has(key)) return
+        startTransition(() => {
+          setStages((rows) =>
+            rows.map((s) =>
+              s.id === updated.id ? { ...s, columnColor: updated.columnColor } : s,
+            ),
+          )
+        })
+      } catch (err) {
+        if (pendingColorRef.current.has(key)) return
+        toast({
+          title: t("leads.stageColorError"),
+          description: err instanceof Error ? err.message : t("common.retry"),
+          variant: "destructive",
+        })
+        void load()
+      }
+    },
+    [load, t, toast],
+  )
+
+  const setStageColor = useCallback(
+    (stageId: string, color: string) => {
+      const key = stageId
+      pendingColorRef.current.set(key, color)
+
+      const prevTimer = colorSaveTimersRef.current.get(key)
+      if (prevTimer) clearTimeout(prevTimer)
+
+      // Debounce network — column paints from local state immediately.
+      colorSaveTimersRef.current.set(
+        key,
+        setTimeout(() => {
+          colorSaveTimersRef.current.delete(key)
+          const latest = pendingColorRef.current.get(key)
+          if (!latest) return
+          pendingColorRef.current.delete(key)
+          void persistStageColumnColor(stageId, latest)
+        }, 320),
+      )
+    },
+    [persistStageColumnColor],
+  )
+
+  const flushPendingStageColors = useCallback(async () => {
+    const pending = Array.from(pendingColorRef.current.entries())
+    for (const timer of colorSaveTimersRef.current.values()) clearTimeout(timer)
+    colorSaveTimersRef.current.clear()
+    pendingColorRef.current.clear()
+    await Promise.all(
+      pending.map(async ([stageId, color]) => {
+        if (!stageId) return
+        await persistStageColumnColor(stageId, color)
+      }),
+    )
+  }, [persistStageColumnColor])
+
+  const addStageColumn = useCallback(async () => {
+    const name = t("leads.defaultStageName")
+    try {
+      const created = await leadsApi.createStage({
+        name,
+        nameUz: name,
+        nameRu: name,
+        nameEn: name,
+        sortOrder: (stages[stages.length - 1]?.sortOrder ?? 0) + 10,
+      })
+      setStages((rows) => [...rows, created])
+    } catch (err) {
+      toast({
+        title: t("leads.stageCreateError"),
+        description: err instanceof Error ? err.message : t("common.retry"),
+        variant: "destructive",
+      })
+    }
+  }, [stages, t, toast])
+
+  const confirmDeleteStage = useCallback(async () => {
+    if (!stageDeleteId) return
+    if (stages.length <= 1) {
+      toast({ title: t("leads.deleteStageLast"), variant: "destructive" })
+      setStageDeleteId(null)
+      return
+    }
+    setSaving(true)
+    try {
+      await leadsApi.deleteStage(stageDeleteId)
+      setStages((rows) => rows.filter((s) => s.id !== stageDeleteId))
+      setStageDeleteId(null)
+      void load()
+    } catch (err) {
+      toast({
+        title: t("leads.deleteStageError"),
+        description: err instanceof Error ? err.message : t("common.retry"),
+        variant: "destructive",
+      })
+    } finally {
+      setSaving(false)
+    }
+  }, [load, stageDeleteId, stages.length, t, toast])
+
+  const stagePendingDelete = stageDeleteId
+    ? stages.find((s) => s.id === stageDeleteId) ?? null
+    : null
+  const stagePendingDeleteCount = stageDeleteId
+    ? (byStage.get(stageDeleteId) ?? []).length
+    : 0
+
+  const onStageDragEnd = useCallback(
+    (e: DragEndEvent) => {
+      const activeRaw = String(e.active.id)
+      const overRaw = e.over?.id ? String(e.over.id) : null
+      if (!overRaw || activeRaw === overRaw) return
+      const activeId = activeRaw.replace(/^stage:/, "")
+      const overId = overRaw.replace(/^stage:/, "")
+      const fromIndex = stages.findIndex((s) => s.id === activeId)
+      const toIndex = stages.findIndex((s) => s.id === overId)
+      if (fromIndex < 0 || toIndex < 0 || fromIndex === toIndex) return
+      void persistStageOrder(arrayMove(stages, fromIndex, toIndex))
+    },
+    [persistStageOrder, stages],
+  )
+
   const applyMove = async (leadId: string, stageId: string, reason?: LeadLossReason) => {
     const prev = leads
     setLeads((rows) => rows.map((l) => (l.id === leadId ? { ...l, stageId } : l)))
@@ -640,6 +1407,7 @@ export default function LeadsBoard() {
   const onDragStart = (e: DragStartEvent) => {
     const id = String(e.active.id)
     recentlyMovedRef.current = false
+    lastOverIdRef.current = id
     setActiveId(id)
     const w = e.active.rect.current.initial?.width
     setActiveWidth(typeof w === "number" ? w : null)
@@ -682,6 +1450,7 @@ export default function LeadsBoard() {
 
   const onDragCancel = () => {
     recentlyMovedRef.current = false
+    lastOverIdRef.current = null
     setActiveId(null)
     setActiveWidth(null)
     restoreDragSnapshot()
@@ -691,6 +1460,7 @@ export default function LeadsBoard() {
     const leadId = String(e.active.id)
     const overId = e.over?.id ? String(e.over.id) : null
     recentlyMovedRef.current = false
+    lastOverIdRef.current = null
     setActiveId(null)
     setActiveWidth(null)
 
@@ -717,6 +1487,21 @@ export default function LeadsBoard() {
       const newIndex = overId === overCol ? items.length - 1 : items.indexOf(overId)
       if (oldIndex >= 0 && newIndex >= 0 && oldIndex !== newIndex) {
         cols = { ...cols, [activeCol]: arrayMove(items, oldIndex, newIndex) }
+        commitColumnItems(cols)
+      }
+    } else {
+      // Drop landed on another column without a prior onDragOver move
+      // (common for empty columns when collision briefly missed mid-drag).
+      const activeItems = (cols[activeCol] ?? []).slice()
+      const overItems = (cols[overCol] ?? []).slice()
+      const fromIndex = activeItems.indexOf(leadId)
+      if (fromIndex >= 0) {
+        activeItems.splice(fromIndex, 1)
+        const isOverColumn = overId === overCol
+        const overIndex = overItems.indexOf(overId)
+        const insertAt = isOverColumn || overIndex < 0 ? overItems.length : overIndex
+        overItems.splice(insertAt, 0, leadId)
+        cols = { ...cols, [activeCol]: activeItems, [overCol]: overItems }
         commitColumnItems(cols)
       }
     }
@@ -891,7 +1676,10 @@ export default function LeadsBoard() {
           <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5 shadow-sm">
             <button
               type="button"
-              onClick={() => setView("list")}
+              onClick={() => {
+                setStagesEditMode(false)
+                setView("list")
+              }}
               className={cn(
                 "inline-flex items-center gap-1.5 rounded-[10px] px-3 py-1.5 text-xs font-medium transition",
                 view === "list" ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-50",
@@ -918,91 +1706,194 @@ export default function LeadsBoard() {
             size="sm"
             className="h-10 rounded-xl bg-emerald-600 px-4 shadow-sm hover:bg-emerald-700"
             onClick={() => openCreate()}
+            disabled={stagesEditMode}
           >
             <Plus className="mr-1.5 h-4 w-4" />
             {t("leads.add")}
+          </Button>
+
+          {stagesEditMode ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-10 rounded-xl border-dashed border-slate-300 bg-white px-3 text-slate-600 shadow-sm hover:border-emerald-300 hover:bg-emerald-50/60 hover:text-emerald-700"
+              onClick={() => void addStageColumn()}
+            >
+              <Plus className="mr-1.5 h-4 w-4" />
+              {t("leads.addStage")}
+            </Button>
+          ) : null}
+
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={stagesEditMode ? t("leads.editStagesDone") : t("leads.editStages")}
+            aria-pressed={stagesEditMode}
+            className={cn(
+              "h-10 w-10 shrink-0 rounded-xl border-0 bg-transparent text-slate-500 shadow-none transition hover:bg-slate-100 hover:text-slate-700",
+              stagesEditMode && "bg-emerald-50 text-emerald-700 hover:bg-emerald-50 hover:text-emerald-700",
+            )}
+            onClick={toggleStagesEditMode}
+          >
+            {stagesEditMode ? <Check className="h-4 w-4" /> : <Settings className="h-4 w-4" />}
           </Button>
         </div>
       </div>
 
       {view === "pipeline" ? (
-        <div className="min-h-0 flex-1">
-          <DndContext
-            sensors={sensors}
-            collisionDetection={closestCenter}
-            onDragStart={onDragStart}
-            onDragOver={onDragOver}
-            onDragCancel={onDragCancel}
-            onDragEnd={(e) => void onDragEnd(e)}
-          >
-            <div className="leads-kanban-scroll flex h-full w-full items-start gap-4 overflow-auto">
-              {stages.map((stage) => {
-                const columnLeads = byStage.get(stage.id) ?? []
-                const itemIds = columnItems[stage.id] ?? []
-                const colValue = columnLeads.reduce((s, l) => s + leadCourseValue(l), 0)
-                return (
-                  <StageColumn
-                    key={stage.id}
-                    stage={stage}
-                    title={stageLabel(stage, locale)}
-                    count={columnLeads.length}
-                    valueLabel={money(colValue)}
-                    itemIds={itemIds}
-                    onAdd={() => openCreate(stage.id)}
-                  >
-                    {columnLeads.map((lead) => {
-                      const badge = cardBadge(lead)
-                      const asg = lead.assigneeId ? assigneeById.get(lead.assigneeId) : null
+        <div className="relative min-h-0 flex-1 overflow-hidden">
+          {stagesEditMode ? (
+            <DndContext
+              sensors={sensors}
+              collisionDetection={closestCenter}
+              onDragEnd={onStageDragEnd}
+            >
+              <SortableContext
+                items={stages.map((s) => `stage:${s.id}`)}
+                strategy={horizontalListSortingStrategy}
+              >
+                <div ref={boardScrollRef} className="leads-kanban-scroll h-full w-full overflow-auto">
+                  <div className="flex min-h-full items-stretch gap-4">
+                    {stages.map((stage) => {
+                      const columnLeads = byStage.get(stage.id) ?? []
+                      const colValue = columnLeads.reduce((s, l) => s + leadCourseValue(l), 0)
                       return (
-                        <SortableLeadCard
-                          key={lead.id}
-                          leadId={lead.id}
-                          stageId={stage.id}
-                          name={lead.name}
-                          badgeLabel={badge.label}
-                          badgeClassName={badge.className}
-                          valueLabel={money(leadCourseValue(lead))}
-                          dateLabel={shortDate(lead.createdAt)}
-                          assigneeName={asg?.name}
-                          assigneeAvatarUrl={asg?.avatarUrl}
-                          source={lead.source}
-                          onOpen={openLead}
-                        />
+                        <EditableStageColumn
+                          key={stage.id}
+                          stage={stage}
+                          title={stageLabel(stage, locale)}
+                          count={columnLeads.length}
+                          valueLabel={money(colValue)}
+                          canDelete={stages.length > 1}
+                          onRename={(next) => void renameStageTitle(stage.id, next)}
+                          onColorChange={(color) => setStageColor(stage.id, color)}
+                          onDelete={() => setStageDeleteId(stage.id)}
+                        >
+                          {columnLeads.slice(0, 3).map((lead) => {
+                            const badge = cardBadge(lead)
+                            const asg = lead.assigneeId ? assigneeById.get(lead.assigneeId) : null
+                            return (
+                              <LeadCardVisual
+                                key={lead.id}
+                                name={lead.name}
+                                badgeLabel={badge.label}
+                                badgeClassName={badge.className}
+                                valueLabel={money(leadCourseValue(lead))}
+                                dateLabel={shortDate(lead.createdAt)}
+                                assigneeName={asg?.name}
+                                assigneeAvatarUrl={asg?.avatarUrl}
+                                source={lead.source}
+                                variant="idle"
+                              />
+                            )
+                          })}
+                        </EditableStageColumn>
                       )
                     })}
-                  </StageColumn>
-                )
-              })}
-            </div>
-            <DragOverlay dropAnimation={LEAD_DROP_ANIMATION}>
-              {activeLead ? (
-                <div
-                  className="cursor-grabbing"
-                  style={activeWidth ? { width: activeWidth } : undefined}
-                >
-                  <LeadCardVisual
-                    name={activeLead.name}
-                    badgeLabel={cardBadge(activeLead).label}
-                    badgeClassName={cardBadge(activeLead).className}
-                    valueLabel={money(leadCourseValue(activeLead))}
-                    dateLabel={shortDate(activeLead.createdAt)}
-                    assigneeName={
-                      activeLead.assigneeId
-                        ? assigneeById.get(activeLead.assigneeId)?.name
-                        : null
-                    }
-                    assigneeAvatarUrl={
-                      activeLead.assigneeId
-                        ? assigneeById.get(activeLead.assigneeId)?.avatarUrl
-                        : null
-                    }
-                    source={activeLead.source}
-                    variant="dragging"
-                  />
+
+                    <button
+                      type="button"
+                      onClick={() => void addStageColumn()}
+                      className="flex min-h-full w-[260px] min-w-[260px] shrink-0 flex-col items-center justify-center gap-2 self-stretch rounded-2xl border border-dashed border-slate-300 bg-white/70 px-4 text-slate-500 transition hover:border-emerald-300 hover:bg-emerald-50/60 hover:text-emerald-700"
+                    >
+                      <Plus className="h-5 w-5" />
+                      <span className="text-sm font-medium">{t("leads.addStage")}</span>
+                    </button>
+                  </div>
                 </div>
-              ) : null}
-            </DragOverlay>
-          </DndContext>
+              </SortableContext>
+            </DndContext>
+          ) : (
+            <DndContext
+              sensors={sensors}
+              collisionDetection={leadCollisionDetection}
+              onDragStart={onDragStart}
+              onDragOver={onDragOver}
+              onDragCancel={onDragCancel}
+              onDragEnd={(e) => void onDragEnd(e)}
+            >
+              <div ref={boardScrollRef} className="leads-kanban-scroll h-full w-full overflow-auto">
+                <div className="flex min-h-full items-stretch gap-4">
+                  {stages.map((stage) => {
+                    const columnLeads = byStage.get(stage.id) ?? []
+                    const itemIds = columnItems[stage.id] ?? []
+                    const colValue = columnLeads.reduce((s, l) => s + leadCourseValue(l), 0)
+                    return (
+                      <StageColumn
+                        key={stage.id}
+                        stage={stage}
+                        title={stageLabel(stage, locale)}
+                        count={columnLeads.length}
+                        valueLabel={money(colValue)}
+                        itemIds={itemIds}
+                        onAdd={() => openCreate(stage.id)}
+                      >
+                        {columnLeads.map((lead) => {
+                          const badge = cardBadge(lead)
+                          const asg = lead.assigneeId ? assigneeById.get(lead.assigneeId) : null
+                          return (
+                            <SortableLeadCard
+                              key={lead.id}
+                              leadId={lead.id}
+                              stageId={stage.id}
+                              name={lead.name}
+                              badgeLabel={badge.label}
+                              badgeClassName={badge.className}
+                              valueLabel={money(leadCourseValue(lead))}
+                              dateLabel={shortDate(lead.createdAt)}
+                              assigneeName={asg?.name}
+                              assigneeAvatarUrl={asg?.avatarUrl}
+                              source={lead.source}
+                              onOpen={openLead}
+                            />
+                          )
+                        })}
+                      </StageColumn>
+                    )
+                  })}
+                </div>
+              </div>
+              <DragOverlay dropAnimation={LEAD_DROP_ANIMATION}>
+                {activeLead ? (
+                  <div
+                    className="cursor-grabbing"
+                    style={activeWidth ? { width: activeWidth } : undefined}
+                  >
+                    <LeadCardVisual
+                      name={activeLead.name}
+                      badgeLabel={cardBadge(activeLead).label}
+                      badgeClassName={cardBadge(activeLead).className}
+                      valueLabel={money(leadCourseValue(activeLead))}
+                      dateLabel={shortDate(activeLead.createdAt)}
+                      assigneeName={
+                        activeLead.assigneeId
+                          ? assigneeById.get(activeLead.assigneeId)?.name
+                          : null
+                      }
+                      assigneeAvatarUrl={
+                        activeLead.assigneeId
+                          ? assigneeById.get(activeLead.assigneeId)?.avatarUrl
+                          : null
+                      }
+                      source={activeLead.source}
+                      variant="dragging"
+                    />
+                  </div>
+                ) : null}
+              </DragOverlay>
+            </DndContext>
+          )}
+
+          <LeadsKanbanMinimap
+            scrollRef={boardScrollRef}
+            columnCounts={minimapColumnCounts}
+            stageKeys={stages.map((s) => s.id)}
+            label={t("leads.minimapLabel")}
+            hint={t("leads.minimapHint")}
+            remountKey={stagesEditMode ? "edit" : "board"}
+          />
         </div>
       ) : (
         <div className="min-h-0 flex-1 overflow-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -1043,10 +1934,11 @@ export default function LeadsBoard() {
                     <TableCell>
                       <span className="inline-flex items-center gap-2 text-sm text-slate-700">
                         <span
-                          className={cn(
-                            "h-4 w-1 rounded-full",
-                            st ? stageBarClass(st) : "bg-slate-300",
-                          )}
+                          className="h-4 w-1 rounded-full"
+                          style={{
+                            backgroundColor: st ? stageAccentColor(st) : "#cbd5e1",
+                          }}
+                          aria-hidden
                         />
                         {st ? stageLabel(st, locale) : "—"}
                       </span>
@@ -1254,6 +2146,42 @@ export default function LeadsBoard() {
         </DialogContent>
       </Dialog>
 
+      <AlertDialog
+        open={!!stageDeleteId}
+        onOpenChange={(open) => {
+          if (!open && !saving) setStageDeleteId(null)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("leads.deleteStageTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {stagePendingDelete
+                ? t(
+                    stagePendingDeleteCount > 0
+                      ? "leads.deleteStageHint"
+                      : "leads.deleteStageHintEmpty",
+                    { name: stageLabel(stagePendingDelete, locale) },
+                  )
+                : null}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={saving}>{t("common.cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={saving}
+              className="bg-rose-600 hover:bg-rose-700 focus:ring-rose-600"
+              onClick={(e) => {
+                e.preventDefault()
+                void confirmDeleteStage()
+              }}
+            >
+              {t("common.delete")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       {/* Detail — CRM reference split layout */}
       <Dialog open={!!selected} onOpenChange={(o) => !o && setSelected(null)}>
         <DialogContent
@@ -1279,10 +2207,9 @@ export default function LeadsBoard() {
                         {selectedStage ? (
                           <div className="mb-2 inline-flex items-center gap-2">
                             <span
-                              className={cn(
-                                "h-4 w-1 rounded-full",
-                                stageBarClass(selectedStage),
-                              )}
+                              className="h-4 w-1 rounded-full"
+                              style={{ backgroundColor: stageAccentColor(selectedStage) }}
+                              aria-hidden
                             />
                             <span className="text-xs font-medium text-slate-600">
                               {stageLabel(selectedStage, locale)}

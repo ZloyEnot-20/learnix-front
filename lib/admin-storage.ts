@@ -13,6 +13,13 @@ export interface GroupSubject {
   isHidden?: boolean
 }
 
+export interface GroupRoom {
+  id: string
+  name: string
+  capacity: number | null
+  archived?: boolean
+}
+
 export interface Group {
   id: string
   name: string
@@ -20,6 +27,8 @@ export interface Group {
   teacherId?: string
   subjectId?: string | null
   subject?: GroupSubject | null
+  roomId?: string | null
+  room?: GroupRoom | null
   /** Computed by the API from User.groupId; prefer `studentsInGroup()` when students are loaded. */
   studentIds: string[]
   monthlyFee?: number
@@ -75,7 +84,10 @@ export interface StaffUser {
   name: string
   type: StaffType
   isPremium?: boolean
+  /** Resolved RBAC permission strings (from role + extras). */
   permissions?: string[]
+  /** Raw extra grants stored on the user (`students.view_all`, …). */
+  legacyPermissions?: string[]
   roleId?: string | null
   role?: { id: string | null; key: string; name: string } | null
   teaches?: boolean
@@ -208,9 +220,12 @@ export interface Payment {
   groupId: string
   amount: number
   paidAmount?: number
+  periodMonth?: string
   periodLabel: string
   dueDate: string
   paidDate?: string
+  method?: "cash" | "card" | "transfer" | null
+  discountAmount?: number
   status: PaymentStatus
   notes?: string
 }
@@ -230,6 +245,8 @@ export interface LessonSession {
   topic?: string
   notes?: string
   fromSchedule?: boolean
+  roomId?: string | null
+  room?: GroupRoom | null
   canceled?: boolean
   cancelReason?: string
   attendanceMarked?: boolean

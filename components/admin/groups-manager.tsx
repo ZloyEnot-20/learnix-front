@@ -28,7 +28,18 @@ import { groupMemberCount, studentsInGroup } from "@/lib/admin-storage"
 import { getGroupSummaries, invalidateGroups } from "@/lib/admin-cache"
 import { useAdminData } from "@/lib/admin-data-context"
 import { isEntryTestGroup, selectableGroups } from "@/lib/entry-test-group"
-import { groupsApi, lessonsApi, paymentsApi, subjectsApi, usersApi, type Subject } from "@/lib/api"
+import {
+  groupsApi,
+  lessonsApi,
+  paymentsApi,
+  roomsApi,
+  subjectsApi,
+  usersApi,
+  type Room,
+  type ScheduleConflict,
+  type Subject,
+} from "@/lib/api"
+import { ApiError } from "@/lib/api-client"
 import { useI18n } from "@/lib/i18n/i18n-provider"
 import { normalizeLessonSchedulePayload, filterLessonsForSchedule, groupToLessonSchedule } from "@/lib/lesson-schedule"
 import { LessonScheduleDisplay } from "@/components/lesson-schedule-display"
@@ -124,6 +135,9 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
   const [teachers, setTeachers] = useState<StaffUser[]>([])
   const [teachersLoading, setTeachersLoading] = useState(false)
   const [subjects, setSubjects] = useState<Subject[]>([])
+  const [rooms, setRooms] = useState<Room[]>([])
+  const [pendingConflicts, setPendingConflicts] = useState<ScheduleConflict[] | null>(null)
+  const [pendingConflictAction, setPendingConflictAction] = useState<"create" | "edit" | null>(null)
   const { locale, t } = useI18n()
 
   type GroupFormState = {
@@ -132,6 +146,7 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
     monthlyFee: number
     teacherId: string
     subjectId: string
+    roomId: string
   } & LessonScheduleFormValues
 
   const createEmptyGroupForm = useCallback(
@@ -141,6 +156,7 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
       monthlyFee: 1_000_000,
       teacherId: "",
       subjectId: "",
+      roomId: "",
       ...createEmptyLessonSchedule(),
     }),
     [],
@@ -172,6 +188,7 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
       monthlyFee: fromList.monthlyFee ?? 0,
       teacherId: fromList.teacherId ?? "",
       subjectId: fromList.subjectId ?? fromList.subject?.id ?? "",
+      roomId: fromList.roomId ?? fromList.room?.id ?? "",
       ...groupToScheduleForm(fromList),
     })
     setShowEdit(true)
@@ -183,6 +200,12 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
       .list()
       .then((list) => {
         if (!cancelled) setSubjects(list)
+      })
+      .catch(() => {})
+    roomsApi
+      .list()
+      .then((list) => {
+        if (!cancelled) setRooms(list)
       })
       .catch(() => {})
     return () => {
@@ -322,7 +345,15 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
 
   const paymentPeriod = currentPeriodMonth()
 
-  const submitGroup = async () => {
+  const extractConflicts = (err: unknown): ScheduleConflict[] | null => {
+    if (!(err instanceof ApiError) || err.status !== 409) return null
+    const details = err.details as { conflicts?: ScheduleConflict[] } | undefined
+    return Array.isArray(details?.conflicts) && details.conflicts.length > 0
+      ? details.conflicts
+      : null
+  }
+
+  const submitGroup = async (confirmConflicts = false) => {
     if (!form.name.trim()) {
       toast({ title: t("groups.nameRequired"), variant: "destructive" })
       return
@@ -348,9 +379,13 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
         description: form.description.trim() || undefined,
         monthlyFee: Number(form.monthlyFee) || 0,
         subjectId: form.subjectId,
+        roomId: form.roomId || null,
         ...(showTeacherPicker ? { teacherId: form.teacherId } : {}),
         ...schedule,
+        ...(confirmConflicts ? { confirmConflicts: true } : {}),
       })
+      setPendingConflicts(null)
+      setPendingConflictAction(null)
       invalidateGroups()
       toast({ title: t("groups.created") })
       closeCreateDialog()
@@ -358,6 +393,12 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
       await loadSummaries(nextGroups, true)
       onChanged?.()
     } catch (err) {
+      const conflicts = extractConflicts(err)
+      if (conflicts) {
+        setPendingConflicts(conflicts)
+        setPendingConflictAction("create")
+        return
+      }
       toast({
         title: t("groups.createError"),
         description: err instanceof Error ? err.message : t("common.retry"),
@@ -368,7 +409,7 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
     }
   }
 
-  const submitEditGroup = async () => {
+  const submitEditGroup = async (confirmConflicts = false) => {
     if (!selectedGroup) return
     if (!editForm.name.trim()) {
       toast({ title: t("groups.nameRequired"), variant: "destructive" })
@@ -391,9 +432,13 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
         description: editForm.description.trim() || undefined,
         monthlyFee: Number(editForm.monthlyFee) || 0,
         subjectId: editForm.subjectId || undefined,
+        roomId: editForm.roomId || null,
         ...(showTeacherPicker ? { teacherId: editForm.teacherId } : {}),
         ...schedule,
+        ...(confirmConflicts ? { confirmConflicts: true } : {}),
       })
+      setPendingConflicts(null)
+      setPendingConflictAction(null)
       patchGroup(updated)
       invalidateGroups()
       toast({ title: t("groups.updated") })
@@ -403,6 +448,12 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
       await loadStudentMeta(updated)
       onChanged?.()
     } catch (err) {
+      const conflicts = extractConflicts(err)
+      if (conflicts) {
+        setPendingConflicts(conflicts)
+        setPendingConflictAction("edit")
+        return
+      }
       toast({
         title: t("groups.updateError"),
         description: err instanceof Error ? err.message : t("common.retry"),
@@ -531,6 +582,15 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
                     {t("groups.teacherLabel")}{" "}
                     <span className="font-medium text-slate-800">
                       {teacherNameById.get(selectedGroup.teacherId) ?? "—"}
+                    </span>
+                  </p>
+                ) : null}
+                {selectedGroup.room ? (
+                  <p className="mt-1.5 text-sm text-slate-600">
+                    {t("groups.roomLabel")}{" "}
+                    <span className="font-medium text-slate-800">
+                      {selectedGroup.room.name}
+                      {selectedGroup.room.archived ? ` (${t("groups.roomArchived")})` : ""}
                     </span>
                   </p>
                 ) : null}
@@ -871,6 +931,15 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
                   onChange={(teacherId) => setEditForm({ ...editForm, teacherId })}
                 />
               ) : null}
+              {rooms.length > 0 ? (
+                <RoomSelectField
+                  id="eg-room"
+                  value={editForm.roomId}
+                  rooms={rooms}
+                  currentRoom={selectedGroup?.room ?? null}
+                  onChange={(roomId) => setEditForm({ ...editForm, roomId })}
+                />
+              ) : null}
               <LessonScheduleFields
                 idPrefix="edit-schedule"
                 value={editForm}
@@ -878,10 +947,54 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
               />
             </div>
             <DialogFooter className="flex-row justify-end gap-2 sm:space-x-0">
-              <Button onClick={submitEditGroup} loading={updating} className="bg-primary hover:bg-primary/90">
+              <Button
+                onClick={() => void submitEditGroup()}
+                loading={updating}
+                className="bg-primary hover:bg-primary/90"
+              >
                 {t("common.save")}
               </Button>
               <Button variant="outline" onClick={() => setShowEdit(false)}>
+                {t("common.cancel")}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        <Dialog
+          open={!!pendingConflicts && pendingConflictAction === "edit"}
+          onOpenChange={(open) => {
+            if (!open) {
+              setPendingConflicts(null)
+              setPendingConflictAction(null)
+            }
+          }}
+        >
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>{t("groups.conflictTitle")}</DialogTitle>
+              <DialogDescription>{t("groups.conflictDesc")}</DialogDescription>
+            </DialogHeader>
+            <ul className="space-y-2 rounded-lg border border-amber-100 bg-amber-50/70 p-3 text-sm text-amber-900">
+              {(pendingConflicts ?? []).map((conflict) => (
+                <li key={`${conflict.type}-${conflict.groupId}`}>
+                  {conflict.type === "room"
+                    ? t("groups.conflictRoom", { name: conflict.groupName })
+                    : t("groups.conflictTeacher", { name: conflict.groupName })}
+                </li>
+              ))}
+            </ul>
+            <DialogFooter className="flex-row justify-end gap-2 sm:space-x-0">
+              <Button loading={updating} onClick={() => void submitEditGroup(true)}>
+                {t("groups.conflictConfirm")}
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setPendingConflicts(null)
+                  setPendingConflictAction(null)
+                }}
+              >
                 {t("common.cancel")}
               </Button>
             </DialogFooter>
@@ -1064,6 +1177,14 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
                 onChange={(teacherId) => setForm({ ...form, teacherId })}
               />
             ) : null}
+            {rooms.length > 0 ? (
+              <RoomSelectField
+                id="g-room"
+                value={form.roomId}
+                rooms={rooms}
+                onChange={(roomId) => setForm({ ...form, roomId })}
+              />
+            ) : null}
             <LessonScheduleFields
               idPrefix="create-schedule"
               value={form}
@@ -1071,7 +1192,11 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
             />
           </div>
           <DialogFooter className="flex-row justify-end gap-2 sm:space-x-0">
-            <Button onClick={submitGroup} loading={creating} className="bg-primary hover:bg-primary/90">
+            <Button
+              onClick={() => void submitGroup()}
+              loading={creating}
+              className="bg-primary hover:bg-primary/90"
+            >
               {t("common.create")}
             </Button>
             <Button variant="outline" onClick={closeCreateDialog}>
@@ -1080,7 +1205,102 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <Dialog
+        open={!!pendingConflicts}
+        onOpenChange={(open) => {
+          if (!open) {
+            setPendingConflicts(null)
+            setPendingConflictAction(null)
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("groups.conflictTitle")}</DialogTitle>
+            <DialogDescription>{t("groups.conflictDesc")}</DialogDescription>
+          </DialogHeader>
+          <ul className="space-y-2 rounded-lg border border-amber-100 bg-amber-50/70 p-3 text-sm text-amber-900">
+            {(pendingConflicts ?? []).map((conflict) => (
+              <li key={`${conflict.type}-${conflict.groupId}`}>
+                {conflict.type === "room"
+                  ? t("groups.conflictRoom", { name: conflict.groupName })
+                  : t("groups.conflictTeacher", { name: conflict.groupName })}
+              </li>
+            ))}
+          </ul>
+          <DialogFooter className="flex-row justify-end gap-2 sm:space-x-0">
+            <Button
+              loading={creating || updating}
+              onClick={() => {
+                if (pendingConflictAction === "create") void submitGroup(true)
+                else if (pendingConflictAction === "edit") void submitEditGroup(true)
+              }}
+            >
+              {t("groups.conflictConfirm")}
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setPendingConflicts(null)
+                setPendingConflictAction(null)
+              }}
+            >
+              {t("common.cancel")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
+  )
+}
+
+function RoomSelectField({
+  id,
+  value,
+  rooms,
+  currentRoom,
+  onChange,
+}: {
+  id: string
+  value: string
+  rooms: Room[]
+  currentRoom?: { id: string; name: string; archived?: boolean } | null
+  onChange: (roomId: string) => void
+}) {
+  const { t } = useI18n()
+  const options = [...rooms]
+  if (currentRoom?.archived && !options.some((room) => room.id === currentRoom.id)) {
+    options.unshift({
+      id: currentRoom.id,
+      name: currentRoom.name,
+      capacity: null,
+      archived: true,
+    })
+  }
+
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={id}>{t("groups.roomLabel")}</Label>
+      <Select
+        value={value || "__none__"}
+        onValueChange={(next) => onChange(next === "__none__" ? "" : next)}
+      >
+        <SelectTrigger id={id}>
+          <SelectValue placeholder={t("groups.roomOptional")} />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="__none__">{t("groups.roomNone")}</SelectItem>
+          {options.map((room) => (
+            <SelectItem key={room.id} value={room.id} disabled={room.archived && room.id !== value}>
+              {room.name}
+              {room.archived ? ` (${t("groups.roomArchived")})` : ""}
+              {room.capacity != null ? ` · ${room.capacity}` : ""}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
   )
 }
 

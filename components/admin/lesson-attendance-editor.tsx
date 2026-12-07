@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import { Check, Save } from "lucide-react"
+import { Check, Circle, Clock, FileCheck, Save, type LucideIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -18,31 +18,32 @@ import { useI18n } from "@/lib/i18n/i18n-provider"
 
 const STATUS_STYLE: Record<
   AttendanceStatus,
-  { shortKey: string; labelKey: string; cls: string; activeCls: string }
+  { Icon: LucideIcon; labelKey: string; cls: string; activeCls: string; iconCls?: string }
 > = {
   present: {
-    shortKey: "attendance.status.short.P",
+    Icon: Check,
     labelKey: "attendance.status.present",
     cls: "text-emerald-700 border-emerald-200 hover:bg-emerald-50",
     activeCls: "bg-emerald-600 text-white border-emerald-600",
   },
   late: {
-    shortKey: "attendance.status.short.L",
+    Icon: Clock,
     labelKey: "attendance.status.late",
     cls: "text-amber-700 border-amber-200 hover:bg-amber-50",
     activeCls: "bg-amber-500 text-white border-amber-500",
   },
   excused: {
-    shortKey: "attendance.status.short.E",
+    Icon: FileCheck,
     labelKey: "attendance.status.excused",
     cls: "text-sky-700 border-sky-200 hover:bg-sky-50",
     activeCls: "bg-sky-600 text-white border-sky-600",
   },
   absent: {
-    shortKey: "attendance.status.short.A",
+    Icon: Circle,
     labelKey: "attendance.status.absent",
     cls: "text-rose-700 border-rose-200 hover:bg-rose-50",
     activeCls: "bg-rose-600 text-white border-rose-600",
+    iconCls: "fill-current",
   },
 }
 
@@ -132,13 +133,13 @@ export function LessonAttendanceEditor({
         }
       }),
     )
-    setDraftTopic(activeLesson.topic ?? "")
-  }, [activeLesson, groupStudents])
+    setDraftTopic(activeLesson.topic?.trim() ? activeLesson.topic : t("attendance.defaultTopic"))
+  }, [activeLesson, groupStudents, t])
 
   const attendanceLocked = activeLesson?.canceled === true
   const allStatusesSelected = draftAttendance.every((row) => row.status)
-  const topicFilled = draftTopic.trim().length > 0
   const attendanceAlreadySaved = activeLesson?.attendanceMarked === true
+  const resolvedTopic = draftTopic.trim() || t("attendance.defaultTopic")
 
   const setStudentStatus = (studentId: string, status: AttendanceStatus) => {
     setDraftAttendance((prev) =>
@@ -155,10 +156,6 @@ export function LessonAttendanceEditor({
 
   const handleSave = async () => {
     if (!activeLesson || attendanceLocked) return
-    if (!draftTopic.trim()) {
-      toast({ title: t("attendance.toast.topicRequired"), variant: "destructive" })
-      return
-    }
     if (!draftAttendance.every((row) => row.status)) {
       toast({ title: t("attendance.toast.selectAll"), variant: "destructive" })
       return
@@ -168,10 +165,11 @@ export function LessonAttendanceEditor({
     try {
       const updated = await lessonsApi.update(activeLesson.id, {
         canceled: false,
-        topic: draftTopic.trim(),
+        topic: resolvedTopic,
         attendance: draftAttendance as Array<AttendanceRecord & { status: AttendanceStatus }>,
       })
       setActiveLesson(updated)
+      setDraftTopic(updated.topic?.trim() ? updated.topic : t("attendance.defaultTopic"))
       onLessonUpdated(updated)
       toast({
         title: attendanceAlreadySaved
@@ -228,7 +226,7 @@ export function LessonAttendanceEditor({
       <div className="flex flex-wrap items-end justify-between gap-3 border-b border-slate-100 px-4 py-3">
         <div className="min-w-0 flex-1 space-y-1">
           <Label htmlFor={`topic-${activeLesson.id}`} className="text-xs">
-            {t("attendance.topicRequired")}
+            {t("attendance.topicLabel")}
           </Label>
           <Input
             id={`topic-${activeLesson.id}`}
@@ -252,7 +250,7 @@ export function LessonAttendanceEditor({
             size="sm"
             onClick={handleSave}
             loading={saving}
-            disabled={!allStatusesSelected || !topicFilled}
+            disabled={!allStatusesSelected}
             className="bg-violet-600 hover:bg-violet-700"
           >
             <Save className="mr-1 h-3.5 w-3.5" />
@@ -277,18 +275,20 @@ export function LessonAttendanceEditor({
               <div className="flex flex-wrap gap-1">
                 {STATUS_ORDER.map((value) => {
                   const opt = STATUS_STYLE[value]
+                  const StatusIcon = opt.Icon
                   return (
                     <button
                       key={value}
                       type="button"
                       title={t(opt.labelKey)}
+                      aria-label={t(opt.labelKey)}
                       onClick={() => setStudentStatus(row.studentId, value)}
                       className={cn(
-                        "h-7 min-w-[1.75rem] rounded-md border px-1.5 text-[11px] font-semibold transition-colors",
+                        "inline-flex h-7 w-7 items-center justify-center rounded-md border transition-colors",
                         row.status === value ? opt.activeCls : opt.cls,
                       )}
                     >
-                      {t(opt.shortKey)}
+                      <StatusIcon className={cn("h-3.5 w-3.5", opt.iconCls)} />
                     </button>
                   )
                 })}

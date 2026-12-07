@@ -34,13 +34,83 @@ export const SECTION_MODULE: Record<string, string | null> = {
   tests: "homework",
   control: "homework",
   lessons: "groups",
-  notifications: "students",
+  /** Gated via legacy grant — not via students.* (teachers already have students.view:own). */
+  notifications: null,
   alerts: "settings",
   bot: "settings",
   finance: "payments",
+  expenses: "expenses",
+  cash: "payments",
   billing: "settings",
   settings: "settings",
   staff: "staff",
   audit: "staff",
-  roles: "staff",
+}
+
+/** Sections that stay admin-type-only unless an explicit legacy grant unlocks them. */
+export const ADMIN_GATED_SECTIONS = new Set([
+  "users",
+  "notifications",
+  "alerts",
+  "staff",
+  "audit",
+  "billing",
+  "settings",
+])
+
+/** Legacy extra grants that unlock admin-gated sections for non-admin staff. */
+const ADMIN_SECTION_LEGACY_GRANTS: Record<string, string[]> = {
+  notifications: ["notifications.manage"],
+  alerts: ["settings.view_all", "bot.manage"],
+  settings: ["settings.view_all", "bot.manage"],
+  staff: ["staff.view_all"],
+  audit: ["audit.view_all", "staff.view_all"],
+}
+
+function hasLegacyGrant(legacyPermissions: string[] | undefined | null, keys: string[]): boolean {
+  if (!legacyPermissions?.length) return false
+  return keys.some((key) => legacyPermissions.includes(key))
+}
+
+/**
+ * Whether a staff user may open an admin section.
+ * Uses resolved RBAC `permissions` plus legacy grants for admin-gated areas.
+ */
+export function canAccessSection(
+  sectionId: string,
+  opts: {
+    isOrgAdmin: boolean
+    permissions?: string[] | null
+    legacyPermissions?: string[] | null
+  },
+): boolean {
+  const { isOrgAdmin, permissions, legacyPermissions } = opts
+
+  if (ADMIN_GATED_SECTIONS.has(sectionId)) {
+    if (isOrgAdmin) {
+      // fall through to module check below
+    } else {
+      const grants = ADMIN_SECTION_LEGACY_GRANTS[sectionId]
+      if (!grants) return false
+      if (!hasLegacyGrant(legacyPermissions, grants)) {
+        // Also accept resolved RBAC for settings/staff-backed sections.
+        if (sectionId === "settings" || sectionId === "alerts") {
+          if (!canViewModule(permissions, "settings")) return false
+        } else if (sectionId === "staff" || sectionId === "audit") {
+          if (!canViewModule(permissions, "staff")) return false
+        } else {
+          return false
+        }
+      }
+    }
+  }
+
+  if (sectionId === "notifications") {
+    return isOrgAdmin || hasLegacyGrant(legacyPermissions, ADMIN_SECTION_LEGACY_GRANTS.notifications)
+  }
+
+  const module = SECTION_MODULE[sectionId]
+  if (!module) return true
+  if (!permissions?.length) return false
+  return canViewModule(permissions, module)
 }

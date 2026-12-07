@@ -6,6 +6,9 @@ export function currentPeriodMonth(): string {
 }
 
 export function periodMonthOf(payment: Payment): string {
+  if (payment.periodMonth && /^\d{4}-\d{2}$/.test(payment.periodMonth)) {
+    return payment.periodMonth
+  }
   const d = new Date(payment.dueDate)
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`
 }

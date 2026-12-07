@@ -113,6 +113,23 @@ export const subjectsApi = {
   ) => api.patch<Subject>(`/subjects/${id}`, patch),
 }
 
+export interface Room {
+  id: string
+  name: string
+  capacity: number | null
+  archived: boolean
+}
+
+export const roomsApi = {
+  list: (all = false) => api.get<Room[]>(`/rooms${all ? "?all=1" : ""}`),
+  create: (input: { name: string; capacity?: number | null }) =>
+    api.post<Room>("/rooms", input),
+  update: (
+    id: string,
+    patch: Partial<Pick<Room, "name" | "capacity" | "archived">>,
+  ) => api.patch<Room>(`/rooms/${id}`, patch),
+}
+
 export interface OrgRole {
   id: string
   key: string
@@ -124,24 +141,22 @@ export interface OrgRole {
 
 export const rolesApi = {
   list: () => api.get<OrgRole[]>("/roles"),
-  create: (input: {
-    name: string
-    copyFromKey?: string
-    permissions?: string[]
-    teachesDefault?: boolean
-  }) => api.post<OrgRole>("/roles", input),
-  update: (
-    id: string,
-    patch: Partial<Pick<OrgRole, "name" | "permissions" | "teachesDefault">>,
-  ) => api.patch<OrgRole>(`/roles/${id}`, patch),
 }
 
 // ---------- Groups ----------
+export type ScheduleConflict = {
+  type: "room" | "teacher"
+  groupId: string
+  groupName: string
+}
+
 export const groupsApi = {
   list: () => api.get<Group[]>("/groups"),
   get: (id: string) => api.get<Group>(`/groups/${id}`),
-  create: (input: Partial<Group>) => api.post<Group>("/groups", input),
-  update: (id: string, patch: Partial<Group>) => api.patch<Group>(`/groups/${id}`, patch),
+  create: (input: Partial<Group> & { confirmConflicts?: boolean }) =>
+    api.post<Group>("/groups", input),
+  update: (id: string, patch: Partial<Group> & { confirmConflicts?: boolean }) =>
+    api.patch<Group>(`/groups/${id}`, patch),
   remove: (id: string) => api.del(`/groups/${id}`),
   addMember: (id: string, studentId: string) =>
     api.post<Group>(`/groups/${id}/members`, { studentId }),
@@ -476,8 +491,13 @@ export interface LearnixLevelCatalogueEntry {
 export const usersApi = {
   list: () => api.get<StaffUser[]>("/users"),
   get: (id: string) => api.get<StaffUser>(`/users/${id}`),
-  create: (input: { name: string; login: string; email?: string; type: StaffType }) =>
-    api.post<{ user: StaffUser; temporaryPassword: string }>("/users", input),
+  create: (input: {
+    name: string
+    login: string
+    email?: string
+    roleKey?: string
+    type?: StaffType
+  }) => api.post<{ user: StaffUser; temporaryPassword: string }>("/users", input),
   update: (id: string, patch: Partial<Pick<StaffUser, "name" | "login" | "email" | "type">>) =>
     api.patch<StaffUser>(`/users/${id}`, patch),
   updatePermissions: (id: string, permissions: string[]) =>
@@ -719,18 +739,31 @@ export const entryTestPublicApi = {
 }
 
 // ---------- Payments ----------
+export type PaymentMethod = "cash" | "card" | "transfer"
+
 export const paymentsApi = {
   list: (params?: { studentId?: string; groupId?: string }) => {
     const qs = new URLSearchParams(params as Record<string, string>).toString()
     return api.get<Payment[]>(`/payments${qs ? `?${qs}` : ""}`)
   },
-  create: (input: Partial<Payment>) => api.post<Payment>("/payments", input),
+  create: (input: Partial<Payment> & { periodMonth?: string; method?: PaymentMethod; discountAmount?: number }) =>
+    api.post<Payment>("/payments", input),
   update: (id: string, patch: Partial<Payment>) =>
     api.patch<Payment>(`/payments/${id}`, patch),
   remove: (id: string) => api.del(`/payments/${id}`),
-  markPaid: (id: string, paidAmount?: number) =>
-    api.post<Payment>(`/payments/${id}/paid`, paidAmount != null ? { paidAmount } : undefined),
+  markPaid: (id: string, paidAmount?: number, method?: PaymentMethod) =>
+    api.post<Payment>(
+      `/payments/${id}/paid`,
+      paidAmount != null || method
+        ? { ...(paidAmount != null ? { paidAmount } : {}), ...(method ? { method } : {}) }
+        : undefined,
+    ),
   markUnpaid: (id: string) => api.post<Payment>(`/payments/${id}/unpaid`),
+  generateMonth: (month?: string) =>
+    api.post<{ created: number; skipped: number; periodMonth: string }>(
+      "/payments/generate-month",
+      month ? { month } : {},
+    ),
   groupSummary: (groupId: string) =>
     api.get<{
       expectedTotal: number
@@ -738,6 +771,114 @@ export const paymentsApi = {
       overdueTotal: number
       pendingTotal: number
     }>(`/payments/group/${groupId}/summary`),
+}
+
+export interface DiscountReason {
+  id: string
+  name: string
+  isDefault?: boolean
+  archived?: boolean
+}
+
+export interface Discount {
+  id: string
+  studentId: string
+  groupId: string
+  type: "percent" | "amount"
+  value: number
+  reasonId: string
+  fromMonth: string
+  toMonth: string | null
+  active: boolean
+}
+
+export interface DiscountReport {
+  periodMonth: string
+  total: number
+  byReason: Array<{ reasonId: string; reason: string; amount: number }>
+}
+
+export const discountsApi = {
+  reasons: () => api.get<DiscountReason[]>("/discounts/reasons"),
+  createReason: (name: string) => api.post<DiscountReason>("/discounts/reasons", { name }),
+  list: (params?: { studentId?: string; groupId?: string }) => {
+    const qs = new URLSearchParams(params as Record<string, string>).toString()
+    return api.get<Discount[]>(`/discounts${qs ? `?${qs}` : ""}`)
+  },
+  create: (input: {
+    studentId: string
+    groupId: string
+    type: "percent" | "amount"
+    value: number
+    reasonId: string
+    fromMonth: string
+    toMonth?: string | null
+  }) => api.post<Discount>("/discounts", input),
+  update: (
+    id: string,
+    patch: Partial<Pick<Discount, "type" | "value" | "reasonId" | "fromMonth" | "toMonth" | "active">>,
+  ) => api.patch<Discount>(`/discounts/${id}`, patch),
+  report: (month: string) => api.get<DiscountReport>(`/discounts/report?month=${encodeURIComponent(month)}`),
+}
+
+export interface ExpenseCategory {
+  id: string
+  name: string
+  key?: string | null
+  isDefault?: boolean
+  archived?: boolean
+}
+
+export interface Expense {
+  id: string
+  amount: number
+  categoryId: string
+  categoryName?: string | null
+  date: string
+  method: PaymentMethod
+  comment?: string | null
+  createdBy: string
+  createdByName?: string | null
+}
+
+export interface ExpenseListResponse {
+  expenses: Expense[]
+  total: number
+  byCategory: Array<{ categoryId: string; categoryName: string; total: number }>
+}
+
+export interface CashMonthSummary {
+  periodMonth: string
+  expected: number
+  received: number
+  spent: number
+  remaining: number
+  byMethod: { cash: number; card: number; transfer: number }
+}
+
+export interface CashSummaryResponse {
+  current: CashMonthSummary
+  previous: CashMonthSummary
+}
+
+export const expensesApi = {
+  categories: () => api.get<ExpenseCategory[]>("/expenses/categories"),
+  createCategory: (name: string) =>
+    api.post<ExpenseCategory>("/expenses/categories", { name }),
+  list: (month: string, categoryId?: string) => {
+    const qs = new URLSearchParams({ month })
+    if (categoryId) qs.set("categoryId", categoryId)
+    return api.get<ExpenseListResponse>(`/expenses?${qs}`)
+  },
+  create: (input: {
+    amount: number
+    categoryId: string
+    date?: string
+    method: PaymentMethod
+    comment?: string
+  }) => api.post<Expense>("/expenses", input),
+  cash: (month: string) =>
+    api.get<CashSummaryResponse>(`/expenses/cash?month=${encodeURIComponent(month)}`),
 }
 
 // ---------- Lessons & attendance ----------
@@ -1084,6 +1225,10 @@ export interface OrgSettings {
   entryTestAutocomplete?: boolean
   /** When true, repeated app exits fail the homework session. */
   failHomeworkOnAppExit?: boolean
+  /** Day of month invoices are due (1–28). */
+  billingDueDay?: number
+  /** Prorate invoices by scheduled lessons for mid-month join/leave. */
+  prorateInvoices?: boolean
 }
 
 export const orgApi = {
@@ -1434,8 +1579,13 @@ export interface LeadStage {
   nameRu: string
   nameEn: string
   sortOrder: number
+  /** Header stripe accent hex (#rrggbb). */
+  color: string | null
+  /** Opaque column / header background hex (#rrggbb). */
+  columnColor: string | null
   isWon: boolean
   isLost: boolean
+  deletedAt?: string | null
 }
 
 export interface LeadComment {
@@ -1488,10 +1638,22 @@ export const leadsApi = {
   meta: () =>
     api.get<{ sources: LeadSource[]; lossReasons: LeadLossReason[] }>("/leads/meta"),
   stages: () => api.get<LeadStage[]>("/leads/stages"),
+  createStage: (input: {
+    name?: string
+    nameUz?: string
+    nameRu?: string
+    nameEn?: string
+    sortOrder?: number
+    color?: string
+    columnColor?: string
+  }) => api.post<LeadStage>("/leads/stages", input),
   renameStage: (
     id: string,
-    patch: Partial<Pick<LeadStage, "nameUz" | "nameRu" | "nameEn" | "sortOrder">>,
+    patch: Partial<
+      Pick<LeadStage, "nameUz" | "nameRu" | "nameEn" | "sortOrder" | "color" | "columnColor">
+    >,
   ) => api.patch<LeadStage>(`/leads/stages/${id}`, patch),
+  deleteStage: (id: string) => api.del<LeadStage>(`/leads/stages/${id}`),
   assignees: () => api.get<LeadAssignee[]>("/leads/assignees"),
   list: (query?: Record<string, string | undefined>) => {
     const params = new URLSearchParams()

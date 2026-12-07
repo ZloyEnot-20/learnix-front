@@ -2,7 +2,6 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { useRouter } from "next/navigation"
-import { IELTSLogo } from "@/components/ielts-logo"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -89,7 +88,6 @@ interface AdminShellProps {
   active: string
   onSelect: (id: string) => void
   user: { name: string; email: string }
-  role: { label: string; icon: React.ComponentType<{ className?: string }>; className: string }
   headerExtras?: ReactNode
   /** Platform news / maintenance strip — mounted once inside the shell layout. */
   showOrgNewsBanner?: boolean
@@ -130,13 +128,11 @@ interface SideNavProps {
   onToggleSection: (key: string) => void
   onNavigate: (href: string | undefined, id: string) => void
   user: { name: string; email: string }
-  role: { label: string; icon: React.ComponentType<{ className?: string }>; className: string }
   onLogout: () => void
   scrollRef: React.RefObject<HTMLDivElement | null>
   compactHeader?: boolean
   /** Desktop icon-rail mode */
   rail?: boolean
-  onToggleRail?: () => void
 }
 
 function SideNav({
@@ -146,51 +142,41 @@ function SideNav({
   onToggleSection,
   onNavigate,
   user,
-  role,
   onLogout,
   scrollRef,
   compactHeader = false,
   rail = false,
-  onToggleRail,
 }: SideNavProps) {
   const { t } = useI18n()
-  const RoleIcon = role.icon
 
   return (
-    <nav className="flex h-full flex-col">
+    // Fixed inner width so collapsing the aside only clips — no nav reflow / jank.
+    <nav className="flex h-full w-64 flex-col bg-white">
       <div
         className={cn(
-          "flex items-center gap-3 px-5 py-5",
+          "flex h-[4.25rem] shrink-0 items-center gap-2.5 px-3",
           compactHeader && "px-4",
-          rail && "justify-center px-2 py-4",
         )}
       >
-        {rail ? (
-          <span
-            className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-sm font-bold text-primary-foreground"
-            aria-hidden
-          >
-            L
-          </span>
-        ) : (
-          <>
-            <IELTSLogo />
-            <span
-              className={cn(
-                "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold",
-                role.className,
-              )}
-            >
-              <RoleIcon className="h-3 w-3" />
-              {role.label}
-            </span>
-          </>
-        )}
+        <span
+          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary text-sm font-bold text-primary-foreground"
+          aria-hidden
+        >
+          L
+        </span>
+        <span
+          className={cn(
+            "truncate text-lg font-bold tracking-tight text-slate-900 transition-opacity duration-200",
+            rail ? "opacity-0" : "opacity-100",
+          )}
+        >
+          Learnix
+        </span>
       </div>
 
       <div
         ref={scrollRef}
-        className={cn("flex-1 overflow-y-auto pb-4", rail ? "px-2" : "px-3")}
+        className="flex-1 overflow-y-auto overflow-x-hidden px-3 pb-4"
         onScroll={(e) => {
           writeNavScroll(e.currentTarget.scrollTop)
         }}
@@ -198,27 +184,37 @@ function SideNav({
         {sections.map((section, idx) => {
           const key = navSectionKey(section, idx)
           const isOpen = rail || !collapsedSections[key]
-          const collapsible = !!section.label && !rail
+          const collapsible = !!section.label
 
           return (
-            <div key={key} className={cn(idx > 0 && (rail ? "mt-0.5" : "mt-3"))}>
+            <div key={key} className={cn(idx > 0 && "mt-3")}>
               {collapsible ? (
-                <button
-                  type="button"
-                  onClick={() => onToggleSection(key)}
-                  aria-expanded={isOpen}
-                  className="flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-left transition-colors hover:bg-slate-50"
+                <div
+                  className={cn(
+                    "grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
+                    rail ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr] opacity-100",
+                  )}
                 >
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                    {section.label}
-                  </span>
-                  <ChevronDown
-                    className={cn(
-                      "h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform duration-300 motion-reduce:transition-none",
-                      isOpen && "rotate-180",
-                    )}
-                  />
-                </button>
+                  <div className="min-h-0 overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => onToggleSection(key)}
+                      aria-expanded={isOpen}
+                      tabIndex={rail ? -1 : undefined}
+                      className="mb-0.5 flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-left transition-colors hover:bg-slate-50"
+                    >
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                        {section.label}
+                      </span>
+                      <ChevronDown
+                        className={cn(
+                          "h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform duration-300 motion-reduce:transition-none",
+                          isOpen && "rotate-180",
+                        )}
+                      />
+                    </button>
+                  </div>
+                </div>
               ) : null}
 
               <CollapsibleNavItems open={!collapsible || isOpen}>
@@ -235,47 +231,38 @@ function SideNav({
                         title={rail ? item.label : undefined}
                         aria-label={item.label}
                         className={cn(
-                          "group relative flex w-full items-center transition-colors",
-                          rail
-                            ? "justify-center rounded-xl p-2.5"
-                            : "gap-3 rounded-xl px-3 py-2 text-sm",
+                          "group relative flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm transition-colors",
                           isActive
-                            ? rail
-                              ? "bg-emerald-50 text-emerald-700"
-                              : "bg-slate-900 text-white shadow-sm"
+                            ? "bg-slate-900 text-white shadow-sm"
                             : "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
                         )}
                       >
                         <Icon
                           className={cn(
                             "h-4 w-4 shrink-0",
-                            isActive
-                              ? rail
-                                ? "text-emerald-600"
-                                : "text-white"
-                              : "text-slate-400 group-hover:text-slate-700",
+                            isActive ? "text-white" : "text-slate-400 group-hover:text-slate-700",
                           )}
                         />
-                        {!rail && <span className="flex-1 text-left">{item.label}</span>}
-                        {!rail && item.badge !== undefined && (
+                        <span
+                          className={cn(
+                            "flex-1 truncate text-left transition-opacity duration-200",
+                            rail ? "opacity-0" : "opacity-100",
+                          )}
+                        >
+                          {item.label}
+                        </span>
+                        {item.badge !== undefined && (
                           <span
                             className={cn(
-                              "rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums",
+                              "rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums transition-opacity duration-200",
                               isActive
                                 ? "bg-white/15 text-white"
                                 : "bg-slate-100 text-slate-600 group-hover:bg-slate-200",
+                              rail ? "opacity-0" : "opacity-100",
                             )}
                           >
                             {item.badge}
                           </span>
-                        )}
-                        {rail && (isActive || item.badge !== undefined) && (
-                          <span
-                            className={cn(
-                              "absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full",
-                              isActive ? "bg-emerald-500" : "bg-emerald-500/80",
-                            )}
-                          />
                         )}
                       </button>
                     </NavTooltip>
@@ -287,65 +274,40 @@ function SideNav({
         })}
       </div>
 
-      <div className={cn("border-t border-slate-200 py-3", rail ? "px-2" : "px-3")}>
-        {onToggleRail ? (
-          <NavTooltip
-            label={rail ? t("common.expandSidebar") : t("common.collapseSidebar")}
-            enabled={rail}
+      <div className="border-t border-slate-200 px-3 py-3">
+        {/* Left column stays inside the rail clip; text fades instead of remounting. */}
+        <div className="flex items-start gap-3">
+          <div className="flex w-9 shrink-0 flex-col items-center gap-2">
+            <NavTooltip label={user.name} enabled={rail}>
+              <div
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-primary to-blue-600 text-xs font-bold text-white"
+                aria-hidden={rail ? undefined : true}
+                title={rail ? user.name : undefined}
+              >
+                {initials(user.name)}
+              </div>
+            </NavTooltip>
+            <NavTooltip label={t("common.logOut")} enabled={rail}>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={t("common.logOut")}
+                onClick={onLogout}
+                className="h-8 w-8 text-slate-400 hover:text-slate-900"
+              >
+                <LogOut className="h-4 w-4" />
+              </Button>
+            </NavTooltip>
+          </div>
+          <div
+            className={cn(
+              "min-w-0 flex-1 pt-1 transition-opacity duration-200",
+              rail ? "pointer-events-none opacity-0" : "opacity-100",
+            )}
           >
-            <button
-              type="button"
-              onClick={onToggleRail}
-              aria-label={rail ? t("common.expandSidebar") : t("common.collapseSidebar")}
-              className={cn(
-                "mb-2 flex w-full items-center rounded-xl text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800",
-                rail ? "justify-center p-2.5" : "gap-3 px-3 py-2 text-sm",
-              )}
-            >
-              {rail ? (
-                <PanelLeftOpen className="h-4 w-4 shrink-0" />
-              ) : (
-                <>
-                  <PanelLeftClose className="h-4 w-4 shrink-0" />
-                  <span>{t("common.collapseSidebar")}</span>
-                </>
-              )}
-            </button>
-          </NavTooltip>
-        ) : null}
-
-        <div
-          className={cn(
-            "flex items-center rounded-xl",
-            rail ? "flex-col gap-2 px-0 py-1" : "gap-3 px-2 py-2",
-          )}
-        >
-          <NavTooltip label={user.name} enabled={rail}>
-            <div
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-primary to-blue-600 text-xs font-bold text-white"
-              aria-hidden={rail ? undefined : true}
-              title={rail ? user.name : undefined}
-            >
-              {initials(user.name)}
-            </div>
-          </NavTooltip>
-          {!rail && (
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-semibold text-slate-900">{user.name}</p>
-              <p className="truncate text-xs text-slate-500">{user.email}</p>
-            </div>
-          )}
-          <NavTooltip label={t("common.logOut")} enabled={rail}>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={t("common.logOut")}
-              onClick={onLogout}
-              className="h-8 w-8 text-slate-400 hover:text-slate-900"
-            >
-              <LogOut className="h-4 w-4" />
-            </Button>
-          </NavTooltip>
+            <p className="truncate text-sm font-semibold text-slate-900">{user.name}</p>
+            <p className="truncate text-xs text-slate-500">{user.email}</p>
+          </div>
         </div>
       </div>
     </nav>
@@ -359,7 +321,6 @@ export function AdminShell({
   active,
   onSelect,
   user,
-  role,
   headerExtras,
   showOrgNewsBanner = false,
   flushBottom = false,
@@ -423,7 +384,7 @@ export function AdminShell({
 
   useLayoutEffect(() => {
     applyScroll()
-  }, [active, collapsedSections, mobileOpen, sidebarCollapsed])
+  }, [active, collapsedSections, mobileOpen])
 
   useEffect(() => {
     applyScroll()
@@ -450,8 +411,9 @@ export function AdminShell({
     <div className="min-h-screen bg-slate-50">
       <aside
         className={cn(
-          "fixed inset-y-0 left-0 z-30 hidden border-r border-slate-200/80 transition-[width] duration-200 ease-linear lg:block",
-          sidebarCollapsed ? "w-[4.25rem] bg-slate-50" : "w-64 bg-white",
+          "fixed inset-y-0 left-0 z-30 hidden overflow-hidden border-r border-slate-200/80 bg-white will-change-[width] lg:block",
+          "transition-[width] duration-300 ease-[cubic-bezier(0.4,0,0.2,1)] motion-reduce:transition-none",
+          sidebarCollapsed ? "w-[4.25rem]" : "w-64",
         )}
       >
         <SideNav
@@ -461,17 +423,37 @@ export function AdminShell({
           onToggleSection={toggleSection}
           onNavigate={navigate}
           user={user}
-          role={role}
           onLogout={onLogout}
           scrollRef={desktopScrollRef}
           rail={sidebarCollapsed}
-          onToggleRail={toggleRail}
         />
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              onClick={toggleRail}
+              aria-label={
+                sidebarCollapsed ? t("common.expandSidebar") : t("common.collapseSidebar")
+              }
+              aria-expanded={!sidebarCollapsed}
+              className="absolute top-5 -right-3 z-40 flex h-6 w-6 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 shadow-sm transition-colors hover:bg-slate-50 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2"
+            >
+              {sidebarCollapsed ? (
+                <PanelLeftOpen className="h-3.5 w-3.5" aria-hidden />
+              ) : (
+                <PanelLeftClose className="h-3.5 w-3.5" aria-hidden />
+              )}
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="right" sideOffset={8}>
+            {sidebarCollapsed ? t("common.expandSidebar") : t("common.collapseSidebar")}
+          </TooltipContent>
+        </Tooltip>
       </aside>
 
       <div
         className={cn(
-          "flex min-h-dvh flex-col transition-[padding] duration-200 ease-linear",
+          "flex min-h-dvh flex-col transition-[padding] duration-300 ease-[cubic-bezier(0.4,0,0.2,1)] motion-reduce:transition-none",
           sidebarCollapsed ? "lg:pl-[4.25rem]" : "lg:pl-64",
           flushBottom && "h-dvh overflow-hidden",
         )}
@@ -498,7 +480,6 @@ export function AdminShell({
                   onToggleSection={toggleSection}
                   onNavigate={navigate}
                   user={user}
-                  role={role}
                   onLogout={onLogout}
                   scrollRef={mobileScrollRef}
                   compactHeader

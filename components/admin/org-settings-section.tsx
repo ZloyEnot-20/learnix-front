@@ -5,11 +5,22 @@ import { orgApi, speechApi } from "@/lib/api"
 import { Card, CardContent } from "@/components/ui/card"
 import { Switch } from "@/components/ui/switch"
 import { Label } from "@/components/ui/label"
+import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Separator } from "@/components/ui/separator"
-import { Camera, CheckCircle2, Mic, ShieldAlert, Sparkles, XCircle } from "lucide-react"
+import {
+  Camera,
+  CheckCircle2,
+  Mic,
+  ShieldAlert,
+  Sparkles,
+  XCircle,
+  CalendarClock,
+  Wallet,
+} from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useI18n } from "@/lib/i18n/i18n-provider"
+import RoomsSettingsPanel from "@/components/admin/rooms-settings-panel"
 
 function SettingsGroupLabel({ children }: { children: React.ReactNode }) {
   return (
@@ -92,10 +103,17 @@ export default function OrgSettingsSection() {
   const [allowScreenshots, setAllowScreenshots] = useState(false)
   const [entryTestAutocomplete, setEntryTestAutocomplete] = useState(false)
   const [failHomeworkOnAppExit, setFailHomeworkOnAppExit] = useState(true)
+  const [billingDueDay, setBillingDueDay] = useState(5)
+  const [prorateInvoices, setProrateInvoices] = useState(false)
   const [speechWorking, setSpeechWorking] = useState<boolean | null>(null)
   const [loading, setLoading] = useState(true)
   const [savingKey, setSavingKey] = useState<
-    "allowScreenshots" | "entryTestAutocomplete" | "failHomeworkOnAppExit" | null
+    | "allowScreenshots"
+    | "entryTestAutocomplete"
+    | "failHomeworkOnAppExit"
+    | "billingDueDay"
+    | "prorateInvoices"
+    | null
   >(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -109,6 +127,8 @@ export default function OrgSettingsSection() {
       setAllowScreenshots(settings.allowScreenshots === true)
       setEntryTestAutocomplete(settings.entryTestAutocomplete === true)
       setFailHomeworkOnAppExit(settings.failHomeworkOnAppExit !== false)
+      setBillingDueDay(settings.billingDueDay ?? 5)
+      setProrateInvoices(settings.prorateInvoices === true)
       setSpeechWorking(
         speechStatus ? Boolean(speechStatus.online && speechStatus.loaded) : false,
       )
@@ -133,12 +153,22 @@ export default function OrgSettingsSection() {
       setAllowScreenshots(updated.allowScreenshots === true)
       setEntryTestAutocomplete(updated.entryTestAutocomplete === true)
       setFailHomeworkOnAppExit(updated.failHomeworkOnAppExit !== false)
+      setBillingDueDay(updated.billingDueDay ?? 5)
+      setProrateInvoices(updated.prorateInvoices === true)
     } catch {
       setAllowScreenshots(previous)
       setError(t("settings.error.save"))
     } finally {
       setSavingKey(null)
     }
+  }
+
+  const applySettings = (updated: Awaited<ReturnType<typeof orgApi.settings>>) => {
+    setAllowScreenshots(updated.allowScreenshots === true)
+    setEntryTestAutocomplete(updated.entryTestAutocomplete === true)
+    setFailHomeworkOnAppExit(updated.failHomeworkOnAppExit !== false)
+    setBillingDueDay(updated.billingDueDay ?? 5)
+    setProrateInvoices(updated.prorateInvoices === true)
   }
 
   const handleEntryTestAutocompleteToggle = async (checked: boolean) => {
@@ -148,9 +178,7 @@ export default function OrgSettingsSection() {
     setError(null)
     try {
       const updated = await orgApi.updateSettings({ entryTestAutocomplete: checked })
-      setAllowScreenshots(updated.allowScreenshots === true)
-      setEntryTestAutocomplete(updated.entryTestAutocomplete === true)
-      setFailHomeworkOnAppExit(updated.failHomeworkOnAppExit !== false)
+      applySettings(updated)
     } catch {
       setEntryTestAutocomplete(previous)
       setError(t("settings.error.save"))
@@ -166,11 +194,42 @@ export default function OrgSettingsSection() {
     setError(null)
     try {
       const updated = await orgApi.updateSettings({ failHomeworkOnAppExit: checked })
-      setAllowScreenshots(updated.allowScreenshots === true)
-      setEntryTestAutocomplete(updated.entryTestAutocomplete === true)
-      setFailHomeworkOnAppExit(updated.failHomeworkOnAppExit !== false)
+      applySettings(updated)
     } catch {
       setFailHomeworkOnAppExit(previous)
+      setError(t("settings.error.save"))
+    } finally {
+      setSavingKey(null)
+    }
+  }
+
+  const handleBillingDueDayChange = async (raw: string) => {
+    const day = Math.min(28, Math.max(1, Number(raw) || 5))
+    const previous = billingDueDay
+    setBillingDueDay(day)
+    setSavingKey("billingDueDay")
+    setError(null)
+    try {
+      const updated = await orgApi.updateSettings({ billingDueDay: day })
+      applySettings(updated)
+    } catch {
+      setBillingDueDay(previous)
+      setError(t("settings.error.save"))
+    } finally {
+      setSavingKey(null)
+    }
+  }
+
+  const handleProrateToggle = async (checked: boolean) => {
+    const previous = prorateInvoices
+    setProrateInvoices(checked)
+    setSavingKey("prorateInvoices")
+    setError(null)
+    try {
+      const updated = await orgApi.updateSettings({ prorateInvoices: checked })
+      applySettings(updated)
+    } catch {
+      setProrateInvoices(previous)
       setError(t("settings.error.save"))
     } finally {
       setSavingKey(null)
@@ -190,6 +249,47 @@ export default function OrgSettingsSection() {
           {error}
         </p>
       ) : null}
+
+      <RoomsSettingsPanel />
+
+      <Card className="gap-0 py-0 shadow-none">
+        <CardContent className="px-4 py-3">
+          <SettingsGroupLabel>{t("settings.group.billing")}</SettingsGroupLabel>
+          <SettingsRow
+            icon={<CalendarClock className="h-4 w-4" />}
+            title={t("settings.billingDueDay")}
+            description={t("settings.billingDueDayDesc")}
+            htmlFor="billing-due-day"
+            control={
+              <Input
+                id="billing-due-day"
+                type="number"
+                min={1}
+                max={28}
+                value={billingDueDay}
+                disabled={savingKey !== null}
+                onChange={(e) => void handleBillingDueDayChange(e.target.value)}
+                className="h-8 w-16"
+              />
+            }
+          />
+          <Separator className="my-2" />
+          <SettingsRow
+            icon={<Wallet className="h-4 w-4" />}
+            title={t("settings.prorateInvoices")}
+            description={t("settings.prorateInvoicesDesc")}
+            htmlFor="prorate-invoices"
+            control={
+              <Switch
+                id="prorate-invoices"
+                checked={prorateInvoices}
+                disabled={savingKey !== null}
+                onCheckedChange={(checked) => void handleProrateToggle(checked)}
+              />
+            }
+          />
+        </CardContent>
+      </Card>
 
       <Card className="gap-0 py-0 shadow-none">
         <CardContent className="px-4 py-3">

@@ -165,7 +165,7 @@
   height: var(--bar-base, 8px);
 }
 
-/* Leads kanban — custom horizontal scrollbar */
+/* Leads kanban — shared board scroll; columns stretch to tallest sibling */
 .leads-kanban-scroll {
   scrollbar-width: thin;
   scrollbar-color: #cbd5e1 transparent;
@@ -217,6 +217,7 @@
   box-shadow: none;
 }
 .lead-column {
+  align-self: stretch;
   transition:
     background-color 160ms ease,
     box-shadow 160ms ease,

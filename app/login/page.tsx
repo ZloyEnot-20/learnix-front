@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { useAuth, redirectAfterAuth } from "@/lib/auth-context"
 import { IELTSLogo } from "@/components/ielts-logo"
@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import Link from "next/link"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { LoginSkeleton } from "@/components/login-skeleton"
 import { useI18n } from "@/lib/i18n/i18n-provider"
 import { LanguageSwitcher } from "@/components/admin/language-switcher"
 
@@ -17,22 +18,31 @@ export default function LoginPage() {
   const [password, setPassword] = useState("")
   const [error, setError] = useState("")
   const [submitting, setSubmitting] = useState(false)
-  const { login: signIn } = useAuth()
+  const { login: signIn, user, isLoading } = useAuth()
   const { t } = useI18n()
   const router = useRouter()
+
+  useEffect(() => {
+    if (!isLoading && user) {
+      router.replace(redirectAfterAuth(user.type))
+    }
+  }, [isLoading, user, router])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError("")
     setSubmitting(true)
     try {
-      const u = await signIn(loginValue, password)
-      router.push(redirectAfterAuth(u.type))
+      await signIn(loginValue, password)
+      // Stay on LoginSkeleton until this route unmounts after redirect.
     } catch {
       setError(t("auth.invalidCredentials"))
-    } finally {
       setSubmitting(false)
     }
+  }
+
+  if (isLoading || user || submitting) {
+    return <LoginSkeleton />
   }
 
   return (
@@ -79,11 +89,7 @@ export default function LoginPage() {
 
             {error && <p className="text-sm text-destructive">{error}</p>}
 
-            <Button
-              type="submit"
-              loading={submitting}
-              className="w-full bg-primary hover:bg-primary/90"
-            >
+            <Button type="submit" className="w-full bg-primary hover:bg-primary/90">
               {t("auth.signIn")}
             </Button>
           </form>

@@ -7,14 +7,13 @@ import { Badge } from "@/components/ui/badge"
 import {
   Users,
   LayoutDashboard,
-  ShieldCheck,
   ClipboardList,
   GraduationCap,
   Wallet,
   UserSquare,
   ShieldAlert,
   Home,
-  Bell,
+  Inbox,
   MessageSquare,
   Send,
   UserCog,
@@ -23,10 +22,12 @@ import {
   BarChart3,
   Settings,
   Contact,
+  Receipt,
+  Landmark,
 } from "lucide-react"
 import { useI18n } from "@/lib/i18n/i18n-provider"
 import { subjectsApi } from "@/lib/api"
-import { canViewModule, SECTION_MODULE } from "@/lib/rbac"
+import { ADMIN_GATED_SECTIONS, canAccessSection } from "@/lib/rbac"
 import { AdminShell, type NavSection } from "@/components/admin/admin-shell"
 import {
   AdminDataProvider,
@@ -56,23 +57,16 @@ export const SECTION_TITLES: Record<string, { title: string; subtitle: string }>
   lessons: { title: "", subtitle: "" },
   bot: { title: "", subtitle: "" },
   finance: { title: "", subtitle: "" },
+  expenses: { title: "", subtitle: "" },
+  cash: { title: "", subtitle: "" },
   billing: { title: "", subtitle: "" },
   settings: { title: "", subtitle: "" },
-  roles: { title: "", subtitle: "" },
 }
 
 export const SECTION_IDS = Object.keys(SECTION_TITLES)
 
-export const ADMIN_ONLY_SECTIONS = new Set([
-  "users",
-  "notifications",
-  "alerts",
-  "staff",
-  "audit",
-  "billing",
-  "settings",
-  "roles",
-])
+/** @deprecated Prefer ADMIN_GATED_SECTIONS + canAccessSection from `@/lib/rbac`. */
+export const ADMIN_ONLY_SECTIONS = ADMIN_GATED_SECTIONS
 
 /** Removed from nav (duplicates / coming-soon duplicates). Deep links redirect to dashboard. */
 export const NAV_HIDDEN_SECTIONS = new Set([
@@ -87,38 +81,31 @@ export const NAV_HIDDEN_SECTIONS = new Set([
 
 const ENGLISH_ONLY_SECTIONS = new Set(["exercises", "stats"])
 
-export function sectionFromPath(pathname: string, isAdmin: boolean): string {
+export function sectionFromPath(
+  pathname: string,
+  access?: {
+    isOrgAdmin: boolean
+    permissions?: string[] | null
+    legacyPermissions?: string[] | null
+  },
+): string {
   const parts = pathname.split("/").filter(Boolean)
   // ["admin"] or ["admin", "groups", ...]
   const segment = parts[0] === "admin" ? parts[1] : undefined
   if (!segment || !SECTION_IDS.includes(segment)) return "dashboard"
   if (segment === "manage") return "dashboard"
   if (NAV_HIDDEN_SECTIONS.has(segment)) return "dashboard"
-  if (ADMIN_ONLY_SECTIONS.has(segment) && !isAdmin) return "dashboard"
+  if (
+    access &&
+    !canAccessSection(segment, {
+      isOrgAdmin: access.isOrgAdmin,
+      permissions: access.permissions,
+      legacyPermissions: access.legacyPermissions,
+    })
+  ) {
+    return "dashboard"
+  }
   return segment
-}
-
-function roleBadge(roleOrType: string, t: (key: string) => string) {
-  const key = roleOrType.toLowerCase()
-  if (key === "teacher" || key.includes("учител") || key.includes("o'qituv")) {
-    return {
-      label: roleOrType === "teacher" ? t("role.teacher") : roleOrType,
-      icon: GraduationCap,
-      className: "border-violet-200 bg-violet-50 text-violet-700",
-    }
-  }
-  if (key === "super_admin") {
-    return {
-      label: t("role.superAdmin"),
-      icon: ShieldCheck,
-      className: "border-amber-200 bg-amber-50 text-amber-700",
-    }
-  }
-  return {
-    label: roleOrType === "admin" ? t("role.admin") : roleOrType,
-    icon: ShieldCheck,
-    className: "border-rose-200 bg-rose-50 text-rose-700",
-  }
 }
 
 function AdminChromeInner({ children }: { children: ReactNode }) {
@@ -129,7 +116,12 @@ function AdminChromeInner({ children }: { children: ReactNode }) {
   const pathname = usePathname()
   const orgAdmin = user ? isAdminRole(user.type) : false
   const isTeacher = user?.type === "teacher"
-  const activeTab = sectionFromPath(pathname, orgAdmin)
+  const sectionAccess = {
+    isOrgAdmin: orgAdmin,
+    permissions: user?.permissions,
+    legacyPermissions: user?.legacyPermissions,
+  }
+  const activeTab = sectionFromPath(pathname, sectionAccess)
   const [hasEnglishGroups, setHasEnglishGroups] = useState(true)
 
   useEffect(() => {
@@ -168,7 +160,14 @@ function AdminChromeInner({ children }: { children: ReactNode }) {
       router.replace("/admin")
       return
     }
-    if (segment && ADMIN_ONLY_SECTIONS.has(segment) && !isAdminRole(user.type)) {
+    if (
+      segment &&
+      !canAccessSection(segment, {
+        isOrgAdmin: isAdminRole(user.type),
+        permissions: user.permissions,
+        legacyPermissions: user.legacyPermissions,
+      })
+    ) {
       router.replace("/admin")
     }
   }, [pathname, user, router])
@@ -186,11 +185,7 @@ function AdminChromeInner({ children }: { children: ReactNode }) {
 
   const allowSection = (id: string) => {
     if (!hasEnglishGroups && ENGLISH_ONLY_SECTIONS.has(id)) return false
-    const module = SECTION_MODULE[id]
-    if (!module) return true
-    const perms = user.permissions
-    if (!perms?.length) return true
-    return canViewModule(perms, module)
+    return canAccessSection(id, sectionAccess)
   }
 
   const filterItems = <T extends { id: string }>(items: T[]) =>
@@ -235,13 +230,17 @@ function AdminChromeInner({ children }: { children: ReactNode }) {
                 label: navLabel("notifications", "notifications"),
                 icon: MessageSquare,
               },
-              { id: "alerts", label: navLabel("alerts", "alerts"), icon: Bell },
+              { id: "alerts", label: navLabel("alerts", "alerts"), icon: Inbox },
               { id: "bot", label: navLabel("bot", "bot"), icon: Send },
             ]),
           },
           {
             label: t("nav.money"),
-            items: filterItems([{ id: "finance", label: navLabel("finance", "finance"), icon: Wallet }]),
+            items: filterItems([
+              { id: "finance", label: navLabel("finance", "finance"), icon: Wallet },
+              { id: "expenses", label: navLabel("expenses", "expenses"), icon: Receipt },
+              { id: "cash", label: navLabel("cash", "cash"), icon: Landmark },
+            ]),
           },
           {
             label: t("nav.administration"),
@@ -288,11 +287,31 @@ function AdminChromeInner({ children }: { children: ReactNode }) {
           },
           {
             label: t("nav.communication"),
-            items: filterItems([{ id: "bot", label: navLabel("bot", "bot"), icon: Send }]),
+            items: filterItems([
+              {
+                id: "notifications",
+                label: navLabel("notifications", "notifications"),
+                icon: MessageSquare,
+              },
+              { id: "alerts", label: navLabel("alerts", "alerts"), icon: Inbox },
+              { id: "bot", label: navLabel("bot", "bot"), icon: Send },
+            ]),
           },
           {
             label: t("nav.money"),
-            items: filterItems([{ id: "finance", label: navLabel("finance", "finance"), icon: Wallet }]),
+            items: filterItems([
+              { id: "finance", label: navLabel("finance", "finance"), icon: Wallet },
+              { id: "expenses", label: navLabel("expenses", "expenses"), icon: Receipt },
+              { id: "cash", label: navLabel("cash", "cash"), icon: Landmark },
+            ]),
+          },
+          {
+            label: t("nav.administration"),
+            items: filterItems([
+              { id: "settings", label: navLabel("settings", "settings"), icon: Settings },
+              { id: "staff", label: navLabel("staff", "staff"), icon: UserCog },
+              { id: "audit", label: navLabel("audit", "audit"), icon: ScrollText },
+            ]),
           },
         ]
   ).filter((section) => section.items.length > 0)
@@ -317,7 +336,6 @@ function AdminChromeInner({ children }: { children: ReactNode }) {
       active={activeTab}
       onSelect={selectTab}
       user={{ name: user.name, email: user.email }}
-      role={roleBadge(user.role?.name ?? user.type, t)}
       headerExtras={
         <Badge variant="secondary" className="hidden text-[11px] md:inline-flex">
           {t("chrome.headerCounts", { groups: groups.length, students: students.length })}
@@ -346,8 +364,29 @@ export function AdminChrome({ children }: { children: ReactNode }) {
 
   if (isLoading || !user) {
     return (
-      <div className="flex min-h-screen items-center justify-center">
-        <div className="h-12 w-12 animate-pulse rounded-full bg-muted" />
+      <div className="flex min-h-screen" aria-busy="true">
+        <div className="hidden w-64 shrink-0 border-r border-slate-200 bg-white p-4 lg:block">
+          <div className="h-8 w-28 animate-pulse rounded-md bg-slate-200" />
+          <div className="mt-8 space-y-3">
+            {Array.from({ length: 8 }).map((_, i) => (
+              <div key={i} className="h-9 w-full animate-pulse rounded-lg bg-slate-100" />
+            ))}
+          </div>
+        </div>
+        <div className="flex flex-1 flex-col">
+          <div className="flex h-14 items-center gap-3 border-b border-slate-200 px-4 lg:px-6">
+            <div className="h-8 w-8 animate-pulse rounded-lg bg-slate-200 lg:hidden" />
+            <div className="h-5 w-40 animate-pulse rounded-md bg-slate-200" />
+          </div>
+          <div className="flex-1 space-y-4 p-4 lg:p-6">
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <div key={i} className="h-20 animate-pulse rounded-2xl bg-slate-100" />
+              ))}
+            </div>
+            <div className="h-64 animate-pulse rounded-2xl bg-slate-100" />
+          </div>
+        </div>
       </div>
     )
   }

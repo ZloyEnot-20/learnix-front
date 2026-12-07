@@ -1,7 +1,20 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { Ban, CalendarDays, Check, Clock, Plus, RotateCcw, Save, Trash2, UserX } from "lucide-react"
+import {
+  Ban,
+  CalendarDays,
+  Check,
+  Circle,
+  Clock,
+  FileCheck,
+  Plus,
+  RotateCcw,
+  Save,
+  Trash2,
+  UserX,
+  type LucideIcon,
+} from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -29,31 +42,32 @@ import type { Locale } from "@/lib/i18n/locales"
 
 const STATUS_STYLE: Record<
   AttendanceStatus,
-  { shortKey: string; labelKey: string; cls: string; activeCls: string }
+  { Icon: LucideIcon; labelKey: string; cls: string; activeCls: string; iconCls?: string }
 > = {
   present: {
-    shortKey: "attendance.status.short.P",
+    Icon: Check,
     labelKey: "attendance.status.present",
     cls: "text-emerald-700 border-emerald-200 hover:bg-emerald-50",
     activeCls: "bg-emerald-600 text-white border-emerald-600",
   },
   late: {
-    shortKey: "attendance.status.short.L",
+    Icon: Clock,
     labelKey: "attendance.status.late",
     cls: "text-amber-700 border-amber-200 hover:bg-amber-50",
     activeCls: "bg-amber-500 text-white border-amber-500",
   },
   excused: {
-    shortKey: "attendance.status.short.E",
+    Icon: FileCheck,
     labelKey: "attendance.status.excused",
     cls: "text-sky-700 border-sky-200 hover:bg-sky-50",
     activeCls: "bg-sky-600 text-white border-sky-600",
   },
   absent: {
-    shortKey: "attendance.status.short.A",
+    Icon: Circle,
     labelKey: "attendance.status.absent",
     cls: "text-rose-700 border-rose-200 hover:bg-rose-50",
     activeCls: "bg-rose-600 text-white border-rose-600",
+    iconCls: "fill-current",
   },
 }
 
@@ -380,9 +394,11 @@ export function GroupAttendancePanel({
         }
       }),
     )
-    setDraftTopic(selectedLesson.topic ?? "")
+    setDraftTopic(
+      selectedLesson.topic?.trim() ? selectedLesson.topic : t("attendance.defaultTopic"),
+    )
     setDraftNotes(selectedLesson.notes ?? "")
-  }, [selectedLesson, students])
+  }, [selectedLesson, students, t])
 
   const resolveLessonForDate = async (date: string): Promise<LessonSession | null> => {
     const cached = lessonsByDate.get(date)
@@ -493,25 +509,23 @@ export function GroupAttendancePanel({
   const handleSave = async () => {
     if (!selectedLesson || selectedLesson.canceled) return
     if (!lessonDraftIsDirty(selectedLesson, draftTopic, draftNotes, draftAttendance, students)) return
-    if (!draftTopic.trim()) {
-      toast({ title: t("attendance.toast.topicRequired"), variant: "destructive" })
-      return
-    }
     if (!draftAttendance.every((row) => row.status)) {
       toast({ title: t("attendance.toast.selectAll"), variant: "destructive" })
       return
     }
 
     const isUpdate = selectedLesson.attendanceMarked === true
+    const resolvedTopic = draftTopic.trim() || t("attendance.defaultTopic")
     setSaving(true)
     try {
       const updated = await lessonsApi.update(selectedLesson.id, {
         canceled: false,
-        topic: draftTopic.trim(),
+        topic: resolvedTopic,
         notes: draftNotes.trim() || undefined,
         attendance: draftAttendance as Array<AttendanceRecord & { status: AttendanceStatus }>,
       })
       setLessons((prev) => prev.map((l) => (l.id === updated.id ? updated : l)))
+      setDraftTopic(updated.topic?.trim() ? updated.topic : t("attendance.defaultTopic"))
       onLessonsChanged?.()
       toast({
         title: isUpdate ? t("attendance.toast.updated") : t("attendance.toast.saved"),
@@ -651,7 +665,6 @@ export function GroupAttendancePanel({
   const hasSchedule = activeWeekdays.length > 0
   const presentCount = countPresent(draftAttendance)
   const allStatusesSelected = draftAttendance.every((row) => row.status)
-  const topicFilled = draftTopic.trim().length > 0
   const panelLoading = loading || selectingDay
   const attendanceLocked = selectedLesson?.canceled === true
   const isDirty = selectedLesson
@@ -877,7 +890,7 @@ export function GroupAttendancePanel({
                           size="sm"
                           onClick={handleSave}
                           loading={saving}
-                          disabled={!isDirty || !allStatusesSelected || !topicFilled}
+                          disabled={!isDirty || !allStatusesSelected}
                           className="bg-primary hover:bg-primary/90"
                         >
                           <Save className="h-3.5 w-3.5 mr-1" />
@@ -908,7 +921,7 @@ export function GroupAttendancePanel({
                   <div className="grid gap-3 border-b border-slate-100 px-4 py-3 sm:grid-cols-2">
                     <div className="space-y-1">
                       <Label htmlFor={`topic-${selectedLesson.id}`} className="text-xs">
-                        {t("attendance.topicRequired")}
+                        {t("attendance.topicLabel")}
                       </Label>
                       <Input
                         id={`topic-${selectedLesson.id}`}
@@ -990,20 +1003,22 @@ export function GroupAttendancePanel({
                                 <div className="flex flex-wrap gap-1">
                                   {STATUS_ORDER.map((value) => {
                                     const opt = STATUS_STYLE[value]
+                                    const StatusIcon = opt.Icon
                                     return (
                                       <button
                                         key={value}
                                         type="button"
                                         title={t(opt.labelKey)}
+                                        aria-label={t(opt.labelKey)}
                                         disabled={attendanceLocked}
                                         onClick={() => setStudentStatus(row.studentId, value)}
                                         className={cn(
-                                          "h-7 min-w-[1.75rem] rounded-md border px-1.5 text-[11px] font-semibold transition-colors",
+                                          "inline-flex h-7 w-7 items-center justify-center rounded-md border transition-colors",
                                           row.status === value ? opt.activeCls : opt.cls,
                                           attendanceLocked && "cursor-not-allowed",
                                         )}
                                       >
-                                        {t(opt.shortKey)}
+                                        <StatusIcon className={cn("h-3.5 w-3.5", opt.iconCls)} />
                                       </button>
                                     )
                                   })}

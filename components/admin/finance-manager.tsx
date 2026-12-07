@@ -183,8 +183,11 @@ export default function FinanceManager({ onChanged }: FinanceManagerProps) {
           groupId: paymentRow.student.groupId,
           amount: paymentRow.expected,
           paidAmount: amount,
+          periodMonth: selectedMonth,
           periodLabel: periodLabel,
           dueDate: dueDateForPeriodMonth(selectedMonth),
+          method: "cash",
+          discountAmount: paymentRow.payment?.discountAmount,
         })
         setPayments((prev) => [...prev, created])
       }

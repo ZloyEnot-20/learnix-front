@@ -13,6 +13,8 @@ import EntryTestManager from "@/components/admin/entry-test-manager"
 import ExercisesSection from "@/components/admin/exercises-section"
 import TelegramBotSection from "@/components/admin/telegram-bot-section"
 import FinanceManager from "@/components/admin/finance-manager"
+import ExpensesManager from "@/components/admin/expenses-manager"
+import CashRegister from "@/components/admin/cash-register"
 import UsersManager from "@/components/admin/users-manager"
 import AuditSection from "@/components/admin/audit-section"
 import OrgBillingSection from "@/components/admin/org-billing-section"
@@ -29,12 +31,9 @@ import ExerciseStatsSection from "@/components/admin/exercise-stats-section"
 import { invalidateHomeworkCount } from "@/lib/admin-cache"
 import { useAdminData, type AdminListKey } from "@/lib/admin-data-context"
 import { Card, CardContent } from "@/components/ui/card"
-import { canViewModule, SECTION_MODULE } from "@/lib/rbac"
+import { canAccessSection } from "@/lib/rbac"
 import { subjectsApi } from "@/lib/api"
-import {
-  ADMIN_ONLY_SECTIONS,
-  sectionFromPath,
-} from "@/components/admin/admin-chrome"
+import { sectionFromPath } from "@/components/admin/admin-chrome"
 
 const SECTION_LIST_NEEDS: Record<string, AdminListKey[]> = {
   dashboard: ["students", "groups", "homeworkCount"],
@@ -48,6 +47,8 @@ const SECTION_LIST_NEEDS: Record<string, AdminListKey[]> = {
   entry: ["students"],
   exercises: ["groups"],
   finance: ["students", "groups"],
+  expenses: [],
+  cash: [],
   bot: ["students"],
 }
 
@@ -140,7 +141,12 @@ export default function AdminSectionPage() {
   const pathname = usePathname()
   const orgAdmin = user ? isAdminRole(user.type) : false
   const isTeacher = user?.type === "teacher"
-  const activeTab = sectionFromPath(pathname, orgAdmin)
+  const sectionAccess = {
+    isOrgAdmin: orgAdmin,
+    permissions: user?.permissions,
+    legacyPermissions: user?.legacyPermissions,
+  }
+  const activeTab = sectionFromPath(pathname, sectionAccess)
   const [refreshKey, setRefreshKey] = useState(0)
   const [hasEnglishGroups, setHasEnglishGroups] = useState(true)
 
@@ -176,12 +182,7 @@ export default function AdminSectionPage() {
 
   const allowSection = (id: string) => {
     if (!hasEnglishGroups && ENGLISH_ONLY_SECTIONS.has(id)) return false
-    if (ADMIN_ONLY_SECTIONS.has(id) && !orgAdmin) return false
-    const module = SECTION_MODULE[id]
-    if (!module) return true
-    const perms = user.permissions
-    if (!perms?.length) return true
-    return canViewModule(perms, module)
+    return canAccessSection(id, sectionAccess)
   }
 
   if (!allowSection(activeTab)) {
@@ -232,6 +233,8 @@ export default function AdminSectionPage() {
       {activeTab === "lessons" && <LiveLessonsSoon />}
       {activeTab === "bot" && <TelegramBotSection />}
       {activeTab === "finance" && <FinanceManager onChanged={bump} />}
+      {activeTab === "expenses" && <ExpensesManager />}
+      {activeTab === "cash" && <CashRegister />}
       {activeTab === "billing" && orgAdmin && <OrgBillingSection />}
       {activeTab === "settings" && orgAdmin && <OrgSettingsSection />}
     </>

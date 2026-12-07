@@ -143,19 +143,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = async (loginValue: string, password: string): Promise<User> => {
     const res = await authApi.login(loginValue.trim().toLowerCase(), password)
     setTokens(res.accessToken, res.refreshToken)
-    const next = toUser(res.user)
-    setUser(next)
-    setOrgStatus(res.orgStatus ?? null)
-    return next
+    // Prefer /auth/me so RBAC is always resolved (login payload may lag older servers).
+    try {
+      const me = await authApi.me()
+      const next = toUser(me.user)
+      setUser(next)
+      setOrgStatus(me.orgStatus ?? res.orgStatus ?? null)
+      return next
+    } catch {
+      const next = toUser(res.user)
+      setUser(next)
+      setOrgStatus(res.orgStatus ?? null)
+      return next
+    }
   }
 
   const register = async (email: string, password: string, name: string): Promise<User> => {
     const res = await authApi.register(email.trim().toLowerCase(), password, name)
     setTokens(res.accessToken, res.refreshToken)
-    const next = toUser(res.user)
-    setUser(next)
-    setOrgStatus(res.orgStatus ?? null)
-    return next
+    try {
+      const me = await authApi.me()
+      const next = toUser(me.user)
+      setUser(next)
+      setOrgStatus(me.orgStatus ?? res.orgStatus ?? null)
+      return next
+    } catch {
+      const next = toUser(res.user)
+      setUser(next)
+      setOrgStatus(res.orgStatus ?? null)
+      return next
+    }
   }
 
   const logout = () => {

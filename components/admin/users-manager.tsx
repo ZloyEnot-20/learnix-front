@@ -21,6 +21,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import {
+  Check,
   Copy,
   EllipsisVertical,
   GraduationCap,
@@ -35,9 +36,10 @@ import {
   UserCog,
   UserMinus,
   UserPlus,
+  X,
 } from "lucide-react"
 import type { StaffType, StaffUser } from "@/lib/admin-storage"
-import { usersApi, studentsApi } from "@/lib/api"
+import { usersApi, studentsApi, rolesApi, type OrgRole } from "@/lib/api"
 import { TableSkeleton } from "./skeletons"
 import { useToast } from "@/hooks/use-toast"
 import { cn } from "@/lib/utils"
@@ -51,15 +53,24 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
   STAFF_PERMISSION_CATALOG,
+  staffPermissionsByCategory,
   type StaffPermissionKey,
 } from "@/lib/staff-permissions"
 
-const ROLE_META: Record<
-  StaffType,
+/** Preset keys selectable when creating staff. */
+type StaffRoleKey =
+  | "super_admin"
+  | "director"
+  | "administrator"
+  | "accountant"
+  | "sales"
+  | "teacher"
+
+const ROLE_KEY_META: Record<
+  StaffRoleKey,
   { labelKey: string; badge: string; icon: typeof ShieldCheck }
 > = {
   super_admin: {
@@ -67,16 +78,56 @@ const ROLE_META: Record<
     badge: "border-amber-200 bg-amber-50 text-amber-800",
     icon: ShieldCheck,
   },
-  admin: {
-    labelKey: "users.roleOrgAdmin",
+  director: {
+    labelKey: "users.roleDirector",
+    badge: "border-indigo-200 bg-indigo-50 text-indigo-800",
+    icon: ShieldCheck,
+  },
+  administrator: {
+    labelKey: "users.roleAdministrator",
     badge: "border-rose-200 bg-rose-50 text-rose-800",
     icon: ShieldCheck,
+  },
+  accountant: {
+    labelKey: "users.roleAccountant",
+    badge: "border-emerald-200 bg-emerald-50 text-emerald-800",
+    icon: Shield,
+  },
+  sales: {
+    labelKey: "users.roleSales",
+    badge: "border-sky-200 bg-sky-50 text-sky-800",
+    icon: UserPlus,
   },
   teacher: {
     labelKey: "users.roleTeacher",
     badge: "border-violet-200 bg-violet-50 text-violet-800",
     icon: GraduationCap,
   },
+}
+
+const TYPE_META: Record<
+  StaffType,
+  { labelKey: string; badge: string; icon: typeof ShieldCheck }
+> = {
+  super_admin: ROLE_KEY_META.super_admin,
+  admin: ROLE_KEY_META.administrator,
+  teacher: ROLE_KEY_META.teacher,
+}
+
+function roleDisplay(user: StaffUser) {
+  const key = (user.role?.key ?? user.type) as string
+  if (key in ROLE_KEY_META) {
+    return ROLE_KEY_META[key as StaffRoleKey]
+  }
+  return TYPE_META[user.type] ?? TYPE_META.admin
+}
+
+/** Count raw extra grants (legacy catalog keys), not resolved RBAC. */
+function extraGrantCount(user: StaffUser): number {
+  if (Array.isArray(user.legacyPermissions)) return user.legacyPermissions.length
+  return (user.permissions ?? []).filter((p) =>
+    STAFF_PERMISSION_CATALOG.some((item) => item.key === p),
+  ).length
 }
 
 function initials(name: string): string {
@@ -131,17 +182,22 @@ export default function UsersManager({ actorType, actorId, onChanged }: UsersMan
     name: "",
     login: "",
     email: "",
-    type: "teacher" as StaffType,
+    roleKey: "teacher" as StaffRoleKey,
   })
+  const [orgRoles, setOrgRoles] = useState<OrgRole[]>([])
 
-  const creatableRoles: StaffType[] = superAdmin
-    ? ["super_admin", "admin", "teacher"]
-    : ["admin", "teacher"]
+  const creatableRoleKeys: StaffRoleKey[] = superAdmin
+    ? ["super_admin", "director", "administrator", "accountant", "sales", "teacher"]
+    : ["administrator", "accountant", "sales", "teacher"]
 
   const refresh = async (forceToast = false) => {
     try {
-      const list = await usersApi.list()
+      const [list, roles] = await Promise.all([
+        usersApi.list(),
+        rolesApi.list().catch(() => [] as OrgRole[]),
+      ])
       setUsers(list)
+      setOrgRoles(roles.filter((r) => r.isPreset))
       if (forceToast) toast({ title: t("users.refreshed") })
     } catch (err) {
       toast({
@@ -180,7 +236,7 @@ export default function UsersManager({ actorType, actorId, onChanged }: UsersMan
   }, [form.name])
 
   const resetForm = () => {
-    setForm({ name: "", login: "", email: "", type: "teacher" })
+    setForm({ name: "", login: "", email: "", roleKey: "teacher" })
     setLoginSuggestions([])
   }
 
@@ -226,12 +282,13 @@ export default function UsersManager({ actorType, actorId, onChanged }: UsersMan
       const res = await usersApi.create({
         name: form.name.trim(),
         login: form.login.trim().toLowerCase(),
-        type: form.type,
+        roleKey: form.roleKey,
         ...(trimmedEmail ? { email: trimmedEmail.toLowerCase() } : {}),
       })
       setCredentials({ login: res.user.login, password: res.temporaryPassword })
       toast({ title: t("users.created"), description: res.user.name })
       resetForm()
+      setShowCreate(false)
       await refresh()
       onChanged?.()
     } catch (err) {
@@ -257,9 +314,12 @@ export default function UsersManager({ actorType, actorId, onChanged }: UsersMan
       await usersApi.update(editUser.id, {
         name: form.name.trim(),
         login: form.login.trim().toLowerCase(),
-        type: form.type,
         email: trimmedEmail ? trimmedEmail.toLowerCase() : "",
       })
+      const targetRole = orgRoles.find((r) => r.key === form.roleKey)
+      if (targetRole && editUser.roleId !== targetRole.id && form.roleKey !== "super_admin") {
+        await usersApi.assignRole(editUser.id, { roleId: targetRole.id })
+      }
       toast({ title: t("users.updated") })
       setEditUser(null)
       resetForm()
@@ -326,15 +386,20 @@ export default function UsersManager({ actorType, actorId, onChanged }: UsersMan
       toast({ title: t("users.cannotChangeOwnRole"), variant: "destructive" })
       return
     }
-    const nextRole: StaffType = asTeacher ? "teacher" : "admin"
-    if (user.type === nextRole) return
     if (user.type === "super_admin") {
       toast({ title: t("users.cannotChangeSuperAdmin"), variant: "destructive" })
       return
     }
+    const nextKey = asTeacher ? "teacher" : "administrator"
+    const target = orgRoles.find((r) => r.key === nextKey)
+    if (!target) {
+      toast({ title: t("users.roleUpdateError"), variant: "destructive" })
+      return
+    }
+    if (user.roleId === target.id) return
     setRoleChangingId(user.id)
     try {
-      await usersApi.update(user.id, { type: nextRole })
+      await usersApi.assignRole(user.id, { roleId: target.id })
       toast({
         title: asTeacher ? t("users.teacherRoleAssigned") : t("users.teacherRoleRemoved"),
         description: user.name,
@@ -354,11 +419,13 @@ export default function UsersManager({ actorType, actorId, onChanged }: UsersMan
 
   const openEdit = (user: StaffUser) => {
     setEditUser(user)
+    const key = (user.role?.key ??
+      (user.type === "teacher" ? "teacher" : user.type === "super_admin" ? "super_admin" : "administrator")) as StaffRoleKey
     setForm({
       name: user.name,
       login: user.login,
       email: user.email ?? "",
-      type: user.type,
+      roleKey: key in ROLE_KEY_META ? key : "administrator",
     })
   }
 
@@ -367,7 +434,13 @@ export default function UsersManager({ actorType, actorId, onChanged }: UsersMan
     setPermissionsLoading(true)
     try {
       const fresh = await usersApi.get(user.id)
-      const granted = new Set(fresh.permissions ?? [])
+      // Prefer legacyPermissions; also accept catalog keys left in `permissions` (older API).
+      const granted = new Set<string>([
+        ...(fresh.legacyPermissions ?? []),
+        ...(fresh.permissions ?? []).filter((p) =>
+          STAFF_PERMISSION_CATALOG.some((item) => item.key === p),
+        ),
+      ])
       const draft = {} as Record<StaffPermissionKey, boolean>
       for (const item of STAFF_PERMISSION_CATALOG) {
         draft[item.key] = granted.has(item.key)
@@ -388,13 +461,15 @@ export default function UsersManager({ actorType, actorId, onChanged }: UsersMan
 
   const savePermissions = async () => {
     if (!permissionsUser) return
+    const userId = permissionsUser.id
+    const userName = permissionsUser.name
     setPermissionsSaving(true)
     try {
       const permissions = STAFF_PERMISSION_CATALOG.filter((p) => permissionsDraft[p.key]).map(
         (p) => p.key,
       )
-      await usersApi.updatePermissions(permissionsUser.id, permissions)
-      toast({ title: t("users.permissionsSaved"), description: permissionsUser.name })
+      await usersApi.updatePermissions(userId, permissions)
+      toast({ title: t("users.permissionsSaved"), description: userName })
       setPermissionsUser(null)
       await refresh()
       onChanged?.()
@@ -485,24 +560,21 @@ export default function UsersManager({ actorType, actorId, onChanged }: UsersMan
                 <th className="px-3 py-3 font-semibold">{t("users.colLogin")}</th>
                 <th className="px-3 py-3 font-semibold">{t("users.colEmail")}</th>
                 <th className="px-3 py-3 font-semibold">{t("users.colRole")}</th>
-                {superAdmin && <th className="px-3 py-3 font-semibold">{t("users.colAccess")}</th>}
+                {orgAdmin && <th className="px-3 py-3 font-semibold">{t("users.colAccess")}</th>}
                 <th className="px-3 py-3 font-semibold text-right">{t("users.colActions")}</th>
               </tr>
             </thead>
             <tbody>
               {filtered.map((user) => {
-                const meta = ROLE_META[user.type]
+                const meta = roleDisplay(user)
                 const RoleIcon = meta.icon
                 const isSelf = user.id === actorId
-                const isTeacher = user.type === "teacher"
+                const isTeacher = user.type === "teacher" || user.role?.key === "teacher"
                 const canToggleTeacher =
                   !isSelf && user.type !== "super_admin" && (user.type === "teacher" || user.type === "admin")
 
                 const canManagePermissions =
-                  orgAdmin &&
-                  !isSelf &&
-                  user.type !== "super_admin" &&
-                  (user.type === "teacher" || superAdmin)
+                  orgAdmin && !isSelf && user.type !== "super_admin"
 
                 return (
                   <tr key={user.id} className="border-b border-slate-100 hover:bg-slate-50/80">
@@ -522,19 +594,19 @@ export default function UsersManager({ actorType, actorId, onChanged }: UsersMan
                     <td className="px-3 py-3">
                       <Badge variant="outline" className={cn("gap-1 font-semibold", meta.badge)}>
                         <RoleIcon className="h-3 w-3" />
-                        {t(meta.labelKey)}
+                        {user.role?.name ? user.role.name : t(meta.labelKey)}
                       </Badge>
                     </td>
                     {orgAdmin && (
                       <td className="px-3 py-3">
-                        {(user.permissions?.length ?? 0) > 0 ? (
+                        {extraGrantCount(user) > 0 ? (
                           <Badge variant="outline" className="border-amber-200 bg-amber-50 text-amber-800">
-                            {t("users.extraPermissions", { n: user.permissions!.length })}
+                            {t("users.extraPermissions", { n: extraGrantCount(user) })}
                           </Badge>
-                        ) : user.type === "teacher" ? (
+                        ) : user.type === "teacher" || user.role?.key === "teacher" ? (
                           <span className="text-xs text-slate-400">{t("users.ownGroupsOnly")}</span>
                         ) : (
-                          <span className="text-xs text-slate-400">{t("users.fullAccess")}</span>
+                          <span className="text-xs text-slate-400">{t("users.roleDefaults")}</span>
                         )}
                       </td>
                     )}
@@ -620,7 +692,7 @@ export default function UsersManager({ actorType, actorId, onChanged }: UsersMan
           <UserFormFields
             form={form}
             setForm={setForm}
-            creatableRoles={creatableRoles}
+            creatableRoleKeys={creatableRoleKeys}
             loginSuggestions={loginSuggestions}
             loadingSuggestions={loadingSuggestions}
           />
@@ -644,10 +716,10 @@ export default function UsersManager({ actorType, actorId, onChanged }: UsersMan
           <UserFormFields
             form={form}
             setForm={setForm}
-            creatableRoles={creatableRoles}
+            creatableRoleKeys={creatableRoleKeys}
             loginSuggestions={loginSuggestions}
             loadingSuggestions={loadingSuggestions}
-            lockRole={editUser?.type === "super_admin" && !superAdmin}
+            lockRole={editUser?.type === "super_admin"}
           />
           <DialogFooter>
             <Button variant="outline" onClick={() => setEditUser(null)}>
@@ -672,68 +744,78 @@ export default function UsersManager({ actorType, actorId, onChanged }: UsersMan
       />
 
       <Dialog open={!!permissionsUser} onOpenChange={(open) => !open && setPermissionsUser(null)}>
-        <DialogContent className="sm:max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>{t("users.manageAccessTitle")}</DialogTitle>
-            <DialogDescription>
-              {t("users.manageAccessDesc", { name: permissionsUser?.name ?? "" })}
+        <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-md">
+          <DialogHeader className="space-y-1 border-b border-slate-100 px-5 py-4">
+            <DialogTitle className="text-lg font-semibold text-slate-900">
+              {t("users.manageAccessTitle")}
+            </DialogTitle>
+            <DialogDescription className="text-sm text-slate-500">
+              {permissionsUser?.name
+                ? t("users.manageAccessFor", { name: permissionsUser.name })
+                : t("users.manageAccessDesc", { name: "" })}
             </DialogDescription>
           </DialogHeader>
           {permissionsLoading ? (
-            <PermissionsTableSkeleton />
+            <PermissionsListSkeleton />
           ) : (
-            <div className="max-h-[min(60vh,28rem)] overflow-auto rounded-lg border border-slate-200">
-              <table className="w-full text-sm">
-                <thead className="sticky top-0 bg-slate-50">
-                  <tr className="border-b border-slate-200 text-left text-[11px] uppercase tracking-wider text-slate-500">
-                    <th className="px-3 py-2.5 font-semibold">{t("users.colPermission")}</th>
-                    <th className="px-3 py-2.5 font-semibold text-center w-24">{t("users.colDenied")}</th>
-                    <th className="px-3 py-2.5 font-semibold text-center w-24">{t("users.colGranted")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {STAFF_PERMISSION_CATALOG.map((item) => (
-                    <tr key={item.key} className="border-b border-slate-100 last:border-0">
-                      <td className="px-3 py-3">
-                        <p className="font-medium text-slate-900">{t(`staffPerm.${item.key}.label`)}</p>
-                        <p className="mt-0.5 text-xs text-slate-500">{t(`staffPerm.${item.key}.description`)}</p>
-                      </td>
-                      <td colSpan={2} className="px-3 py-3">
-                        <RadioGroup
-                          value={permissionsDraft[item.key] ? "granted" : "denied"}
-                          onValueChange={(v) =>
-                            setPermissionsDraft((prev) => ({
-                              ...prev,
-                              [item.key]: v === "granted",
-                            }))
-                          }
-                          className="grid grid-cols-2"
-                        >
-                          <div className="flex justify-center">
-                            <RadioGroupItem
-                              value="denied"
-                              aria-label={t("users.denyAria", { label: t(`staffPerm.${item.key}.label`) })}
-                            />
-                          </div>
-                          <div className="flex justify-center">
-                            <RadioGroupItem
-                              value="granted"
-                              aria-label={t("users.grantAria", { label: t(`staffPerm.${item.key}.label`) })}
-                            />
-                          </div>
-                        </RadioGroup>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div className="max-h-[min(70vh,32rem)] overflow-y-auto px-5 py-3">
+              <p className="mb-3 text-[15px] font-medium text-sky-600">
+                {t("users.capabilitiesHeading")}
+              </p>
+              <div className="space-y-4">
+                {staffPermissionsByCategory().map((group) => (
+                  <section key={group.category}>
+                    <div className="flex items-center gap-3 py-1">
+                      <span className="shrink-0 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                        {t(`users.permCategory.${group.category}`)}
+                      </span>
+                      <span className="h-px min-w-0 flex-1 bg-slate-200" aria-hidden="true" />
+                    </div>
+                    <ul>
+                      {group.items.map((item) => {
+                        const label = t(`staffPerm.${item.key}.label`)
+                        const checked = permissionsDraft[item.key] === true
+                        return (
+                          <li key={item.key} className="border-b border-slate-100 last:border-0">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPermissionsDraft((prev) => ({
+                                  ...prev,
+                                  [item.key]: !checked,
+                                }))
+                              }
+                              className="flex w-full cursor-pointer items-center justify-between gap-4 py-3.5 text-left transition-colors hover:bg-slate-50/80"
+                              aria-pressed={checked}
+                              aria-label={
+                                checked
+                                  ? t("users.denyAria", { label })
+                                  : t("users.grantAria", { label })
+                              }
+                            >
+                              <span className="min-w-0 text-[15px] leading-snug text-slate-900">
+                                {label}
+                              </span>
+                              <PermissionToggle checked={checked} />
+                            </button>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  </section>
+                ))}
+              </div>
             </div>
           )}
-          <DialogFooter>
+          <DialogFooter className="border-t border-slate-100 px-5 py-3 sm:justify-end">
             <Button variant="outline" onClick={() => setPermissionsUser(null)}>
               {t("common.cancel")}
             </Button>
-            <Button onClick={() => void savePermissions()} loading={permissionsSaving} disabled={permissionsLoading}>
+            <Button
+              onClick={() => void savePermissions()}
+              loading={permissionsSaving}
+              disabled={permissionsLoading}
+            >
               {t("users.savePermissions")}
             </Button>
           </DialogFooter>
@@ -785,16 +867,39 @@ export default function UsersManager({ actorType, actorId, onChanged }: UsersMan
   )
 }
 
-function PermissionsTableSkeleton() {
+function PermissionToggle({ checked }: { checked: boolean }) {
   return (
-    <div className="space-y-2 rounded-lg border border-slate-200 p-3">
-      {Array.from({ length: 6 }).map((_, i) => (
-        <div key={i} className="grid grid-cols-[1fr_6rem] items-center gap-3">
-          <div className="space-y-1.5">
-            <Skeleton className="h-4 w-40" />
-            <Skeleton className="h-3 w-full max-w-sm" />
-          </div>
-          <Skeleton className="h-4 w-16 justify-self-center" />
+    <span
+      aria-hidden="true"
+      className={cn(
+        "relative inline-flex h-7 w-[46px] shrink-0 items-center rounded-full transition-colors duration-200",
+        checked ? "bg-sky-500" : "bg-rose-400",
+      )}
+    >
+      <span
+        className={cn(
+          "absolute flex h-6 w-6 items-center justify-center rounded-full bg-white shadow-sm transition-transform duration-200",
+          checked ? "translate-x-[20px]" : "translate-x-[2px]",
+        )}
+      >
+        {checked ? (
+          <Check className="h-3.5 w-3.5 stroke-[2.5] text-sky-500" />
+        ) : (
+          <X className="h-3.5 w-3.5 stroke-[2.5] text-rose-400" />
+        )}
+      </span>
+    </span>
+  )
+}
+
+function PermissionsListSkeleton() {
+  return (
+    <div className="space-y-1 px-5 py-3" aria-busy="true">
+      <Skeleton className="mb-2 h-4 w-40" />
+      {Array.from({ length: 8 }).map((_, i) => (
+        <div key={i} className="flex items-center justify-between gap-4 py-3.5">
+          <Skeleton className="h-4 w-48" />
+          <Skeleton className="h-7 w-[46px] rounded-full" />
         </div>
       ))}
     </div>
@@ -837,16 +942,16 @@ function StatCard({
 function UserFormFields({
   form,
   setForm,
-  creatableRoles,
+  creatableRoleKeys,
   loginSuggestions,
   loadingSuggestions,
   lockRole,
 }: {
-  form: { name: string; login: string; email: string; type: StaffType }
+  form: { name: string; login: string; email: string; roleKey: StaffRoleKey }
   setForm: Dispatch<
-    SetStateAction<{ name: string; login: string; email: string; type: StaffType }>
+    SetStateAction<{ name: string; login: string; email: string; roleKey: StaffRoleKey }>
   >
-  creatableRoles: StaffType[]
+  creatableRoleKeys: StaffRoleKey[]
   loginSuggestions: string[]
   loadingSuggestions: boolean
   lockRole?: boolean
@@ -900,23 +1005,26 @@ function UserFormFields({
         />
       </div>
       <div>
-        <Label>{t("users.fieldType")}</Label>
+        <Label>{t("users.fieldRole")}</Label>
         <Select
-          value={form.type}
+          value={form.roleKey}
           disabled={lockRole}
-          onValueChange={(v) => setForm((p) => ({ ...p, type: v as StaffType }))}
+          onValueChange={(v) => setForm((p) => ({ ...p, roleKey: v as StaffRoleKey }))}
         >
           <SelectTrigger className="mt-1">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {creatableRoles.map((role) => (
+            {creatableRoleKeys.map((role) => (
               <SelectItem key={role} value={role}>
-                {t(ROLE_META[role].labelKey)}
+                {t(ROLE_KEY_META[role].labelKey)}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
+        <p className="mt-1.5 text-[11px] leading-relaxed text-slate-500">
+          {t(`users.roleHint.${form.roleKey}`)}
+        </p>
       </div>
     </div>
   )
