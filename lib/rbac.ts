@@ -89,6 +89,8 @@ export function canAccessSection(
   if (ADMIN_GATED_SECTIONS.has(sectionId)) {
     if (isOrgAdmin) {
       // fall through to module check below
+    } else if (sectionId === "alerts" && canViewModule(permissions, "leads")) {
+      return true
     } else {
       const grants = ADMIN_SECTION_LEGACY_GRANTS[sectionId]
       if (!grants) return false

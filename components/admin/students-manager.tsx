@@ -35,16 +35,11 @@ import {
 } from "lucide-react"
 import type { Group, Student } from "@/lib/admin-storage"
 import { studentMonthlyFee } from "@/lib/admin-storage"
-import {
-  studentsApi,
-  type StudentIeltsSummary,
-  type StudentLanguageProfileSummary,
-} from "@/lib/api"
+import { studentsApi } from "@/lib/api"
 import { invalidateStudents } from "@/lib/admin-cache"
 import { useAdminData } from "@/lib/admin-data-context"
 import { StatCardsSkeleton, TableSkeleton } from "./skeletons"
 import { StudentDetailModal } from "./student-detail-modal"
-import { ReadinessBadge } from "./student-ielts-profile-section"
 import { useToast } from "@/hooks/use-toast"
 import { cn, formatMoney, formatLastLogin } from "@/lib/utils"
 import { ConfirmDialog } from "@/components/confirm-dialog"
@@ -86,47 +81,12 @@ export default function StudentsManager({ onChanged }: StudentsManagerProps) {
   const [removingId, setRemovingId] = useState<string | null>(null)
   const [pendingRemove, setPendingRemove] = useState<{ id: string; name: string } | null>(null)
   const [refreshing, setRefreshing] = useState(false)
-  const [ieltsSummaries, setIeltsSummaries] = useState<StudentIeltsSummary[]>([])
-  const [languageSummaries, setLanguageSummaries] = useState<StudentLanguageProfileSummary[]>(
-    [],
-  )
-
-  useEffect(() => {
-    if (!ready) return
-    Promise.all([studentsApi.ieltsSummaries(), studentsApi.languageProfileSummaries()])
-      .then(([ielts, lang]) => {
-        setIeltsSummaries(ielts)
-        setLanguageSummaries(lang)
-      })
-      .catch(() => {
-        setIeltsSummaries([])
-        setLanguageSummaries([])
-      })
-  }, [ready, students.length])
-
-  const ieltsByStudent = useMemo(() => {
-    const map = new Map<string, StudentIeltsSummary>()
-    for (const row of ieltsSummaries) map.set(row.studentId, row)
-    return map
-  }, [ieltsSummaries])
-
-  const languageByStudent = useMemo(() => {
-    const map = new Map<string, StudentLanguageProfileSummary>()
-    for (const row of languageSummaries) map.set(row.studentId, row)
-    return map
-  }, [languageSummaries])
 
   const handleRefresh = async () => {
     setRefreshing(true)
     try {
       invalidateStudents()
       await refreshAll(true)
-      const [ielts, lang] = await Promise.all([
-        studentsApi.ieltsSummaries(),
-        studentsApi.languageProfileSummaries(),
-      ])
-      setIeltsSummaries(ielts)
-      setLanguageSummaries(lang)
       onChanged?.()
     } catch (err) {
       toast({
@@ -626,8 +586,6 @@ export default function StudentsManager({ onChanged }: StudentsManagerProps) {
                       <th className="py-3 px-3 font-semibold">{t("students.colGroup")}</th>
                       <th className="py-3 px-3 font-semibold">{t("students.colPhone")}</th>
                       <th className="py-3 px-3 font-semibold">{t("students.colMonthlyFee")}</th>
-                      <th className="py-3 px-3 font-semibold">{t("students.colEstBand")}</th>
-                      <th className="py-3 px-3 font-semibold">{t("students.colReadiness")}</th>
                       <th className="py-3 px-3 font-semibold">{t("students.colLastLogin")}</th>
                       <th className="py-3 px-3 font-semibold">{t("students.colJoined")}</th>
                       <th className="py-3 px-3 font-semibold text-right">{t("students.colAction")}</th>
@@ -636,8 +594,6 @@ export default function StudentsManager({ onChanged }: StudentsManagerProps) {
                   <tbody>
                     {regularStudents.map((s) => {
                       const group = groups.find((g) => g.id === s.groupId)
-                      const ielts = ieltsByStudent.get(s.id)
-                      const language = languageByStudent.get(s.id)
                       return (
                         <tr
                           key={s.id}
@@ -689,16 +645,6 @@ export default function StudentsManager({ onChanged }: StudentsManagerProps) {
                               const fee = studentMonthlyFee(s, group)
                               return fee > 0 ? formatMoney(fee) : "—"
                             })()}
-                          </td>
-                          <td className="py-3 px-3 font-semibold tabular-nums text-slate-900">
-                            {language?.learnixLevel != null ? language.learnixLevel : "—"}
-                          </td>
-                          <td className="py-3 px-3">
-                            {ielts ? (
-                              <ReadinessBadge status={ielts.readinessStatus} />
-                            ) : (
-                              <span className="text-slate-400">—</span>
-                            )}
                           </td>
                           <td className="py-3 px-3 text-slate-600 tabular-nums">
                             <span

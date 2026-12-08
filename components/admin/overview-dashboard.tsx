@@ -20,7 +20,6 @@ import {
   CheckCircle2,
   ClipboardList,
   Coins,
-  TrendingUp,
   Users,
 } from "lucide-react"
 import type {
@@ -647,38 +646,8 @@ export default function OverviewDashboard({
         )}
       </div>
 
-      {/* Tests distribution & group breakdown */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <Card className="lg:col-span-2">
-          <CardHeader>
-            <div className="flex items-center justify-between">
-              <div>
-                <CardTitle className="flex items-center gap-2">
-                  <TrendingUp className="h-5 w-5 text-slate-700" />
-                  {t("dash.ieltsCatalogue")}
-                  <Badge
-                    variant="secondary"
-                    className="text-[10px] font-semibold uppercase tracking-wide"
-                  >
-                    {t("common.soon")}
-                  </Badge>
-                </CardTitle>
-                <CardDescription>
-                  {t("dash.ieltsComingSoon")}
-                </CardDescription>
-              </div>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-slate-200 bg-slate-50 py-16 text-center">
-              <p className="font-medium text-slate-900">{t("dash.ieltsNotAvailable")}</p>
-              <p className="max-w-sm text-sm text-slate-500">
-                {t("dash.ieltsNotAvailableHint")}
-              </p>
-            </div>
-          </CardContent>
-        </Card>
-
+      {/* Group breakdown */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">

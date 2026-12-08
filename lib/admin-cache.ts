@@ -6,13 +6,16 @@
  * - Short TTL only to collapse duplicate calls within the same navigation beat.
  * - Call invalidate*() after writes; AdminDataProvider listens and refetches.
  */
-import { groupsApi, homeworkApi, paymentsApi, studentsApi } from "./api"
+import { adminApi, groupsApi, homeworkApi, paymentsApi, studentsApi } from "./api"
 import type { Group, Student } from "./admin-storage"
 
-/** Brief window to share one in-flight list request; not a long-lived stale cache. */
-const TTL_MS = 5_000
+/**
+ * Share list responses across section switches / remounts.
+ * Writes call invalidate*() so TTL does not serve stale names after edits.
+ */
+const TTL_MS = 30_000
 
-type CacheKey = "students" | "groups" | "homework-count" | "all"
+type CacheKey = "students" | "groups" | "homework-count" | "alerts-unread" | "all"
 
 const CACHE_INVALIDATE = "admin-cache:invalidate"
 
@@ -27,6 +30,7 @@ interface CacheEntry<T> {
 const studentsCache: CacheEntry<Student[]> = {}
 const groupsCache: CacheEntry<Group[]> = {}
 const homeworkCountCache: CacheEntry<number> = {}
+const alertsUnreadCache: CacheEntry<number> = {}
 
 function dispatchInvalidate(key: CacheKey): void {
   if (typeof window === "undefined") return
@@ -95,17 +99,32 @@ async function load<T>(
 export const getStudents = (force = false) =>
   load(studentsCache, () => studentsApi.list(), force)
 
-/** Always fetch the latest group list (schedule fields live on each group document). */
-export const getGroups = (_force = false) =>
-  load(groupsCache, () => groupsApi.list(), true)
+/** Group list — respects force + TTL; schedule edits should invalidateGroups() or patchGroup(). */
+export const getGroups = (force = false) =>
+  load(groupsCache, () => groupsApi.list(), force)
 
 export const getHomeworkCount = (force = false) =>
   load(homeworkCountCache, async () => (await homeworkApi.list()).length, force)
+
+export const getAlertsUnreadCount = (force = false) =>
+  load(
+    alertsUnreadCache,
+    async () => (await adminApi.alerts()).filter((a) => !a.read).length,
+    force,
+  )
 
 /** Last fetched list, if any — may be stale; prefer useAdminData(). */
 export const peekStudents = (): Student[] | undefined => studentsCache.data
 export const peekGroups = (): Group[] | undefined => groupsCache.data
 export const peekHomeworkCount = (): number | undefined => homeworkCountCache.data
+export const peekAlertsUnreadCount = (): number | undefined => alertsUnreadCache.data
+
+/** Keep nav badge cache in sync after optimistic mark-read updates. */
+export function writeAlertsUnreadCount(count: number): void {
+  alertsUnreadCache.data = count
+  alertsUnreadCache.fetchedAt = Date.now()
+  alertsUnreadCache.inflight = undefined
+}
 
 export function invalidateStudents(): void {
   invalidateCacheEntry(studentsCache)
@@ -124,10 +143,16 @@ export function invalidateHomeworkCount(): void {
   dispatchInvalidate("homework-count")
 }
 
+export function invalidateAlertsUnread(): void {
+  invalidateCacheEntry(alertsUnreadCache)
+  dispatchInvalidate("alerts-unread")
+}
+
 export function invalidateAdminData(): void {
   invalidateCacheEntry(studentsCache)
   invalidateCacheEntry(groupsCache)
   invalidateCacheEntry(homeworkCountCache)
+  invalidateCacheEntry(alertsUnreadCache)
   invalidateGroupSummaries()
   dispatchInvalidate("all")
 }
@@ -157,31 +182,33 @@ export async function getGroupSummaries(
 ): Promise<Record<string, GroupSummary>> {
   if (groupIds.length === 0) return {}
 
-  const key = summariesKey(groupIds)
+  const ids = [...new Set(groupIds.map(String))]
+  const key = summariesKey(ids)
   const cachedKey = summariesCache.data ? summariesKey(Object.keys(summariesCache.data)) : ""
   if (!force && isFresh(summariesCache) && cachedKey === key) {
     return summariesCache.data as Record<string, GroupSummary>
   }
-  if (!force && summariesCache.inflight) return summariesCache.inflight
+  // Always share one in-flight batch (Strict Mode / parallel effects).
+  if (summariesCache.inflight) return summariesCache.inflight
 
-  const promise = Promise.all(
-    groupIds.map(async (id) => {
-      try {
-        const summary = await paymentsApi.groupSummary(id)
-        return [id, summary] as const
-      } catch {
-        return [
-          id,
-          { expectedTotal: 0, paidTotal: 0, overdueTotal: 0, pendingTotal: 0 },
-        ] as const
+  const generation = summariesCache.generation ?? 0
+  const promise = paymentsApi
+    .groupSummaries(ids)
+    .then((data) => {
+      const normalized: Record<string, GroupSummary> = {}
+      for (const id of ids) {
+        normalized[id] = data[id] ?? {
+          expectedTotal: 0,
+          paidTotal: 0,
+          overdueTotal: 0,
+          pendingTotal: 0,
+        }
       }
-    }),
-  )
-    .then((entries) => {
-      const data = Object.fromEntries(entries) as Record<string, GroupSummary>
-      summariesCache.data = data
-      summariesCache.fetchedAt = Date.now()
-      return data
+      if ((summariesCache.generation ?? 0) === generation) {
+        summariesCache.data = normalized
+        summariesCache.fetchedAt = Date.now()
+      }
+      return normalized
     })
     .finally(() => {
       if (summariesCache.inflight === promise) summariesCache.inflight = undefined
@@ -192,6 +219,7 @@ export async function getGroupSummaries(
 }
 
 export function invalidateGroupSummaries(): void {
+  bumpCacheGeneration(summariesCache)
   summariesCache.data = undefined
   summariesCache.fetchedAt = undefined
   summariesCache.inflight = undefined

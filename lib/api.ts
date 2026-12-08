@@ -74,6 +74,8 @@ export const authApi = {
   me: () => api.get<{ user: AuthUser; orgStatus: OrgStatus }>("/auth/me"),
   updateMe: (patch: { locale?: "uz" | "ru" | "en" }) =>
     api.patch<{ user: AuthUser; orgStatus: OrgStatus }>("/auth/me", patch),
+  /** Marks the session offline on the server before local tokens are cleared. */
+  logout: () => api.post<{ ok: boolean }>("/auth/logout"),
 }
 
 export interface Subject {
@@ -90,6 +92,7 @@ export interface Subject {
 
 export interface SubjectSummary {
   id: string
+  key?: string | null
   nameUz: string
   nameRu: string
   nameEn: string
@@ -99,7 +102,6 @@ export interface SubjectSummary {
 
 export const subjectsApi = {
   list: (all = false) => api.get<Subject[]>(`/subjects${all ? "?all=1" : ""}`),
-  meta: () => api.get<{ hasEnglishGroups: boolean }>("/subjects/meta"),
   create: (input: {
     nameUz: string
     nameRu: string
@@ -153,6 +155,19 @@ export type ScheduleConflict = {
 export const groupsApi = {
   list: () => api.get<Group[]>("/groups"),
   get: (id: string) => api.get<Group>(`/groups/${id}`),
+  /** Payments + lessons for a month window (syncs schedule once for the range). */
+  workspace: (id: string, params?: { from?: string; to?: string }) => {
+    const qs = new URLSearchParams()
+    if (params?.from) qs.set("from", params.from)
+    if (params?.to) qs.set("to", params.to)
+    const q = qs.toString()
+    return api.get<{
+      payments: Payment[]
+      lessons: LessonSession[]
+      from: string
+      to: string
+    }>(`/groups/${id}/workspace${q ? `?${q}` : ""}`)
+  },
   create: (input: Partial<Group> & { confirmConflicts?: boolean }) =>
     api.post<Group>("/groups", input),
   update: (id: string, patch: Partial<Group> & { confirmConflicts?: boolean }) =>
@@ -540,6 +555,7 @@ export const auditApi = {
     limit?: number
     category?: string
     action?: string
+    actorId?: string
     search?: string
     from?: string
     to?: string
@@ -549,6 +565,7 @@ export const auditApi = {
     if (params?.limit) qs.set("limit", String(params.limit))
     if (params?.category) qs.set("category", params.category)
     if (params?.action) qs.set("action", params.action)
+    if (params?.actorId) qs.set("actorId", params.actorId)
     if (params?.search) qs.set("search", params.search)
     if (params?.from) qs.set("from", params.from)
     if (params?.to) qs.set("to", params.to)
@@ -771,6 +788,35 @@ export const paymentsApi = {
       overdueTotal: number
       pendingTotal: number
     }>(`/payments/group/${groupId}/summary`),
+  /** One request for many group finance cards — prefer over N× groupSummary. */
+  groupSummaries: (groupIds: string[]) => {
+    const ids = [...new Set(groupIds.map(String).filter(Boolean))]
+    if (ids.length === 0) {
+      return Promise.resolve(
+        {} as Record<
+          string,
+          {
+            expectedTotal: number
+            paidTotal: number
+            overdueTotal: number
+            pendingTotal: number
+          }
+        >,
+      )
+    }
+    const qs = new URLSearchParams({ ids: ids.join(",") }).toString()
+    return api.get<
+      Record<
+        string,
+        {
+          expectedTotal: number
+          paidTotal: number
+          overdueTotal: number
+          pendingTotal: number
+        }
+      >
+    >(`/payments/group-summaries?${qs}`)
+  },
 }
 
 export interface DiscountReason {
@@ -883,7 +929,7 @@ export const expensesApi = {
 
 // ---------- Lessons & attendance ----------
 export const lessonsApi = {
-  list: (params: { groupId: string; month?: string }) => {
+  list: (params: { groupId: string; month?: string; sync?: "1" | "0" }) => {
     const qs = new URLSearchParams(
       Object.fromEntries(
         Object.entries(params).filter(([, v]) => v != null && v !== ""),
@@ -905,6 +951,7 @@ export const lessonsApi = {
       notes?: string
       canceled?: boolean
       cancelReason?: string
+      cancelFault?: "teacher" | "student" | "admin" | "external"
       attendance?: AttendanceRecord[]
     },
   ) => api.patch<LessonSession>(`/lessons/${id}`, patch),
@@ -1229,6 +1276,10 @@ export interface OrgSettings {
   billingDueDay?: number
   /** Prorate invoices by scheduled lessons for mid-month join/leave. */
   prorateInvoices?: boolean
+  /** Target % of conducted lessons (default 90). */
+  conductedLessonsTarget?: number
+  /** Critical % of conducted lessons (default 80). */
+  conductedLessonsCritical?: number
 }
 
 export const orgApi = {
@@ -1494,6 +1545,7 @@ export interface AdminTeacherOverview {
   avatarUrl: string | null
   studentCount: number
   pendingReview: number
+  lastLoginAt: string | null
   lastActivityAt: string | null
   isOnline: boolean
   groupIds: string[]
@@ -1531,6 +1583,8 @@ export type AdminAlertType =
   | "complaint"
   | "payment"
   | "review_delay"
+  | "lead_new"
+  | "lead_followup"
   | "system"
 
 export interface AdminAlert {
@@ -1562,6 +1616,7 @@ export const adminApi = {
 }
 
 export type LeadSource = "instagram" | "telegram" | "website" | "referral" | "other"
+export type LeadPriority = "low" | "medium" | "high"
 export type LeadLossReason =
   | "price"
   | "location"
@@ -1605,6 +1660,16 @@ export interface LeadStageHistory {
   at: string
 }
 
+export interface LeadFollowUp {
+  id: string
+  text: string
+  dueAt: string
+  createdById: string
+  createdByName: string
+  createdAt: string
+  cancelledAt: string | null
+}
+
 export interface Lead {
   id: string
   orgId: string
@@ -1617,10 +1682,12 @@ export interface Lead {
   stageId: string
   lossReason: LeadLossReason | null
   assigneeId: string | null
+  priority: LeadPriority
   estimatedValue: number
   notes: string
   comments: LeadComment[]
   stageHistory: LeadStageHistory[]
+  followUps: LeadFollowUp[]
   studentId: string | null
   convertedAt: string | null
   createdAt: string
@@ -1632,6 +1699,28 @@ export interface LeadAssignee {
   name: string
   type: string
   avatarUrl: string | null
+}
+
+export interface LeadPage {
+  items: Lead[]
+  total: number
+  limit: number
+  offset: number
+  hasMore: boolean
+}
+
+export interface LeadBoardColumnPage {
+  items: Lead[]
+  total: number
+  limit: number
+  offset: number
+  hasMore: boolean
+}
+
+export interface LeadBoard {
+  stages: LeadStage[]
+  columns: Record<string, LeadBoardColumnPage>
+  limit: number
 }
 
 export const leadsApi = {
@@ -1655,6 +1744,16 @@ export const leadsApi = {
   ) => api.patch<LeadStage>(`/leads/stages/${id}`, patch),
   deleteStage: (id: string) => api.del<LeadStage>(`/leads/stages/${id}`),
   assignees: () => api.get<LeadAssignee[]>("/leads/assignees"),
+  board: (query?: Record<string, string | undefined>) => {
+    const params = new URLSearchParams()
+    if (query) {
+      for (const [k, v] of Object.entries(query)) {
+        if (v) params.set(k, v)
+      }
+    }
+    const qs = params.toString()
+    return api.get<LeadBoard>(`/leads/board${qs ? `?${qs}` : ""}`)
+  },
   list: (query?: Record<string, string | undefined>) => {
     const params = new URLSearchParams()
     if (query) {
@@ -1663,7 +1762,18 @@ export const leadsApi = {
       }
     }
     const qs = params.toString()
-    return api.get<Lead[]>(`/leads${qs ? `?${qs}` : ""}`)
+    return api.get<Lead[] | LeadPage>(`/leads${qs ? `?${qs}` : ""}`)
+  },
+  listPage: (query?: Record<string, string | undefined>) => {
+    const params = new URLSearchParams()
+    if (query) {
+      for (const [k, v] of Object.entries(query)) {
+        if (v) params.set(k, v)
+      }
+    }
+    if (!params.has("limit")) params.set("limit", "10")
+    const qs = params.toString()
+    return api.get<LeadPage>(`/leads?${qs}`)
   },
   get: (id: string) => api.get<Lead>(`/leads/${id}`),
   create: (input: {
@@ -1674,6 +1784,7 @@ export const leadsApi = {
     subjectId?: string | null
     source?: LeadSource
     assigneeId?: string | null
+    priority?: LeadPriority
     estimatedValue?: number
     notes?: string
   }) => api.post<Lead>("/leads", input),
@@ -1687,6 +1798,7 @@ export const leadsApi = {
       subjectId: string | null
       source: LeadSource
       assigneeId: string | null
+      priority: LeadPriority
       estimatedValue: number
       notes: string
     }>,
@@ -1695,6 +1807,11 @@ export const leadsApi = {
     id: string,
     input: { stageId: string; lossReason?: LeadLossReason; note?: string },
   ) => api.post<Lead>(`/leads/${id}/move`, input),
+  assignToMe: (id: string) => api.post<Lead>(`/leads/${id}/assign-to-me`, {}),
   comment: (id: string, text: string) => api.post<Lead>(`/leads/${id}/comments`, { text }),
+  createFollowUp: (id: string, input: { text: string; dueAt: string }) =>
+    api.post<Lead>(`/leads/${id}/follow-ups`, input),
+  cancelFollowUp: (id: string, followUpId: string) =>
+    api.post<Lead>(`/leads/${id}/follow-ups/${followUpId}/cancel`, {}),
   remove: (id: string) => api.del<{ ok: boolean }>(`/leads/${id}`),
 }

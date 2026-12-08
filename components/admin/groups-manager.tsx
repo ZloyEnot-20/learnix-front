@@ -1,8 +1,7 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { startTransition, useCallback, useDeferredValue, useEffect, useMemo, useState } from "react"
 import { useParams, useRouter } from "next/navigation"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -22,26 +21,85 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { Plus, Trash2, Users, UserPlus, ArrowLeft, CalendarDays, Wallet, Clock, Pencil, Phone, Search } from "lucide-react"
-import type { Group, LessonSession, Payment, StaffUser, Student } from "@/lib/admin-storage"
+import {
+  Plus,
+  Trash2,
+  Users,
+  UserPlus,
+  ArrowLeft,
+  CalendarDays,
+  Wallet,
+  Clock,
+  Pencil,
+  Phone,
+  Search,
+  Check,
+  EllipsisVertical,
+  ArrowRightLeft,
+  UserRound,
+  ChevronDown,
+} from "lucide-react"
+import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  Line,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import type {
+  Group,
+  HomeworkAssignment,
+  HomeworkSubmission,
+  LessonSession,
+  Payment,
+  StaffUser,
+  Student,
+} from "@/lib/admin-storage"
 import { groupMemberCount, studentsInGroup } from "@/lib/admin-storage"
 import { getGroupSummaries, invalidateGroups } from "@/lib/admin-cache"
 import { useAdminData } from "@/lib/admin-data-context"
 import { isEntryTestGroup, selectableGroups } from "@/lib/entry-test-group"
+import { getGroupWorkspace, invalidateGroupWorkspace } from "@/lib/group-workspace"
 import {
+  attendanceRateBadgeCls,
+  computeLessonAttendanceSeries,
+  computeStudentAttendanceRates,
+} from "@/lib/attendance-stats"
+import {
+  computeConductedLessonMonthSeries,
+  computeConductedLessonStat,
+  conductedLessonStatus,
+  conductedLessonStatusColors,
+  conductedLessonStatusTone,
+  resolveConductedThresholds,
+} from "@/lib/conducted-lessons"
+import { MetricRing } from "@/components/admin/metric-ring"
+import {
+  adminApi,
   groupsApi,
-  lessonsApi,
-  paymentsApi,
+  homeworkApi,
+  orgApi,
   roomsApi,
   subjectsApi,
   usersApi,
+  type AdminTeacherOverview,
   type Room,
   type ScheduleConflict,
   type Subject,
 } from "@/lib/api"
 import { ApiError } from "@/lib/api-client"
 import { useI18n } from "@/lib/i18n/i18n-provider"
-import { normalizeLessonSchedulePayload, filterLessonsForSchedule, groupToLessonSchedule } from "@/lib/lesson-schedule"
+import { normalizeLessonSchedulePayload, groupToLessonSchedule } from "@/lib/lesson-schedule"
 import { LessonScheduleDisplay } from "@/components/lesson-schedule-display"
 import {
   createEmptyLessonSchedule,
@@ -51,14 +109,10 @@ import {
 } from "./lesson-schedule-fields"
 import { CardGridSkeleton, TableSkeleton } from "./skeletons"
 import { StudentDetailModal } from "./student-detail-modal"
-import { GroupAttendancePanel } from "./group-attendance-panel"
+import { TeacherDetailModal } from "./teacher-detail-modal"
 import { useToast } from "@/hooks/use-toast"
 import { useAuth, isAdminType } from "@/lib/auth-context"
 import { cn, formatMoney, formatThousands, parseDigits } from "@/lib/utils"
-import {
-  attendanceRateBadgeCls,
-  computeStudentAttendanceRates,
-} from "@/lib/attendance-stats"
 import {
   currentPeriodMonth,
   PAYMENT_STATUS_META,
@@ -99,8 +153,7 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
   const showTeacherPicker = user ? isAdminType(user.type) : false
   const router = useRouter()
   const params = useParams<{ section?: string[] }>()
-  const { students, groups, ready, refreshAll, refreshGroups, refreshStudents, patchGroup, patchStudent } =
-    useAdminData()
+  const { students, groups, ready, patchGroup, patchStudent } = useAdminData()
   const manageableGroups = useMemo(() => selectableGroups(groups), [groups])
   const selectedGroupId = useMemo(() => {
     const parts = Array.isArray(params.section) ? params.section : []
@@ -117,25 +170,63 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
   const [showCreate, setShowCreate] = useState(false)
   const [showAddStudent, setShowAddStudent] = useState(false)
   const [studentToAdd, setStudentToAdd] = useState("")
+  const [addStudentQuery, setAddStudentQuery] = useState("")
+  const [addStudentPickerOpen, setAddStudentPickerOpen] = useState(false)
   const [studentDetail, setStudentDetail] = useState<Student | null>(null)
+  const [teacherDetail, setTeacherDetail] = useState<AdminTeacherOverview | null>(null)
+  const [teacherDetailLoading, setTeacherDetailLoading] = useState(false)
+  const [teacherOverviewCache, setTeacherOverviewCache] = useState<AdminTeacherOverview[] | null>(
+    null,
+  )
   const [creating, setCreating] = useState(false)
   const [addingStudent, setAddingStudent] = useState(false)
   const [removingId, setRemovingId] = useState<string | null>(null)
+  const [transferStudent, setTransferStudent] = useState<Student | null>(null)
+  const [transferTargetGroupId, setTransferTargetGroupId] = useState("")
+  const [transferring, setTransferring] = useState(false)
   const [showEdit, setShowEdit] = useState(false)
   const [updating, setUpdating] = useState(false)
   const [studentSearch, setStudentSearch] = useState("")
-  const [attendanceScheduleRevision, setAttendanceScheduleRevision] = useState(0)
+  const [metricsChartsOpen, setMetricsChartsOpen] = useState(false)
+  const [conductedThresholds, setConductedThresholds] = useState(() =>
+    resolveConductedThresholds(),
+  )
   const closeGroup = useCallback(() => {
     setStudentSearch("")
+    setMetricsChartsOpen(false)
     router.push("/admin/groups", { scroll: false })
   }, [router])
-  const [groupLessons, setGroupLessons] = useState<LessonSession[]>([])
+
+  useEffect(() => {
+    let cancelled = false
+    orgApi
+      .settings()
+      .then((settings) => {
+        if (cancelled) return
+        setConductedThresholds(
+          resolveConductedThresholds({
+            target: settings.conductedLessonsTarget,
+            critical: settings.conductedLessonsCritical,
+          }),
+        )
+      })
+      .catch(() => {
+        if (!cancelled) setConductedThresholds(resolveConductedThresholds())
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
   const [groupPayments, setGroupPayments] = useState<Payment[]>([])
+  const [groupLessons, setGroupLessons] = useState<LessonSession[]>([])
+  const [groupHomework, setGroupHomework] = useState<HomeworkAssignment[]>([])
+  const [groupHomeworkSubs, setGroupHomeworkSubs] = useState<HomeworkSubmission[]>([])
   const [studentMetaLoading, setStudentMetaLoading] = useState(false)
   const [teachers, setTeachers] = useState<StaffUser[]>([])
   const [teachersLoading, setTeachersLoading] = useState(false)
   const [subjects, setSubjects] = useState<Subject[]>([])
   const [rooms, setRooms] = useState<Room[]>([])
+  const [formCatalogReady, setFormCatalogReady] = useState(false)
   const [pendingConflicts, setPendingConflicts] = useState<ScheduleConflict[] | null>(null)
   const [pendingConflictAction, setPendingConflictAction] = useState<"create" | "edit" | null>(null)
   const { locale, t } = useI18n()
@@ -194,25 +285,6 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
     setShowEdit(true)
   }
 
-  useEffect(() => {
-    let cancelled = false
-    subjectsApi
-      .list()
-      .then((list) => {
-        if (!cancelled) setSubjects(list)
-      })
-      .catch(() => {})
-    roomsApi
-      .list()
-      .then((list) => {
-        if (!cancelled) setRooms(list)
-      })
-      .catch(() => {})
-    return () => {
-      cancelled = true
-    }
-  }, [])
-
   function openCreateDialog() {
     setForm(createEmptyGroupForm())
     setShowCreate(true)
@@ -236,38 +308,85 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
     }
   }, [showTeacherPicker])
 
+  // Subjects / rooms / teachers only needed for create/edit dialogs — not on list mount.
   useEffect(() => {
-    void loadTeachers()
-  }, [loadTeachers])
+    if (!showCreate && !showEdit) return
+    if (formCatalogReady) return
+    let cancelled = false
+    void Promise.all([
+      subjectsApi.list().then((list) => {
+        if (!cancelled) setSubjects(list)
+      }),
+      roomsApi.list().then((list) => {
+        if (!cancelled) setRooms(list)
+      }),
+      showTeacherPicker ? loadTeachers() : Promise.resolve(),
+    ])
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setFormCatalogReady(true)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [showCreate, showEdit, formCatalogReady, showTeacherPicker, loadTeachers])
 
-  useEffect(() => {
-    if (showCreate || showEdit) void loadTeachers()
-  }, [showCreate, showEdit, loadTeachers])
+  const teacherLabel = useCallback(
+    (group: Group) =>
+      group.teacherName?.trim() ||
+      (group.teacherId
+        ? teachers.find((teacher) => teacher.id === group.teacherId)?.name
+        : null) ||
+      "—",
+    [teachers],
+  )
 
-  const teacherNameById = useMemo(() => {
-    const map = new Map<string, string>()
-    for (const teacher of teachers) map.set(teacher.id, teacher.name)
-    return map
-  }, [teachers])
-
-  const loadSummaries = async (groupList: Group[], force = false) => {
-    const data = await getGroupSummaries(
-      groupList.map((g) => g.id),
-      force,
-    )
-    setSummaries(data)
-  }
-
-  useEffect(() => {
-    void refreshGroups(true)
-  }, [refreshGroups])
+  const openTeacherDetail = useCallback(
+    async (teacherId: string) => {
+      setTeacherDetailLoading(true)
+      setTeacherDetail(null)
+      try {
+        let rows = teacherOverviewCache
+        if (!rows) {
+          rows = await adminApi.teachers()
+          setTeacherOverviewCache(rows)
+        }
+        const found = rows.find((row) => row.id === teacherId) ?? null
+        if (!found) {
+          toast({
+            title: t("teachers.loadError"),
+            description: t("common.retry"),
+            variant: "destructive",
+          })
+          return
+        }
+        setTeacherDetail(found)
+      } catch (err) {
+        toast({
+          title: t("teachers.loadError"),
+          description: err instanceof Error ? err.message : t("common.retry"),
+          variant: "destructive",
+        })
+      } finally {
+        setTeacherDetailLoading(false)
+      }
+    },
+    [teacherOverviewCache, toast, t],
+  )
 
   useEffect(() => {
     if (groups.length === 0) {
       setSummaries({})
       return
     }
-    void loadSummaries(groups, true)
+    let cancelled = false
+    const ids = groups.map((g) => g.id)
+    void getGroupSummaries(ids, false).then((data) => {
+      if (!cancelled) setSummaries(data)
+    })
+    return () => {
+      cancelled = true
+    }
   }, [groups])
 
   const summaryFor = (id: string): GroupSummary => summaries[id] ?? EMPTY_SUMMARY
@@ -296,6 +415,47 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
     return students.filter((s) => String(s.groupId ?? "") !== groupId)
   }, [selectedGroup, students])
 
+  const availableStudentById = useMemo(() => {
+    const map = new Map<string, Student>()
+    for (const s of availableStudents) map.set(s.id, s)
+    return map
+  }, [availableStudents])
+
+  const groupNameById = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const g of groups) map.set(g.id, g.name)
+    return map
+  }, [groups])
+
+  const deferredAddStudentQuery = useDeferredValue(addStudentQuery)
+  const filteredAvailableStudents = useMemo(() => {
+    const q = deferredAddStudentQuery.trim().toLowerCase()
+    if (!q) return availableStudents
+    return availableStudents.filter((s) => {
+      const name = s.name.toLowerCase()
+      const login = s.login.toLowerCase()
+      return (
+        name.includes(q) ||
+        login.includes(q) ||
+        (s.email?.toLowerCase().includes(q) ?? false) ||
+        (s.phone?.toLowerCase().includes(q) ?? false)
+      )
+    })
+  }, [availableStudents, deferredAddStudentQuery])
+
+  const openAddStudentModal = useCallback(() => {
+    setStudentToAdd("")
+    setAddStudentQuery("")
+    setAddStudentPickerOpen(true)
+    setShowAddStudent(true)
+  }, [])
+
+  const selectStudentToAdd = useCallback((student: Student) => {
+    setStudentToAdd(student.id)
+    setAddStudentQuery(student.name)
+    setAddStudentPickerOpen(false)
+  }, [])
+
   const filteredGroupStudents = useMemo(() => {
     const q = studentSearch.trim().toLowerCase()
     if (!q) return groupStudents
@@ -308,40 +468,211 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
     )
   }, [groupStudents, studentSearch])
 
-  const loadStudentMeta = useCallback(async (groupOverride?: Group) => {
-    const group = groupOverride ?? selectedGroup
-    if (!group || isEntryTestGroup(group)) return
-    setStudentMetaLoading(true)
-    try {
-      const weekdays = group.lessonWeekdays ?? []
-      const [lessons, payments] = await Promise.all([
-        lessonsApi.list({ groupId: group.id }),
-        paymentsApi.list({ groupId: group.id }),
-      ])
-      setGroupLessons(filterLessonsForSchedule(lessons, weekdays))
+  const studentMetaGroupId =
+    selectedGroup && !isEntryTestGroup(selectedGroup) ? selectedGroup.id : null
+
+  const applyGroupMeta = useCallback(
+    (
+      payments: Payment[],
+      lessons: LessonSession[],
+      homework: HomeworkAssignment[],
+      submissions: HomeworkSubmission[],
+    ) => {
       setGroupPayments(payments)
-    } catch {
-      setGroupLessons([])
-      setGroupPayments([])
-    } finally {
-      setStudentMetaLoading(false)
-    }
-  }, [selectedGroup])
+      setGroupLessons(lessons)
+      setGroupHomework(homework)
+      setGroupHomeworkSubs(submissions)
+    },
+    [],
+  )
+
+  const loadStudentMeta = useCallback(
+    async (groupOverride?: Group) => {
+      const group = groupOverride ?? selectedGroup
+      if (!group || isEntryTestGroup(group)) return
+      setStudentMetaLoading(true)
+      try {
+        invalidateGroupWorkspace(group.id)
+        const [ws, check] = await Promise.all([
+          getGroupWorkspace(group.id, true),
+          homeworkApi.check().catch(() => ({ assignments: [], records: [] })),
+        ])
+        applyGroupMeta(
+          ws.payments,
+          ws.lessons,
+          check.assignments.filter((h) => h.groupId === group.id),
+          check.records,
+        )
+      } catch {
+        applyGroupMeta([], [], [], [])
+      } finally {
+        setStudentMetaLoading(false)
+      }
+    },
+    [selectedGroup, applyGroupMeta],
+  )
 
   useEffect(() => {
-    void loadStudentMeta()
-  }, [loadStudentMeta])
+    if (!studentMetaGroupId) {
+      applyGroupMeta([], [], [], [])
+      setStudentMetaLoading(false)
+      return
+    }
+    let cancelled = false
+    setStudentMetaLoading(true)
+    void Promise.all([
+      getGroupWorkspace(studentMetaGroupId),
+      homeworkApi.check().catch(() => ({ assignments: [], records: [] })),
+    ])
+      .then(([ws, check]) => {
+        if (cancelled) return
+        applyGroupMeta(
+          ws.payments,
+          ws.lessons,
+          check.assignments.filter((h) => h.groupId === studentMetaGroupId),
+          check.records,
+        )
+      })
+      .catch(() => {
+        if (cancelled) return
+        applyGroupMeta([], [], [], [])
+      })
+      .finally(() => {
+        if (!cancelled) setStudentMetaLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [studentMetaGroupId, applyGroupMeta])
 
-  const attendanceByStudent = useMemo(
-    () => computeStudentAttendanceRates(
-      groupLessons,
+  const attendanceStudents = useMemo(
+    () =>
       groupStudents.map((s) => ({
         id: s.id,
         groupJoinedAt: s.groupJoinedAt ?? s.joinedAt,
       })),
-    ),
-    [groupLessons, groupStudents],
+    [groupStudents],
   )
+
+  const attendanceByStudent = useMemo(
+    () => computeStudentAttendanceRates(groupLessons, attendanceStudents),
+    [groupLessons, attendanceStudents],
+  )
+
+  const attendanceChartSeries = useMemo((): MetricChartPoint[] => {
+    return computeLessonAttendanceSeries(groupLessons, attendanceStudents)
+      .filter((point) => point.expected > 0 && point.rate != null)
+      .map((point) => ({
+        key: point.lessonId,
+        label: shortDateLabel(point.date, locale),
+        value: point.attended,
+        capacity: point.expected,
+        detail: point.topic,
+      }))
+  }, [groupLessons, attendanceStudents, locale])
+
+  const homeworkChartSeries = useMemo((): MetricChartPoint[] => {
+    const studentIds = groupStudents.map((s) => s.id)
+    const studentCount = studentIds.length
+    if (studentCount === 0 || groupHomework.length === 0) return []
+
+    const byDay = new Map<
+      string,
+      { homeworkCount: number; done: number; titles: string[] }
+    >()
+
+    for (const hw of groupHomework) {
+      const dateKey = (hw.createdAt || hw.dueAt || "").slice(0, 10)
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) continue
+
+      const entry = byDay.get(dateKey) ?? { homeworkCount: 0, done: 0, titles: [] }
+      entry.homeworkCount += 1
+      if (hw.title) entry.titles.push(hw.title)
+
+      for (const studentId of studentIds) {
+        const sub = groupHomeworkSubs.find(
+          (row) => row.homeworkId === hw.id && row.studentId === studentId,
+        )
+        if (sub && (sub.status === "submitted" || sub.status === "graded")) {
+          entry.done += 1
+        }
+      }
+      byDay.set(dateKey, entry)
+    }
+
+    return [...byDay.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([dateKey, row]) => ({
+        key: dateKey,
+        label: shortDateLabel(dateKey, locale),
+        value: row.done,
+        capacity: row.homeworkCount * studentCount,
+        detail:
+          row.homeworkCount === 1
+            ? row.titles[0]
+            : t("groups.metric.homework.dayDetail", { n: row.homeworkCount }),
+      }))
+  }, [groupHomework, groupHomeworkSubs, groupStudents, locale, t])
+
+  const conductedChartSeries = useMemo((): MetricChartPoint[] => {
+    return computeConductedLessonMonthSeries(groupLessons).map((row) => ({
+      key: row.monthKey,
+      label: shortMonthLabel(row.monthKey, locale),
+      value: row.conducted,
+      capacity: row.planned,
+      detail: t("groups.metric.conducted.monthDetail", {
+        conducted: row.conducted,
+        planned: row.planned,
+        fault: row.teacherFaultCancels,
+      }),
+    }))
+  }, [groupLessons, locale, t])
+
+  const groupPerformance = useMemo(() => {
+    const attendanceValues = [...attendanceByStudent.values()]
+      .map((row) => row.rate)
+      .filter((rate): rate is number => rate != null)
+    const attendanceAvg =
+      attendanceValues.length > 0
+        ? Math.round(attendanceValues.reduce((sum, n) => sum + n, 0) / attendanceValues.length)
+        : null
+
+    const studentIds = new Set(groupStudents.map((s) => s.id))
+    let homeworkExpected = 0
+    let homeworkDone = 0
+    for (const hw of groupHomework) {
+      for (const studentId of studentIds) {
+        homeworkExpected += 1
+        const sub = groupHomeworkSubs.find(
+          (row) => row.homeworkId === hw.id && row.studentId === studentId,
+        )
+        if (sub && (sub.status === "submitted" || sub.status === "graded")) {
+          homeworkDone += 1
+        }
+      }
+    }
+    const homeworkRate =
+      homeworkExpected > 0 ? Math.round((homeworkDone / homeworkExpected) * 100) : null
+
+    const conducted = computeConductedLessonStat(groupLessons)
+    const conductedStatus = conductedLessonStatus(conducted.rate, conductedThresholds)
+
+    return {
+      attendanceAvg,
+      homeworkRate,
+      conductedRate: conducted.rate,
+      conductedStatus,
+      conductedPlanned: conducted.planned,
+      conductedHeld: conducted.conducted,
+    }
+  }, [
+    attendanceByStudent,
+    groupLessons,
+    groupStudents,
+    groupHomework,
+    groupHomeworkSubs,
+    conductedThresholds,
+  ])
 
   const paymentPeriod = currentPeriodMonth()
 
@@ -389,8 +720,6 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
       invalidateGroups()
       toast({ title: t("groups.created") })
       closeCreateDialog()
-      const { groups: nextGroups } = await refreshAll(true)
-      await loadSummaries(nextGroups, true)
       onChanged?.()
     } catch (err) {
       const conflicts = extractConflicts(err)
@@ -443,8 +772,6 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
       invalidateGroups()
       toast({ title: t("groups.updated") })
       setShowEdit(false)
-      setAttendanceScheduleRevision((n) => n + 1)
-      await refreshGroups(true)
       await loadStudentMeta(updated)
       onChanged?.()
     } catch (err) {
@@ -479,9 +806,9 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
       })
       invalidateGroups()
       setStudentToAdd("")
+      setAddStudentQuery("")
+      setAddStudentPickerOpen(false)
       setShowAddStudent(false)
-      const { groups: nextGroups } = await refreshAll(true)
-      await loadSummaries(nextGroups, true)
       onChanged?.()
       toast({ title: t("groups.studentAdded") })
     } catch (err) {
@@ -504,14 +831,26 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
 
   const handleRemoveStudent = async (studentId: string) => {
     if (!selectedGroup) return
+    const previous = students.find((s) => s.id === studentId)
     setRemovingId(studentId)
     try {
       await groupsApi.removeMember(selectedGroup.id, studentId)
+      patchStudent(studentId, {
+        groupId: undefined,
+        groupJoinedAt: undefined,
+        monthlyFee: undefined,
+      })
       invalidateGroups()
-      const { groups: nextGroups } = await refreshAll(true)
-      await loadSummaries(nextGroups, true)
       onChanged?.()
+      toast({ title: t("groups.studentRemoved") })
     } catch (err) {
+      if (previous) {
+        patchStudent(studentId, {
+          groupId: previous.groupId,
+          groupJoinedAt: previous.groupJoinedAt,
+          monthlyFee: previous.monthlyFee,
+        })
+      }
       toast({
         title: t("groups.removeStudentError"),
         description: err instanceof Error ? err.message : t("common.retry"),
@@ -519,6 +858,55 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
       })
     } finally {
       setRemovingId(null)
+    }
+  }
+
+  const openTransferStudent = (student: Student) => {
+    const firstOther = manageableGroups.find((g) => g.id !== selectedGroup?.id)
+    setTransferStudent(student)
+    setTransferTargetGroupId(firstOther?.id ?? "")
+  }
+
+  const handleTransferStudent = async () => {
+    if (!selectedGroup || !transferStudent || !transferTargetGroupId) return
+    if (transferTargetGroupId === selectedGroup.id) return
+    const target = manageableGroups.find((g) => g.id === transferTargetGroupId)
+    if (!target) return
+    const previous = students.find((s) => s.id === transferStudent.id)
+    setTransferring(true)
+    try {
+      await groupsApi.addMember(transferTargetGroupId, transferStudent.id)
+      patchStudent(transferStudent.id, {
+        groupId: transferTargetGroupId,
+        groupJoinedAt: new Date().toISOString(),
+        ...(typeof target.monthlyFee === "number" ? { monthlyFee: target.monthlyFee } : {}),
+      })
+      invalidateGroups()
+      onChanged?.()
+      toast({
+        title: t("groups.studentTransferred"),
+        description: t("groups.studentTransferredDesc", {
+          name: transferStudent.name,
+          group: target.name,
+        }),
+      })
+      setTransferStudent(null)
+      setTransferTargetGroupId("")
+    } catch (err) {
+      if (previous) {
+        patchStudent(transferStudent.id, {
+          groupId: previous.groupId,
+          groupJoinedAt: previous.groupJoinedAt,
+          monthlyFee: previous.monthlyFee,
+        })
+      }
+      toast({
+        title: t("groups.transferStudentError"),
+        description: err instanceof Error ? err.message : t("common.retry"),
+        variant: "destructive",
+      })
+    } finally {
+      setTransferring(false)
     }
   }
 
@@ -539,14 +927,15 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
   if (selectedGroup && !isEntryTestGroup(selectedGroup)) {
     const summary = summaryFor(selectedGroup.id)
     const schedule = groupToLessonSchedule(selectedGroup)
+    const canTransferStudents = manageableGroups.some((g) => g.id !== selectedGroup.id)
     return (
       <>
         <div className="space-y-5">
           <Button
-            variant="ghost"
+            variant="outline"
             size="sm"
             onClick={closeGroup}
-            className="-ml-2 text-slate-600 hover:text-slate-900"
+            className="border-slate-200 bg-white text-slate-700 shadow-sm hover:bg-slate-50 hover:text-slate-900"
           >
             <ArrowLeft className="h-4 w-4 mr-1.5" />
             {t("groups.back")}
@@ -580,9 +969,14 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
                 {showTeacherPicker && selectedGroup.teacherId ? (
                   <p className="mt-1.5 text-sm text-slate-600">
                     {t("groups.teacherLabel")}{" "}
-                    <span className="font-medium text-slate-800">
-                      {teacherNameById.get(selectedGroup.teacherId) ?? "—"}
-                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void openTeacherDetail(selectedGroup.teacherId!)}
+                      disabled={teacherDetailLoading}
+                      className="font-medium text-slate-800 underline decoration-slate-300 underline-offset-2 transition-colors hover:text-primary hover:decoration-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-1 disabled:opacity-60"
+                    >
+                      {teacherLabel(selectedGroup)}
+                    </button>
                   </p>
                 ) : null}
                 {selectedGroup.room ? (
@@ -602,15 +996,20 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
                 ) : null}
               </div>
               <div className="flex flex-wrap gap-2">
-                <Button variant="outline" size="sm" onClick={() => openEditDialog(selectedGroup)}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => openEditDialog(selectedGroup)}
+                  className="border-slate-200 bg-white text-slate-700 shadow-sm hover:bg-slate-50 hover:text-slate-900"
+                >
                   <Pencil className="h-4 w-4 mr-1.5" />
                   {t("common.edit")}
                 </Button>
                 <Button
                   size="sm"
-                  onClick={() => setShowAddStudent(true)}
+                  onClick={openAddStudentModal}
                   disabled={availableStudents.length === 0}
-                  className="bg-primary hover:bg-primary/90"
+                  className="bg-primary text-primary-foreground shadow-sm hover:bg-primary/90"
                 >
                   <UserPlus className="h-4 w-4 mr-1.5" />
                   {t("groups.addStudent")}
@@ -618,7 +1017,7 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
               </div>
             </div>
 
-            <div className="relative mt-5 grid grid-cols-2 gap-3 md:grid-cols-4">
+            <div className="relative mt-4 grid grid-cols-2 gap-2 md:grid-cols-4">
               <StatChip
                 icon={Users}
                 label={t("common.students")}
@@ -644,97 +1043,207 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
                 cls={summary.overdueTotal > 0 ? "bg-rose-50 text-rose-700" : "bg-slate-100 text-slate-700"}
               />
             </div>
-          </div>
 
-          <Card>
-            <CardHeader>
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <CardTitle>{t("common.students")}</CardTitle>
-                  <CardDescription>
-                    {t("groups.shownOf", {
-                      shown: filteredGroupStudents.length,
-                      total: groupStudents.length,
-                    })}
-                  </CardDescription>
-                </div>
-                {groupStudents.length > 0 && (
-                  <div className="relative w-full sm:w-64">
-                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                    <Input
-                      value={studentSearch}
-                      onChange={(e) => setStudentSearch(e.target.value)}
-                      placeholder={t("groups.searchStudents")}
-                      className="pl-9"
+            <div className="relative mt-2 space-y-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                {studentMetaLoading ? (
+                  <>
+                    <div className="h-[68px] animate-pulse rounded-lg bg-slate-100" />
+                    <div className="h-[68px] animate-pulse rounded-lg bg-slate-100" />
+                    <div className="h-[68px] animate-pulse rounded-lg bg-slate-100" />
+                  </>
+                ) : (
+                  <>
+                    <MetricRing
+                      label={t("groups.metric.attendance")}
+                      value={groupPerformance.attendanceAvg}
+                      color="#0ea5e9"
+                      track="#e0f2fe"
                     />
-                  </div>
+                    <MetricRing
+                      label={t("groups.metric.homework")}
+                      value={groupPerformance.homeworkRate}
+                      color="#10b981"
+                      track="#d1fae5"
+                    />
+                    <MetricRing
+                      label={t("groups.metric.conducted")}
+                      value={groupPerformance.conductedRate}
+                      {...conductedLessonStatusColors(groupPerformance.conductedStatus)}
+                      statusLabel={
+                        groupPerformance.conductedStatus
+                          ? t(`groups.metric.conducted.status.${groupPerformance.conductedStatus}`)
+                          : undefined
+                      }
+                      statusTone={conductedLessonStatusTone(groupPerformance.conductedStatus)}
+                    />
+                  </>
                 )}
               </div>
-            </CardHeader>
-            <CardContent>
-              {groupStudents.length === 0 ? (
-                <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-12 text-center">
-                  <div className="rounded-full bg-white p-3 shadow-sm">
-                    <Users className="h-6 w-6 text-slate-400" />
+
+              {!studentMetaLoading ? (
+                <>
+                  <div className="flex justify-center pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setMetricsChartsOpen((v) => !v)}
+                      aria-expanded={metricsChartsOpen}
+                      className={cn(
+                        "inline-flex h-9 min-w-[11.5rem] cursor-pointer items-center justify-center gap-1.5 rounded-full border px-4 text-xs font-medium transition-all duration-200",
+                        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400/40",
+                        metricsChartsOpen
+                          ? "border-slate-300 bg-slate-900 text-white shadow-sm hover:bg-slate-800"
+                          : "border-slate-200/90 bg-white text-slate-700 shadow-sm hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900",
+                      )}
+                    >
+                      {metricsChartsOpen
+                        ? t("groups.metric.charts.collapse")
+                        : t("groups.metric.charts.expand")}
+                      <ChevronDown
+                        className={cn(
+                          "h-3.5 w-3.5 transition-transform duration-300 ease-out",
+                          metricsChartsOpen && "rotate-180",
+                        )}
+                        aria-hidden="true"
+                      />
+                    </button>
                   </div>
-                  <div>
-                    <p className="font-medium text-slate-900">{t("groups.noStudentsYet")}</p>
-                    <p className="mt-1 text-sm text-slate-500">{t("groups.noStudentsHint")}</p>
-                  </div>
-                  <Button
-                    size="sm"
-                    onClick={() => setShowAddStudent(true)}
-                    disabled={availableStudents.length === 0}
-                    className="bg-primary hover:bg-primary/90"
+
+                  <div
+                    className={cn(
+                      "grid transition-all duration-300 ease-out motion-reduce:transition-none",
+                      metricsChartsOpen
+                        ? "grid-rows-[1fr] opacity-100"
+                        : "grid-rows-[0fr] opacity-0",
+                    )}
                   >
-                    <UserPlus className="h-4 w-4 mr-1.5" />
-                    {t("groups.addStudent")}
-                  </Button>
+                    <div className="overflow-hidden">
+                      <div className="mt-1 rounded-xl border border-slate-200/80 bg-gradient-to-b from-slate-50/80 via-white to-white p-3 shadow-sm sm:p-4">
+                        <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+                          <MetricChartBlock
+                            series={attendanceChartSeries}
+                            chartTitle={t("groups.metric.attendance.chartTitle")}
+                            emptyText={t("groups.metric.attendance.empty")}
+                            tooltipKey="groups.metric.attendance.tooltipCount"
+                            color="#0ea5e9"
+                            gradientId="metric-attendance"
+                          />
+                          <MetricChartBlock
+                            series={homeworkChartSeries}
+                            chartTitle={t("groups.metric.homework.chartTitle")}
+                            emptyText={t("groups.metric.homework.empty")}
+                            tooltipKey="groups.metric.homework.tooltipCount"
+                            color="#10b981"
+                            gradientId="metric-homework"
+                          />
+                          <MetricChartBlock
+                            series={conductedChartSeries}
+                            chartTitle={t("groups.metric.conducted.chartTitle")}
+                            emptyText={t("groups.metric.conducted.empty")}
+                            tooltipKey="groups.metric.conducted.tooltipCount"
+                            color="#10b981"
+                            gradientId="metric-conducted"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </>
+              ) : null}
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h2 className="text-base font-semibold tracking-tight text-slate-900">
+                  {t("common.students")}
+                </h2>
+                <p className="mt-0.5 text-sm text-slate-500">
+                  {t("groups.shownOf", {
+                    shown: filteredGroupStudents.length,
+                    total: groupStudents.length,
+                  })}
+                </p>
+              </div>
+              {groupStudents.length > 0 ? (
+                <div className="relative w-full sm:w-64">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <Input
+                    value={studentSearch}
+                    onChange={(e) => setStudentSearch(e.target.value)}
+                    placeholder={t("groups.searchStudents")}
+                    className="border-slate-200/80 bg-white pl-9 shadow-sm"
+                  />
                 </div>
-              ) : studentMetaLoading ? (
-                <TableSkeleton rows={Math.max(groupStudents.length, 4)} columns={7} />
-              ) : filteredGroupStudents.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-8 text-center text-sm text-slate-500">
-                  {t("groups.noSearchMatch")}
+              ) : null}
+            </div>
+
+            {groupStudents.length === 0 ? (
+              <div className="flex flex-col items-center gap-3 rounded-2xl bg-white/70 px-4 py-12 text-center ring-1 ring-inset ring-slate-200/60">
+                <div className="rounded-full bg-slate-50 p-3 shadow-sm ring-1 ring-slate-100">
+                  <Users className="h-6 w-6 text-slate-400" />
                 </div>
-              ) : (
-                <div className="overflow-x-auto rounded-xl border border-slate-200">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="border-b border-slate-200 bg-slate-50/80 text-left text-[11px] uppercase tracking-wider text-slate-500">
-                        <th className="py-3 px-3 font-semibold">{t("groups.colStudent")}</th>
-                        <th className="py-3 px-3 font-semibold">{t("groups.colPhone")}</th>
-                        <th className="py-3 px-3 font-semibold">{t("groups.colMonthlyFee")}</th>
-                        <th className="py-3 px-3 font-semibold">{t("groups.colPayment")}</th>
-                        <th className="py-3 px-3 font-semibold">{t("groups.colAttendance")}</th>
-                        <th className="py-3 px-3 font-semibold">{t("groups.colJoined")}</th>
-                        <th className="py-3 px-3 font-semibold text-right">{t("groups.colAction")}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filteredGroupStudents.map((s) => {
-                        const payment = groupPayments.find(
-                          (p) =>
-                            p.studentId === s.id && periodMonthOf(p) === paymentPeriod,
-                        )
-                        const paymentMeta = payment
-                          ? {
-                              label: t(`groups.payment.${payment.status}`),
-                              cls: PAYMENT_STATUS_META[payment.status].cls,
-                            }
-                          : {
-                              label: t("groups.noInvoice"),
-                              cls: "bg-slate-50 text-slate-400 border border-dashed border-slate-200",
-                            }
-                        const attendance = attendanceByStudent.get(s.id)
-                        return (
+                <div>
+                  <p className="font-medium text-slate-900">{t("groups.noStudentsYet")}</p>
+                  <p className="mt-1 text-sm text-slate-500">{t("groups.noStudentsHint")}</p>
+                </div>
+                <Button
+                  size="sm"
+                  onClick={openAddStudentModal}
+                  disabled={availableStudents.length === 0}
+                  className="bg-primary text-primary-foreground shadow-sm hover:bg-primary/90"
+                >
+                  <UserPlus className="h-4 w-4 mr-1.5" />
+                  {t("groups.addStudent")}
+                </Button>
+              </div>
+            ) : studentMetaLoading ? (
+              <TableSkeleton rows={Math.max(groupStudents.length, 4)} columns={7} />
+            ) : filteredGroupStudents.length === 0 ? (
+              <div className="rounded-2xl bg-white/70 px-4 py-8 text-center text-sm text-slate-500 ring-1 ring-inset ring-slate-200/60">
+                {t("groups.noSearchMatch")}
+              </div>
+            ) : (
+              <div className="max-h-[min(36rem,calc(100dvh-18rem))] overflow-auto rounded-2xl bg-white shadow-sm ring-1 ring-slate-200/70">
+                <table className="w-full text-sm">
+                  <thead className="sticky top-0 z-10 bg-white">
+                    <tr className="border-b border-slate-100 text-left text-[11px] uppercase tracking-wider text-slate-500">
+                      <th className="bg-white px-4 py-3 font-semibold">{t("groups.colStudent")}</th>
+                      <th className="bg-white px-3 py-3 font-semibold">{t("groups.colPhone")}</th>
+                      <th className="bg-white px-3 py-3 font-semibold">{t("groups.colMonthlyFee")}</th>
+                      <th className="bg-white px-3 py-3 font-semibold">{t("groups.colPayment")}</th>
+                      <th className="bg-white px-3 py-3 font-semibold">{t("groups.colAttendance")}</th>
+                      <th className="bg-white px-3 py-3 font-semibold">{t("groups.colJoined")}</th>
+                      <th className="bg-white px-4 py-3 text-right font-semibold">
+                        {t("groups.colAction")}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredGroupStudents.map((s) => {
+                      const payment = groupPayments.find(
+                        (p) =>
+                          p.studentId === s.id && periodMonthOf(p) === paymentPeriod,
+                      )
+                      const paymentMeta = payment
+                        ? {
+                            label: t(`groups.payment.${payment.status}`),
+                            cls: PAYMENT_STATUS_META[payment.status].cls,
+                          }
+                        : {
+                            label: t("groups.noInvoice"),
+                            cls: "bg-slate-50 text-slate-400 ring-1 ring-inset ring-slate-200/70",
+                          }
+                      const attendance = attendanceByStudent.get(s.id)
+                      return (
                         <tr
                           key={s.id}
                           onClick={() => setStudentDetail(s)}
-                          className="cursor-pointer border-b border-slate-100 transition-colors hover:bg-slate-50/80"
+                          className="cursor-pointer border-b border-slate-50 transition-colors last:border-0 hover:bg-slate-50/70"
                         >
-                          <td className="py-3 px-3">
-                            <div className="flex items-center gap-3 min-w-0">
+                          <td className="px-4 py-3">
+                            <div className="flex min-w-0 items-center gap-3">
                               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-primary to-blue-600 text-xs font-bold text-white">
                                 {initials(s.name)}
                               </div>
@@ -747,7 +1256,7 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
                               </div>
                             </div>
                           </td>
-                          <td className="py-3 px-3 text-slate-600 tabular-nums">
+                          <td className="px-3 py-3 tabular-nums text-slate-600">
                             {s.phone ? (
                               <span className="inline-flex items-center gap-1">
                                 <Phone className="h-3 w-3 text-slate-400" />
@@ -757,10 +1266,10 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
                               "—"
                             )}
                           </td>
-                          <td className="py-3 px-3 tabular-nums text-slate-700">
+                          <td className="px-3 py-3 tabular-nums text-slate-700">
                             {formatMoney(s.monthlyFee ?? selectedGroup.monthlyFee ?? 0)}
                           </td>
-                          <td className="py-3 px-3">
+                          <td className="px-3 py-3">
                             <span
                               className={cn(
                                 "inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium",
@@ -770,11 +1279,11 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
                               {paymentMeta.label}
                             </span>
                           </td>
-                          <td className="py-3 px-3">
+                          <td className="px-3 py-3">
                             {attendance?.rate != null ? (
                               <span
                                 className={cn(
-                                  "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums",
+                                  "inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums",
                                   attendanceRateBadgeCls(attendance.rate),
                                 )}
                                 title={t("groups.attendanceTitle", {
@@ -788,69 +1297,224 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
                               <span className="text-xs text-slate-400">—</span>
                             )}
                           </td>
-                          <td className="py-3 px-3 text-slate-600">
+                          <td className="px-3 py-3 text-slate-600">
                             {new Date(s.groupJoinedAt ?? s.joinedAt).toLocaleDateString()}
                           </td>
                           <td
-                            className="py-3 px-3 text-right"
+                            className="px-4 py-3 text-right"
                             onClick={(e) => e.stopPropagation()}
                           >
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => handleRemoveStudent(s.id)}
-                              loading={removingId === s.id}
-                              className="text-slate-400 hover:text-rose-600"
-                              aria-label={t("groups.removeAria", { name: s.name })}
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </Button>
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-8 w-8 p-0 text-slate-500 hover:text-slate-900"
+                                  aria-label={t("groups.actionsAria", { name: s.name })}
+                                  disabled={removingId === s.id}
+                                >
+                                  <EllipsisVertical className="h-4 w-4" />
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end" className="w-56">
+                                <DropdownMenuItem onClick={() => setStudentDetail(s)}>
+                                  <UserRound className="h-4 w-4" />
+                                  {t("groups.viewStudent")}
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  disabled={!canTransferStudents}
+                                  onClick={() => openTransferStudent(s)}
+                                >
+                                  <ArrowRightLeft className="h-4 w-4" />
+                                  {t("groups.transferStudent")}
+                                </DropdownMenuItem>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem
+                                  variant="destructive"
+                                  disabled={removingId === s.id}
+                                  onClick={() => void handleRemoveStudent(s.id)}
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                  {t("groups.removeFromGroup")}
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
                           </td>
                         </tr>
-                        )
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          <GroupAttendancePanel
-            group={selectedGroup}
-            lessonWeekdays={selectedGroup.lessonWeekdays ?? []}
-            students={groupStudents}
-            scheduleRevision={attendanceScheduleRevision}
-            onLessonsChanged={loadStudentMeta}
-            onGroupScheduleChanged={async (updated) => {
-              if (updated) patchGroup(updated)
-              setAttendanceScheduleRevision((n) => n + 1)
-              await refreshGroups(true)
-              await loadStudentMeta(updated ?? selectedGroup)
-            }}
-          />
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
         </div>
 
-        <Dialog open={showAddStudent} onOpenChange={setShowAddStudent}>
+        <Dialog
+          open={Boolean(transferStudent)}
+          onOpenChange={(open) => {
+            if (!open) {
+              setTransferStudent(null)
+              setTransferTargetGroupId("")
+            }
+          }}
+        >
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>{t("groups.transferTitle")}</DialogTitle>
+              <DialogDescription>
+                {t("groups.transferDesc", { name: transferStudent?.name ?? "" })}
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-2">
+              <Label>{t("groups.transferTarget")}</Label>
+              <Select
+                value={transferTargetGroupId || undefined}
+                onValueChange={setTransferTargetGroupId}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder={t("groups.transferTargetPlaceholder")} />
+                </SelectTrigger>
+                <SelectContent>
+                  {manageableGroups
+                    .filter((g) => g.id !== selectedGroup.id)
+                    .map((g) => (
+                      <SelectItem key={g.id} value={g.id}>
+                        {g.name}
+                      </SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <DialogFooter>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setTransferStudent(null)
+                  setTransferTargetGroupId("")
+                }}
+              >
+                {t("common.cancel")}
+              </Button>
+              <Button
+                onClick={() => void handleTransferStudent()}
+                loading={transferring}
+                disabled={!transferTargetGroupId}
+              >
+                {t("groups.transferConfirm")}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        <Dialog
+          open={showAddStudent}
+          onOpenChange={(open) => {
+            setShowAddStudent(open)
+            if (!open) {
+              setStudentToAdd("")
+              setAddStudentQuery("")
+              setAddStudentPickerOpen(false)
+            }
+          }}
+        >
           <DialogContent>
             <DialogHeader>
               <DialogTitle>{t("groups.addStudentTitle")}</DialogTitle>
               <DialogDescription>{t("groups.addStudentDesc")}</DialogDescription>
             </DialogHeader>
-            <Select value={studentToAdd} onValueChange={setStudentToAdd}>
-              <SelectTrigger>
-                <SelectValue placeholder={t("groups.chooseStudent")} />
-              </SelectTrigger>
-              <SelectContent>
-                {availableStudents.map((s) => (
-                  <SelectItem key={s.id} value={s.id}>
-                    {s.name} — {s.email}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <div className="space-y-1.5">
+              <Label htmlFor="add-student-query">{t("groups.chooseStudent")}</Label>
+              <Input
+                id="add-student-query"
+                value={addStudentQuery}
+                autoComplete="off"
+                autoFocus
+                placeholder={t("groups.addStudentPlaceholder")}
+                aria-expanded={addStudentPickerOpen}
+                aria-controls="add-student-options"
+                role="combobox"
+                onChange={(e) => {
+                  const value = e.target.value
+                  setAddStudentQuery(value)
+                  const selected = studentToAdd ? availableStudentById.get(studentToAdd) : undefined
+                  if (!selected || selected.name !== value) {
+                    setStudentToAdd("")
+                  }
+                  startTransition(() => setAddStudentPickerOpen(true))
+                }}
+                onFocus={() => setAddStudentPickerOpen(true)}
+                onClick={() => setAddStudentPickerOpen(true)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    setAddStudentPickerOpen(false)
+                    return
+                  }
+                  if (e.key === "Enter") {
+                    e.preventDefault()
+                    if (filteredAvailableStudents.length === 1) {
+                      selectStudentToAdd(filteredAvailableStudents[0])
+                    }
+                  }
+                }}
+              />
+              {addStudentPickerOpen ? (
+                <div
+                  id="add-student-options"
+                  className="max-h-60 overflow-y-auto rounded-xl bg-white py-1 shadow-sm ring-1 ring-slate-200/80"
+                >
+                  {filteredAvailableStudents.length === 0 ? (
+                    <p className="px-3 py-6 text-center text-sm text-slate-500">
+                      {t("groups.noSearchMatch")}
+                    </p>
+                  ) : (
+                    <ul role="listbox" aria-label={t("groups.chooseStudent")}>
+                      {filteredAvailableStudents.map((s) => {
+                        const groupName = s.groupId ? groupNameById.get(s.groupId) : null
+                        const selected = studentToAdd === s.id
+                        return (
+                          <li key={s.id}>
+                            <button
+                              type="button"
+                              role="option"
+                              aria-selected={selected}
+                              className={cn(
+                                "flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-sm transition-colors hover:bg-slate-50",
+                                selected && "bg-slate-50",
+                              )}
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() => selectStudentToAdd(s)}
+                            >
+                              <span className="min-w-0 flex-1 truncate">
+                                <span className="font-medium text-slate-900">{s.name}</span>
+                                <span className="ml-2 text-xs text-slate-500">
+                                  {s.login}
+                                  {groupName ? ` · ${groupName}` : ""}
+                                </span>
+                              </span>
+                              <Check
+                                className={cn(
+                                  "h-4 w-4 shrink-0 text-slate-700",
+                                  selected ? "opacity-100" : "opacity-0",
+                                )}
+                                aria-hidden="true"
+                              />
+                            </button>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  )}
+                </div>
+              ) : null}
+            </div>
             <DialogFooter className="flex-row justify-end gap-2 sm:space-x-0">
-              <Button onClick={handleAddStudentToGroup} loading={addingStudent} disabled={!studentToAdd} className="bg-primary hover:bg-primary/90">
+              <Button
+                onClick={handleAddStudentToGroup}
+                loading={addingStudent}
+                disabled={!studentToAdd}
+                className="bg-primary hover:bg-primary/90"
+              >
                 {t("common.add")}
               </Button>
               <Button variant="outline" onClick={() => setShowAddStudent(false)}>
@@ -864,6 +1528,18 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
           student={studentDetail}
           open={!!studentDetail}
           onOpenChange={(open) => !open && setStudentDetail(null)}
+        />
+
+        <TeacherDetailModal
+          teacher={teacherDetail}
+          open={!!teacherDetail || teacherDetailLoading}
+          loading={teacherDetailLoading}
+          onOpenChange={(open) => {
+            if (!open) {
+              setTeacherDetail(null)
+              setTeacherDetailLoading(false)
+            }
+          }}
         />
 
         <Dialog open={showEdit} onOpenChange={setShowEdit}>
@@ -1007,34 +1683,36 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
   // ----- Groups list -----
   return (
     <>
-      <Card>
-        <CardHeader>
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <CardTitle>{t("common.groups")}</CardTitle>
-              <CardDescription>{t("groups.count", { n: manageableGroups.length })}</CardDescription>
-            </div>
-            {canCreate && (
-              <Button onClick={openCreateDialog} className="bg-primary hover:bg-primary/90">
-                <Plus className="h-4 w-4 mr-1.5" />
-                {t("groups.new")}
-              </Button>
-            )}
+      <div className="space-y-5">
+        {canCreate ? (
+          <div className="flex justify-end">
+            <Button
+              onClick={openCreateDialog}
+              className="bg-primary text-primary-foreground shadow-sm hover:bg-primary/90"
+            >
+              <Plus className="h-4 w-4 mr-1.5" />
+              {t("groups.new")}
+            </Button>
           </div>
-        </CardHeader>
-        <CardContent>
-          {!ready && groups.length === 0 ? (
-            <CardGridSkeleton count={4} columns={2} />
-          ) : manageableGroups.length === 0 ? (
-            <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-12 text-center">
-              <div className="rounded-full bg-white p-3 shadow-sm">
-                <Users className="h-6 w-6 text-slate-400" />
-              </div>
-              <p className="font-medium text-slate-900">{t("groups.emptyTitle")}</p>
-              <p className="text-sm text-slate-500">{t("groups.emptyHint")}</p>
+        ) : null}
+
+        {!ready && groups.length === 0 ? (
+          <CardGridSkeleton count={6} columns={3} />
+        ) : manageableGroups.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 rounded-2xl bg-slate-50/80 px-4 py-14 text-center ring-1 ring-inset ring-slate-200/60">
+            <div className="rounded-full bg-white p-3 shadow-sm ring-1 ring-slate-100">
+              <Users className="h-6 w-6 text-slate-400" />
             </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <p className="font-medium text-slate-900">{t("groups.emptyTitle")}</p>
+            <p className="text-sm text-slate-500">{t("groups.emptyHint")}</p>
+          </div>
+        ) : (
+          <div className="relative">
+            <div
+              aria-hidden
+              className="pointer-events-none absolute inset-0 -mx-1 -my-1 rounded-[1.75rem] bg-gradient-to-b from-slate-50/90 via-slate-50/40 to-transparent"
+            />
+            <div className="relative grid grid-cols-1 gap-4 md:grid-cols-3">
               {manageableGroups.map((g) => {
                 const memberCount = groupMemberCount(students, g.id)
                 const summary = summaryFor(g.id)
@@ -1045,8 +1723,8 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
                     type="button"
                     onClick={() => openGroup(g.id)}
                     className={cn(
-                      "group relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-5 text-left transition-all",
-                      "hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2",
+                      "group relative overflow-hidden rounded-2xl border border-slate-200/80 bg-white/90 p-5 text-left shadow-sm backdrop-blur-[2px] transition-all duration-200",
+                      "hover:-translate-y-0.5 hover:border-slate-200 hover:bg-white hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2",
                     )}
                   >
                     <span
@@ -1062,7 +1740,7 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
                           </p>
                           {showTeacherPicker && g.teacherId ? (
                             <p className="mt-1 text-xs text-slate-500">
-                              {t("groups.teacherLabel")} {teacherNameById.get(g.teacherId) ?? "—"}
+                              {t("groups.teacherLabel")} {teacherLabel(g)}
                             </p>
                           ) : null}
                         </div>
@@ -1099,9 +1777,9 @@ export default function GroupsManager({ canCreate = true, onChanged }: GroupsMan
                 )
               })}
             </div>
-          )}
-        </CardContent>
-      </Card>
+          </div>
+        )}
+      </div>
 
       <Dialog
         open={showCreate}
@@ -1356,12 +2034,160 @@ function StatChip({
   cls: string
 }) {
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-3">
-      <div className={cn("inline-flex h-7 w-7 items-center justify-center rounded-lg", cls)}>
+    <div className="flex items-center gap-2.5 rounded-lg border border-slate-200/80 bg-white/90 px-2.5 py-2">
+      <div className={cn("inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md", cls)}>
         <Icon className="h-3.5 w-3.5" />
       </div>
-      <p className="mt-2 text-lg font-bold tabular-nums text-slate-900">{value}</p>
-      <p className="text-[11px] uppercase tracking-wider text-slate-500">{label}</p>
+      <div className="min-w-0">
+        <p className="truncate text-sm font-bold tabular-nums leading-tight text-slate-900">{value}</p>
+        <p className="truncate text-[10px] uppercase tracking-wider text-slate-500">{label}</p>
+      </div>
+    </div>
+  )
+}
+
+type MetricChartPoint = {
+  key: string
+  label: string
+  value: number
+  capacity: number
+  detail?: string
+}
+
+const MONTH_SHORT: Record<"uz" | "ru" | "en", string[]> = {
+  uz: ["Yan", "Fev", "Mar", "Apr", "May", "Iyn", "Iyl", "Avg", "Sen", "Okt", "Noy", "Dek"],
+  ru: ["янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"],
+  en: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+}
+
+function monthShortName(monthIndex: number, locale: string): string {
+  const key = locale === "uz" || locale === "ru" ? locale : "en"
+  return MONTH_SHORT[key][monthIndex] ?? String(monthIndex + 1)
+}
+
+function shortDateLabel(date: string, locale: string): string {
+  const [y, m, d] = date.split("-").map(Number)
+  if (!y || !m || !d) return date
+  return `${d} ${monthShortName(m - 1, locale)}`
+}
+
+function shortMonthLabel(monthKey: string, locale: string): string {
+  const [y, m] = monthKey.split("-").map(Number)
+  if (!y || !m) return monthKey
+  const yy = String(y).slice(-2)
+  return `${monthShortName(m - 1, locale)} '${yy}`
+}
+
+function MetricChartBlock({
+  series,
+  chartTitle,
+  emptyText,
+  tooltipKey,
+  color,
+  gradientId,
+}: {
+  series: MetricChartPoint[]
+  chartTitle: string
+  emptyText: string
+  tooltipKey: string
+  color: string
+  gradientId: string
+}) {
+  const { t } = useI18n()
+  const hasChart = series.length > 0
+  const yMax = Math.max(1, ...series.map((p) => Math.max(p.value, p.capacity)))
+
+  return (
+    <div className="min-w-0">
+      <p className="mb-2 text-xs font-semibold text-slate-700">{chartTitle}</p>
+      {!hasChart ? (
+        <div className="flex h-44 items-center justify-center rounded-lg border border-dashed border-slate-200 bg-white/80 px-3 text-center text-xs text-slate-500">
+          {emptyText}
+        </div>
+      ) : (
+        <div className="h-48 w-full sm:h-52">
+          <ResponsiveContainer width="100%" height="100%">
+            <AreaChart data={series} margin={{ top: 10, right: 8, left: 4, bottom: 4 }}>
+              <defs>
+                <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor={color} stopOpacity={0.28} />
+                  <stop offset="100%" stopColor={color} stopOpacity={0.02} />
+                </linearGradient>
+              </defs>
+              <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+              <XAxis
+                dataKey="label"
+                tick={{ fontSize: 10, fill: "#64748b" }}
+                tickLine={false}
+                axisLine={{ stroke: "#e2e8f0" }}
+                interval="preserveStartEnd"
+                minTickGap={20}
+              />
+              <YAxis
+                domain={[0, yMax]}
+                allowDecimals={false}
+                tick={{ fontSize: 10, fill: "#64748b" }}
+                tickLine={false}
+                axisLine={false}
+                width={28}
+                tickCount={Math.min(yMax + 1, 6)}
+              />
+              <Tooltip
+                cursor={{ stroke: color, strokeOpacity: 0.25, strokeWidth: 1 }}
+                content={({ active, payload }) => {
+                  if (!active || !payload?.length) return null
+                  const point = payload[0]?.payload as MetricChartPoint | undefined
+                  if (!point) return null
+                  return (
+                    <div className="rounded-xl border border-slate-200 bg-white px-3 py-2 shadow-md shadow-slate-200/50">
+                      <p className="text-xs font-semibold text-slate-800">{point.label}</p>
+                      {point.detail ? (
+                        <p className="mt-0.5 max-w-[180px] truncate text-[11px] text-slate-500">
+                          {point.detail}
+                        </p>
+                      ) : null}
+                      <p className="mt-1.5 text-xs font-medium tabular-nums text-slate-700">
+                        {t(tooltipKey, {
+                          value: point.value,
+                          capacity: point.capacity,
+                        })}
+                      </p>
+                    </div>
+                  )
+                }}
+              />
+              <Line
+                type="monotone"
+                dataKey="capacity"
+                stroke="#94a3b8"
+                strokeDasharray="5 4"
+                strokeWidth={1.5}
+                dot={false}
+                activeDot={false}
+                isAnimationActive={false}
+                legendType="none"
+              />
+              <Area
+                type="monotone"
+                dataKey="value"
+                stroke={color}
+                strokeWidth={2.25}
+                fill={`url(#${gradientId})`}
+                dot={{
+                  r: series.length <= 10 ? 3.5 : 0,
+                  fill: color,
+                  stroke: "#fff",
+                  strokeWidth: 1.5,
+                }}
+                activeDot={{ r: 5, fill: color, stroke: "#fff", strokeWidth: 2 }}
+                isAnimationActive
+                animationDuration={450}
+                animationEasing="ease-out"
+              />
+            </AreaChart>
+          </ResponsiveContainer>
+        </div>
+      )}
     </div>
   )
 }

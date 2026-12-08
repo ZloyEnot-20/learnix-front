@@ -16,10 +16,13 @@ import {
   getGroups,
   getStudents,
   getHomeworkCount,
+  getAlertsUnreadCount,
   onAdminCacheInvalidate,
   peekGroups,
   peekStudents,
   peekHomeworkCount,
+  peekAlertsUnreadCount,
+  writeAlertsUnreadCount,
 } from "./admin-cache"
 import {
   getExercises,
@@ -29,17 +32,22 @@ import {
   peekTopicsMeta,
 } from "./exercises-cache"
 
-export type AdminListKey = "students" | "groups" | "homeworkCount"
+export type AdminListKey = "students" | "groups" | "homeworkCount" | "alertsUnread"
 
 interface AdminDataContextValue {
   students: Student[]
   groups: Group[]
   /** Number of homework assignments — for the nav badge. */
   homeworkCount: number
+  /** Unread admin notification count — for the nav badge. */
+  alertsUnread: number
   /** True after the initial load attempt has finished. */
   ready: boolean
   refreshStudents: (force?: boolean) => Promise<Student[]>
   refreshGroups: (force?: boolean) => Promise<Group[]>
+  refreshAlertsUnread: (force?: boolean) => Promise<number>
+  /** Optimistic nav badge update after mark-read in the notifications feed. */
+  setAlertsUnread: (count: number) => void
   /** Merge a single group after PATCH so schedule fields update immediately in open views. */
   patchGroup: (group: Group) => void
   /** Merge a single student after group membership changes. */
@@ -66,6 +74,13 @@ export function AdminDataProvider({ children }: { children: ReactNode }) {
   const [homeworkCount, setHomeworkCount] = useState<number>(
     () => peekHomeworkCount() ?? 0,
   )
+  const [alertsUnread, setAlertsUnreadState] = useState<number>(
+    () => peekAlertsUnreadCount() ?? 0,
+  )
+  const setAlertsUnread = useCallback((count: number) => {
+    writeAlertsUnreadCount(count)
+    setAlertsUnreadState(count)
+  }, [])
   const [exercises, setExercises] = useState<GrammarExercise[]>(
     () => peekExercises() ?? [],
   )
@@ -108,6 +123,16 @@ export function AdminDataProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
+  const refreshAlertsUnread = useCallback(async (force = false) => {
+    try {
+      const count = await getAlertsUnreadCount(force)
+      setAlertsUnreadState(count)
+      return count
+    } catch {
+      return peekAlertsUnreadCount() ?? 0
+    }
+  }, [])
+
   const ensureExercisesCatalog = useCallback(async (force = false) => {
     const [ex, metas] = await Promise.all([getExercises(force), getTopicsMeta(force)])
     setExercises(ex)
@@ -122,10 +147,11 @@ export function AdminDataProvider({ children }: { children: ReactNode }) {
       if (keys.includes("students")) tasks.push(refreshStudents(force))
       if (keys.includes("groups")) tasks.push(refreshGroups(force))
       if (keys.includes("homeworkCount")) tasks.push(refreshHomeworkCount(force))
+      if (keys.includes("alertsUnread")) tasks.push(refreshAlertsUnread(force))
       await Promise.all(tasks)
       setReady(true)
     },
-    [refreshStudents, refreshGroups, refreshHomeworkCount],
+    [refreshStudents, refreshGroups, refreshHomeworkCount, refreshAlertsUnread],
   )
 
   const refreshAll = useCallback(
@@ -134,11 +160,12 @@ export function AdminDataProvider({ children }: { children: ReactNode }) {
         refreshStudents(force),
         refreshGroups(force),
         refreshHomeworkCount(force),
+        refreshAlertsUnread(force),
       ])
       setReady(true)
       return { students: s, groups: g }
     },
-    [refreshStudents, refreshGroups, refreshHomeworkCount],
+    [refreshStudents, refreshGroups, refreshHomeworkCount, refreshAlertsUnread],
   )
 
   // Drop legacy sessionStorage cache from older builds.
@@ -162,8 +189,15 @@ export function AdminDataProvider({ children }: { children: ReactNode }) {
       else if (key === "groups")
         void Promise.all([refreshGroups(true), refreshStudents(true)])
       else if (key === "homework-count") void refreshHomeworkCount(true)
+      else if (key === "alerts-unread") void refreshAlertsUnread(true)
     })
-  }, [refreshAll, refreshStudents, refreshGroups, refreshHomeworkCount])
+  }, [
+    refreshAll,
+    refreshStudents,
+    refreshGroups,
+    refreshHomeworkCount,
+    refreshAlertsUnread,
+  ])
 
   // After manage-content uploads, refetch catalogue for all open sections.
   useEffect(() => {
@@ -177,9 +211,12 @@ export function AdminDataProvider({ children }: { children: ReactNode }) {
       students,
       groups,
       homeworkCount,
+      alertsUnread,
       ready,
       refreshStudents,
       refreshGroups,
+      refreshAlertsUnread,
+      setAlertsUnread,
       patchGroup,
       patchStudent,
       ensureLists,
@@ -193,9 +230,12 @@ export function AdminDataProvider({ children }: { children: ReactNode }) {
       students,
       groups,
       homeworkCount,
+      alertsUnread,
       ready,
       refreshStudents,
       refreshGroups,
+      refreshAlertsUnread,
+      setAlertsUnread,
       patchGroup,
       patchStudent,
       ensureLists,

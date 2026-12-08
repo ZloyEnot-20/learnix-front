@@ -14,7 +14,7 @@ import {
   scheduledLessonSlotsInMonth,
   todayDateString,
   upcomingScheduledLessons,
-  weekdayFullLabel,
+  weekdayFullKey,
   weekdayFromDate,
   type ScheduledLessonSlot,
 } from "@/lib/lesson-schedule"
@@ -395,6 +395,11 @@ export function TeacherLessonsCalendar({ groups, students, onOpenGroups }: Props
                                 {slot.groupName}
                               </p>
                               <p className="text-xs text-slate-500">{lesson.cancelReason}</p>
+                              {lesson.cancelFault ? (
+                                <p className="text-[11px] text-slate-400">
+                                  {t(`attendance.cancelFault.${lesson.cancelFault}`)}
+                                </p>
+                              ) : null}
                             </div>
                             <Badge variant="secondary" className="shrink-0 bg-rose-50 text-rose-700">
                               {t("lessons.cal.canceled")}
@@ -426,7 +431,7 @@ export function TeacherLessonsCalendar({ groups, students, onOpenGroups }: Props
                         <p className="text-xs text-slate-500">
                           {slot.date === today
                             ? t("common.today")
-                            : `${weekdayFullLabel(weekdayFromDate(slot.date))}, ${formatShortDate(slot.date)}`}
+                            : `${t(weekdayFullKey(weekdayFromDate(slot.date)))}, ${formatShortDate(slot.date)}`}
                         </p>
                       </div>
                       <span className="shrink-0 text-xs tabular-nums text-slate-600">

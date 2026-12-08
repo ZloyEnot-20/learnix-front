@@ -6,7 +6,8 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { cn } from "@/lib/utils"
 import { useI18n } from "@/lib/i18n/i18n-provider"
 
-const MONTH_KEYS = [
+/** i18n keys — avoid Intl `uz-UZ` which falls back to "M11"/"M12". */
+export const MONTH_KEYS = [
   "date.month.jan",
   "date.month.feb",
   "date.month.mar",
@@ -50,20 +51,16 @@ export function shiftMonth(value: string, delta: number): string {
 
 /** Branded month selector: a trigger button + popover with a year stepper and month grid. */
 export function MonthPicker({ value, onChange, className, showArrows = false, ...rest }: MonthPickerProps) {
-  const { t, locale } = useI18n()
+  const { t } = useI18n()
   const [open, setOpen] = useState(false)
   const parsed = parseValue(value)
   const now = new Date()
   const [viewYear, setViewYear] = useState(parsed?.year ?? now.getFullYear())
-  const tag = locale === "uz" ? "uz-UZ" : locale === "ru" ? "ru-RU" : "en-US"
 
   const label = useMemo(() => {
     if (!parsed) return t("common.selectMonth")
-    return new Date(parsed.year, parsed.month, 1).toLocaleDateString(tag, {
-      month: "long",
-      year: "numeric",
-    })
-  }, [parsed, t, tag])
+    return `${t(MONTH_KEYS[parsed.month])} ${parsed.year}`
+  }, [parsed, t])
 
   const select = (month: number) => {
     onChange(toValue(viewYear, month))

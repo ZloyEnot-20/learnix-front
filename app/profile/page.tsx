@@ -49,7 +49,11 @@ import { TestResultsModal } from "@/components/test-results-modal"
 import { studentsApi, testResultsApi } from "@/lib/api"
 import StudentStatsPanel from "@/components/student/student-stats-panel"
 import { cn } from "@/lib/utils"
-import { formatLessonSchedule, type LessonSchedule } from "@/lib/lesson-schedule"
+import {
+  formatLessonSchedule,
+  weekdayShortKey,
+  type LessonSchedule,
+} from "@/lib/lesson-schedule"
 import { useI18n } from "@/lib/i18n/i18n-provider"
 
 const TEST_COLORS = {
@@ -224,7 +228,7 @@ export default function ProfilePage() {
                     {lessonSchedule && (
                       <span className="inline-flex max-w-full items-center gap-1.5">
                         <Clock className="h-3.5 w-3.5 shrink-0" />
-                        {formatLessonSchedule(lessonSchedule)}
+                        {formatLessonSchedule(lessonSchedule, (day) => t(weekdayShortKey(day)))}
                       </span>
                     )}
                     <span className="inline-flex max-w-full items-center gap-1.5">

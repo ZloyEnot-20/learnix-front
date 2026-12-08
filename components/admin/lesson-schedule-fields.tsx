@@ -3,7 +3,12 @@
 import { Label } from "@/components/ui/label"
 import { Input } from "@/components/ui/input"
 import { cn } from "@/lib/utils"
-import { normalizeTimeInput, WEEKDAY_BADGE_CLASSES, WEEKDAY_OPTIONS } from "@/lib/lesson-schedule"
+import {
+  normalizeTimeInput,
+  WEEKDAY_BADGE_CLASSES,
+  WEEKDAY_OPTIONS,
+  weekdayShortKey,
+} from "@/lib/lesson-schedule"
 import { useI18n } from "@/lib/i18n/i18n-provider"
 
 export interface LessonScheduleFormValues {
@@ -20,10 +25,7 @@ interface LessonScheduleFieldsProps {
 
 export function LessonScheduleFields({ value, onChange, idPrefix = "schedule" }: LessonScheduleFieldsProps) {
   const { t } = useI18n()
-  const weekdayLabel = (day: number) => {
-    const keys = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const
-    return t(`attendance.weekday.${keys[day] ?? "sun"}`)
-  }
+  const weekdayLabel = (day: number) => t(weekdayShortKey(day))
   const toggleDay = (day: number) => {
     const next = value.lessonWeekdays.includes(day)
       ? value.lessonWeekdays.filter((d) => d !== day)

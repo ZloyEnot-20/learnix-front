@@ -23,7 +23,6 @@ import OverviewDashboard from "@/components/admin/overview-dashboard"
 import { useI18n } from "@/lib/i18n/i18n-provider"
 import AdminUsersSection from "@/components/admin/admin-users-section"
 import AdminTeachersSection from "@/components/admin/admin-teachers-section"
-import LeadsBoard from "@/components/admin/leads-board"
 import AdminHomeworkReviewSection from "@/components/admin/admin-homework-review-section"
 import AdminPushNotificationsSection from "@/components/admin/admin-push-notifications-section"
 import AdminAlertsSection from "@/components/admin/admin-alerts-section"
@@ -32,7 +31,6 @@ import { invalidateHomeworkCount } from "@/lib/admin-cache"
 import { useAdminData, type AdminListKey } from "@/lib/admin-data-context"
 import { Card, CardContent } from "@/components/ui/card"
 import { canAccessSection } from "@/lib/rbac"
-import { subjectsApi } from "@/lib/api"
 import { sectionFromPath } from "@/components/admin/admin-chrome"
 
 const SECTION_LIST_NEEDS: Record<string, AdminListKey[]> = {
@@ -53,7 +51,6 @@ const SECTION_LIST_NEEDS: Record<string, AdminListKey[]> = {
 }
 
 const SECTIONS_NEED_EXERCISES = new Set(["homework", "exercises", "homework-review"])
-const ENGLISH_ONLY_SECTIONS = new Set(["entry", "exercises", "tests", "control", "lessons", "stats"])
 
 function ProgressTestSoon() {
   const { t } = useI18n()
@@ -135,7 +132,7 @@ function LiveLessonsSoon() {
 
 export default function AdminSectionPage() {
   const { user } = useAuth()
-  const { t } = useI18n()
+  const { t, localizePath } = useI18n()
   const { ensureLists, ensureExercisesCatalog } = useAdminData()
   const router = useRouter()
   const pathname = usePathname()
@@ -148,27 +145,17 @@ export default function AdminSectionPage() {
   }
   const activeTab = sectionFromPath(pathname, sectionAccess)
   const [refreshKey, setRefreshKey] = useState(0)
-  const [hasEnglishGroups, setHasEnglishGroups] = useState(true)
 
   const selectTab = (id: string) =>
-    router.push(id === "dashboard" ? "/admin" : `/admin/${id}`, { scroll: false })
-
-  useEffect(() => {
-    let cancelled = false
-    subjectsApi
-      .meta()
-      .then((meta) => {
-        if (!cancelled) setHasEnglishGroups(meta.hasEnglishGroups)
-      })
-      .catch(() => {})
-    return () => {
-      cancelled = true
-    }
-  }, [])
+    router.push(
+      localizePath(id === "dashboard" ? "/admin" : `/admin/${id}`),
+      { scroll: false },
+    )
 
   useEffect(() => {
     const keys = SECTION_LIST_NEEDS[activeTab]
-    if (keys?.length) void ensureLists(keys, activeTab === "groups")
+    // Use cache/TTL — do not force-refresh on every Groups tab entry (rate-limit storm).
+    if (keys?.length) void ensureLists(keys)
     if (SECTIONS_NEED_EXERCISES.has(activeTab)) void ensureExercisesCatalog()
   }, [activeTab, ensureLists, ensureExercisesCatalog])
 
@@ -180,10 +167,7 @@ export default function AdminSectionPage() {
 
   if (!user) return null
 
-  const allowSection = (id: string) => {
-    if (!hasEnglishGroups && ENGLISH_ONLY_SECTIONS.has(id)) return false
-    return canAccessSection(id, sectionAccess)
-  }
+  const allowSection = (id: string) => canAccessSection(id, sectionAccess)
 
   if (!allowSection(activeTab)) {
     return (
@@ -208,8 +192,7 @@ export default function AdminSectionPage() {
       )}
 
       {activeTab === "users" && orgAdmin && <AdminUsersSection onChanged={bump} />}
-      {activeTab === "teachers" && <AdminTeachersSection onSelectTab={selectTab} />}
-      {activeTab === "leads" && <LeadsBoard />}
+      {activeTab === "teachers" && <AdminTeachersSection />}
       {activeTab === "homework-review" && <AdminHomeworkReviewSection onChanged={bump} />}
       {activeTab === "notifications" && orgAdmin && <AdminPushNotificationsSection />}
       {activeTab === "alerts" && orgAdmin && <AdminAlertsSection />}

@@ -14,6 +14,32 @@ const nextConfig = {
     unoptimized: true,
   },
   devIndicators: false,
+  transpilePackages: [
+    "tamagui",
+    "@tamagui/core",
+    "@tamagui/config",
+    "@tamagui/toast",
+    "@tamagui/stacks",
+    "@tamagui/text",
+    "@tamagui/portal",
+    "@tamagui/button",
+    "@tamagui/helpers-tamagui",
+    "react-native-web",
+  ],
+  webpack: (config) => {
+    config.resolve.alias = {
+      ...(config.resolve.alias ?? {}),
+      "react-native$": "react-native-web",
+    }
+    config.resolve.extensions = [
+      ".web.js",
+      ".web.jsx",
+      ".web.ts",
+      ".web.tsx",
+      ...config.resolve.extensions,
+    ]
+    return config
+  },
   async rewrites() {
     return [
       {

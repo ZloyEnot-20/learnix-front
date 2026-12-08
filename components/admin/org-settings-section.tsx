@@ -17,6 +17,8 @@ import {
   XCircle,
   CalendarClock,
   Wallet,
+  Target,
+  AlertTriangle,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useI18n } from "@/lib/i18n/i18n-provider"
@@ -105,6 +107,8 @@ export default function OrgSettingsSection() {
   const [failHomeworkOnAppExit, setFailHomeworkOnAppExit] = useState(true)
   const [billingDueDay, setBillingDueDay] = useState(5)
   const [prorateInvoices, setProrateInvoices] = useState(false)
+  const [conductedTarget, setConductedTarget] = useState(90)
+  const [conductedCritical, setConductedCritical] = useState(80)
   const [speechWorking, setSpeechWorking] = useState<boolean | null>(null)
   const [loading, setLoading] = useState(true)
   const [savingKey, setSavingKey] = useState<
@@ -113,6 +117,8 @@ export default function OrgSettingsSection() {
     | "failHomeworkOnAppExit"
     | "billingDueDay"
     | "prorateInvoices"
+    | "conductedLessonsTarget"
+    | "conductedLessonsCritical"
     | null
   >(null)
   const [error, setError] = useState<string | null>(null)
@@ -129,6 +135,8 @@ export default function OrgSettingsSection() {
       setFailHomeworkOnAppExit(settings.failHomeworkOnAppExit !== false)
       setBillingDueDay(settings.billingDueDay ?? 5)
       setProrateInvoices(settings.prorateInvoices === true)
+      setConductedTarget(settings.conductedLessonsTarget ?? 90)
+      setConductedCritical(settings.conductedLessonsCritical ?? 80)
       setSpeechWorking(
         speechStatus ? Boolean(speechStatus.online && speechStatus.loaded) : false,
       )
@@ -150,11 +158,7 @@ export default function OrgSettingsSection() {
     setError(null)
     try {
       const updated = await orgApi.updateSettings({ allowScreenshots: checked })
-      setAllowScreenshots(updated.allowScreenshots === true)
-      setEntryTestAutocomplete(updated.entryTestAutocomplete === true)
-      setFailHomeworkOnAppExit(updated.failHomeworkOnAppExit !== false)
-      setBillingDueDay(updated.billingDueDay ?? 5)
-      setProrateInvoices(updated.prorateInvoices === true)
+      applySettings(updated)
     } catch {
       setAllowScreenshots(previous)
       setError(t("settings.error.save"))
@@ -169,6 +173,8 @@ export default function OrgSettingsSection() {
     setFailHomeworkOnAppExit(updated.failHomeworkOnAppExit !== false)
     setBillingDueDay(updated.billingDueDay ?? 5)
     setProrateInvoices(updated.prorateInvoices === true)
+    setConductedTarget(updated.conductedLessonsTarget ?? 90)
+    setConductedCritical(updated.conductedLessonsCritical ?? 80)
   }
 
   const handleEntryTestAutocompleteToggle = async (checked: boolean) => {
@@ -236,6 +242,40 @@ export default function OrgSettingsSection() {
     }
   }
 
+  const handleConductedTargetChange = async (raw: string) => {
+    const day = Math.min(100, Math.max(1, Number(raw) || 90))
+    const previous = conductedTarget
+    setConductedTarget(day)
+    setSavingKey("conductedLessonsTarget")
+    setError(null)
+    try {
+      const updated = await orgApi.updateSettings({ conductedLessonsTarget: day })
+      applySettings(updated)
+    } catch {
+      setConductedTarget(previous)
+      setError(t("settings.error.save"))
+    } finally {
+      setSavingKey(null)
+    }
+  }
+
+  const handleConductedCriticalChange = async (raw: string) => {
+    const day = Math.min(99, Math.max(0, Number(raw) || 80))
+    const previous = conductedCritical
+    setConductedCritical(day)
+    setSavingKey("conductedLessonsCritical")
+    setError(null)
+    try {
+      const updated = await orgApi.updateSettings({ conductedLessonsCritical: day })
+      applySettings(updated)
+    } catch {
+      setConductedCritical(previous)
+      setError(t("settings.error.save"))
+    } finally {
+      setSavingKey(null)
+    }
+  }
+
   if (loading) {
     return <OrgSettingsSkeleton />
   }
@@ -251,6 +291,49 @@ export default function OrgSettingsSection() {
       ) : null}
 
       <RoomsSettingsPanel />
+
+      <Card className="gap-0 py-0 shadow-none">
+        <CardContent className="px-4 py-3">
+          <SettingsGroupLabel>{t("settings.group.lessons")}</SettingsGroupLabel>
+          <SettingsRow
+            icon={<Target className="h-4 w-4" />}
+            title={t("settings.conductedTarget")}
+            description={t("settings.conductedTargetDesc")}
+            htmlFor="conducted-target"
+            control={
+              <Input
+                id="conducted-target"
+                type="number"
+                min={1}
+                max={100}
+                value={conductedTarget}
+                disabled={savingKey !== null}
+                onChange={(e) => void handleConductedTargetChange(e.target.value)}
+                className="h-8 w-16"
+              />
+            }
+          />
+          <Separator className="my-2" />
+          <SettingsRow
+            icon={<AlertTriangle className="h-4 w-4" />}
+            title={t("settings.conductedCritical")}
+            description={t("settings.conductedCriticalDesc")}
+            htmlFor="conducted-critical"
+            control={
+              <Input
+                id="conducted-critical"
+                type="number"
+                min={0}
+                max={99}
+                value={conductedCritical}
+                disabled={savingKey !== null}
+                onChange={(e) => void handleConductedCriticalChange(e.target.value)}
+                className="h-8 w-16"
+              />
+            }
+          />
+        </CardContent>
+      </Card>
 
       <Card className="gap-0 py-0 shadow-none">
         <CardContent className="px-4 py-3">

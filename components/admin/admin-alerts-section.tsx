@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useState, type ReactNode } from "react"
+import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -22,12 +23,15 @@ import {
   Inbox,
   RefreshCw,
   UserPlus,
+  Clock,
+  Contact,
 } from "lucide-react"
 import { adminApi, type AdminAlert, type AdminAlertType } from "@/lib/api"
 import { AlertsFeedSkeleton } from "./skeletons"
 import { cn } from "@/lib/utils"
 import { useToast } from "@/hooks/use-toast"
 import { useI18n } from "@/lib/i18n/i18n-provider"
+import { useAdminData } from "@/lib/admin-data-context"
 
 const TYPE_ORDER: AdminAlertType[] = [
   "registration",
@@ -35,6 +39,8 @@ const TYPE_ORDER: AdminAlertType[] = [
   "complaint",
   "payment",
   "review_delay",
+  "lead_new",
+  "lead_followup",
   "system",
 ]
 
@@ -83,6 +89,20 @@ const TYPE_META: Record<
     soft: "bg-violet-50",
     rail: "bg-violet-500",
   },
+  lead_new: {
+    labelKey: "alerts.type.lead_new",
+    icon: Contact,
+    accent: "text-cyan-800",
+    soft: "bg-cyan-50",
+    rail: "bg-cyan-500",
+  },
+  lead_followup: {
+    labelKey: "alerts.type.lead_followup",
+    icon: Clock,
+    accent: "text-teal-800",
+    soft: "bg-teal-50",
+    rail: "bg-teal-500",
+  },
   system: {
     labelKey: "alerts.type.system",
     icon: Bell,
@@ -92,7 +112,13 @@ const TYPE_META: Record<
   },
 }
 
-const ATTENTION_TYPES: AdminAlertType[] = ["complaint", "payment", "review_delay"]
+const ATTENTION_TYPES: AdminAlertType[] = [
+  "complaint",
+  "payment",
+  "review_delay",
+  "lead_new",
+  "lead_followup",
+]
 
 const DETAIL_LABEL_KEYS: Record<string, string> = {
   studentName: "alerts.detail.studentName",
@@ -103,6 +129,10 @@ const DETAIL_LABEL_KEYS: Record<string, string> = {
   paymentId: "alerts.detail.paymentId",
   reportId: "alerts.detail.reportId",
   count: "alerts.detail.count",
+  leadName: "alerts.detail.leadName",
+  leadPhone: "alerts.detail.leadPhone",
+  comment: "alerts.detail.comment",
+  leadId: "alerts.detail.leadId",
 }
 
 function startOfToday() {
@@ -120,19 +150,26 @@ function detailEntries(data: Record<string, unknown>) {
 
 export default function AdminAlertsSection() {
   const { toast } = useToast()
-  const { t, formatRelativeTime, formatDate } = useI18n()
+  const router = useRouter()
+  const { t, localizePath, formatRelativeTime, formatDate } = useI18n()
+  const { setAlertsUnread } = useAdminData()
   const [alerts, setAlerts] = useState<AdminAlert[]>([])
   const [loading, setLoading] = useState(true)
-  const [refreshing, setRefreshing] = useState(false)
   const [typeFilter, setTypeFilter] = useState<"all" | AdminAlertType>("all")
   const [statusFilter, setStatusFilter] = useState<"all" | "unread">("all")
   const [sortOrder, setSortOrder] = useState<"newest" | "oldest">("newest")
   const [selected, setSelected] = useState<AdminAlert | null>(null)
 
+  const syncUnreadBadge = (rows: AdminAlert[]) => {
+    setAlertsUnread(rows.filter((a) => !a.read).length)
+  }
+
   const load = async () => {
+    setLoading(true)
     try {
       const rows = await adminApi.alerts()
       setAlerts(rows)
+      syncUnreadBadge(rows)
     } catch (err) {
       toast({
         title: t("alerts.loadError"),
@@ -141,7 +178,6 @@ export default function AdminAlertsSection() {
       })
     } finally {
       setLoading(false)
-      setRefreshing(false)
     }
   }
 
@@ -185,7 +221,9 @@ export default function AdminAlertsSection() {
     if (alert.read) return
     try {
       await adminApi.readAlert(alert.id)
-      setAlerts((prev) => prev.map((a) => (a.id === alert.id ? { ...a, read: true } : a)))
+      const next = alerts.map((a) => (a.id === alert.id ? { ...a, read: true } : a))
+      setAlerts(next)
+      syncUnreadBadge(next)
       setSelected((prev) => (prev?.id === alert.id ? { ...prev, read: true } : prev))
     } catch {
       toast({ title: t("alerts.markReadError"), variant: "destructive" })
@@ -197,7 +235,9 @@ export default function AdminAlertsSection() {
     if (unreadKeys.length === 0) return
     try {
       await adminApi.readAllAlerts(unreadKeys)
-      setAlerts((prev) => prev.map((a) => ({ ...a, read: true })))
+      const next = alerts.map((a) => ({ ...a, read: true }))
+      setAlerts(next)
+      syncUnreadBadge(next)
       toast({ title: t("alerts.markAllDone") })
     } catch {
       toast({ title: t("alerts.markAllError"), variant: "destructive" })
@@ -232,9 +272,9 @@ export default function AdminAlertsSection() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button
-            variant="outline"
+            variant="default"
             size="sm"
-            className="cursor-pointer"
+            className="cursor-pointer bg-blue-600 text-white hover:bg-blue-700"
             onClick={markAllRead}
             disabled={counts.unread === 0}
           >
@@ -245,17 +285,11 @@ export default function AdminAlertsSection() {
             variant="outline"
             size="sm"
             className="cursor-pointer"
-            onClick={() => {
-              setRefreshing(true)
-              void load()
-            }}
-            disabled={refreshing}
+            onClick={() => void load()}
+            disabled={loading}
             aria-label={t("alerts.refresh")}
           >
-            <RefreshCw
-              className={cn("h-4 w-4", refreshing && "animate-spin")}
-              aria-hidden="true"
-            />
+            <RefreshCw className="h-4 w-4" aria-hidden="true" />
             <span className="ml-2 hidden sm:inline">{t("alerts.refresh")}</span>
           </Button>
         </div>
@@ -574,7 +608,9 @@ export default function AdminAlertsSection() {
                       {t("alerts.detail.extra")}
                     </p>
                     <dl className="divide-y divide-slate-100 border border-slate-200">
-                      {selectedDetails.map(([key, value]) => {
+                      {selectedDetails
+                        .filter(([key]) => key !== "href" && key !== "followUpId")
+                        .map(([key, value]) => {
                         const labelKey = DETAIL_LABEL_KEYS[key]
                         const label = labelKey ? t(labelKey) : key
                         return (
@@ -594,7 +630,7 @@ export default function AdminAlertsSection() {
                 ) : null}
               </div>
 
-              <DialogFooter>
+              <DialogFooter className="gap-2 sm:gap-2">
                 <Button
                   type="button"
                   variant="outline"
@@ -603,6 +639,25 @@ export default function AdminAlertsSection() {
                 >
                   {t("common.close")}
                 </Button>
+                {(selected.type === "lead_followup" || selected.type === "lead_new") &&
+                typeof selected.data?.leadId === "string" &&
+                selected.data.leadId ? (
+                  <Button
+                    type="button"
+                    className="cursor-pointer bg-teal-600 hover:bg-teal-700"
+                    onClick={() => {
+                      const leadId = String(selected.data.leadId)
+                      const href =
+                        typeof selected.data.href === "string" && selected.data.href
+                          ? localizePath(selected.data.href)
+                          : localizePath(`/admin/leads/${encodeURIComponent(leadId)}`)
+                      setSelected(null)
+                      router.push(href)
+                    }}
+                  >
+                    {t("alerts.openLead")}
+                  </Button>
+                ) : null}
               </DialogFooter>
             </>
           ) : null}

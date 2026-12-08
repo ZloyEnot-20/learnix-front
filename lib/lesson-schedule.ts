@@ -4,6 +4,7 @@ export interface LessonSchedule {
   endTime: string
 }
 
+/** English fallbacks — prefer i18n keys via weekdayShortKey / weekdayFullKey. */
 export const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const
 
 export const WEEKDAY_FULL_LABELS = [
@@ -15,6 +16,20 @@ export const WEEKDAY_FULL_LABELS = [
   "Friday",
   "Saturday",
 ] as const
+
+export const WEEKDAY_I18N_KEYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const
+
+export function weekdayShortKey(day: number): `attendance.weekday.${(typeof WEEKDAY_I18N_KEYS)[number]}` {
+  const key = WEEKDAY_I18N_KEYS[day] ?? "sun"
+  return `attendance.weekday.${key}`
+}
+
+export function weekdayFullKey(
+  day: number,
+): `attendance.weekday.full.${(typeof WEEKDAY_I18N_KEYS)[number]}` {
+  const key = WEEKDAY_I18N_KEYS[day] ?? "sun"
+  return `attendance.weekday.full.${key}`
+}
 
 export function weekdayFullLabel(day: number): string {
   return WEEKDAY_FULL_LABELS[day] ?? WEEKDAY_FULL_LABELS[0]
@@ -63,6 +78,23 @@ export function normalizeTimeInput(time: string): string {
   return match ? `${match[1]}:${match[2]}` : time.trim().slice(0, 5)
 }
 
+/** Duration in hours between HH:mm start/end (0 when invalid or inverted). */
+export function lessonDurationHours(
+  startTime?: string | null,
+  endTime?: string | null,
+): number {
+  if (!startTime || !endTime) return 0
+  const start = normalizeTimeInput(startTime)
+  const end = normalizeTimeInput(endTime)
+  const startMatch = start.match(/^([01]\d|2[0-3]):([0-5]\d)$/)
+  const endMatch = end.match(/^([01]\d|2[0-3]):([0-5]\d)$/)
+  if (!startMatch || !endMatch) return 0
+  const startMins = Number(startMatch[1]) * 60 + Number(startMatch[2])
+  const endMins = Number(endMatch[1]) * 60 + Number(endMatch[2])
+  const mins = endMins - startMins
+  return mins > 0 ? mins / 60 : 0
+}
+
 export function normalizeLessonSchedulePayload(
   value: Pick<LessonScheduleFormShape, "lessonWeekdays" | "lessonStartTime" | "lessonEndTime">,
 ): Pick<LessonScheduleFormShape, "lessonWeekdays" | "lessonStartTime" | "lessonEndTime"> {
@@ -79,11 +111,14 @@ type LessonScheduleFormShape = {
   lessonEndTime: string
 }
 
-export function formatLessonSchedule(schedule: LessonSchedule | null | undefined): string | null {
+export function formatLessonSchedule(
+  schedule: LessonSchedule | null | undefined,
+  labelDay: (day: number) => string = (d) => WEEKDAY_LABELS[d] ?? WEEKDAY_LABELS[0],
+): string | null {
   const time = formatLessonScheduleTime(schedule)
   if (!time || !schedule?.weekdays?.length) return null
   const days = sortWeekdays(schedule.weekdays)
-    .map((d) => WEEKDAY_LABELS[d])
+    .map((d) => labelDay(d))
     .join(", ")
   return `${days} · ${time}`
 }

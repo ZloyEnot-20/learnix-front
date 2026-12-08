@@ -1,12 +1,15 @@
+"use client"
+
 import { cn } from "@/lib/utils"
 import {
   formatLessonScheduleTime,
   hasValidLessonSchedule,
   sortWeekdays,
   WEEKDAY_BADGE_CLASSES,
-  WEEKDAY_LABELS,
+  weekdayShortKey,
   type LessonSchedule,
 } from "@/lib/lesson-schedule"
+import { useI18n } from "@/lib/i18n/i18n-provider"
 
 interface WeekdayBadgeProps {
   day: number
@@ -15,6 +18,7 @@ interface WeekdayBadgeProps {
 }
 
 export function WeekdayBadge({ day, size = "sm", className }: WeekdayBadgeProps) {
+  const { t } = useI18n()
   return (
     <span
       className={cn(
@@ -24,7 +28,7 @@ export function WeekdayBadge({ day, size = "sm", className }: WeekdayBadgeProps)
         className,
       )}
     >
-      {WEEKDAY_LABELS[day] ?? WEEKDAY_LABELS[1]}
+      {t(weekdayShortKey(day))}
     </span>
   )
 }

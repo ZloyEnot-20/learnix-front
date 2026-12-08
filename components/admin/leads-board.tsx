@@ -15,6 +15,7 @@ import {
 import {
   DndContext,
   DragOverlay,
+  MeasuringStrategy,
   PointerSensor,
   closestCenter,
   defaultDropAnimationSideEffects,
@@ -37,24 +38,46 @@ import {
   horizontalListSortingStrategy,
   useSortable,
   verticalListSortingStrategy,
+  type AnimateLayoutChanges,
 } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
 import {
+  Calendar,
   Check,
+  ChevronDown,
+  Clock,
   ExternalLink,
   GripVertical,
   LayoutGrid,
   List,
   ListFilter,
+  Banknote,
+  MessageSquareText,
+  MoreVertical,
+  Paperclip,
   Palette,
   Phone,
   Plus,
   Search,
   Settings,
   Trash2,
+  UserPlus,
   X,
 } from "lucide-react"
+import { usePathname, useRouter, useSearchParams } from "next/navigation"
+import { useAuth, isAdminType } from "@/lib/auth-context"
+import { STAFF_PERMISSIONS } from "@/lib/staff-permissions"
+import { buildLeadsHref, parseLeadIdFromLocation } from "@/lib/leads-url"
+import { stripLocaleFromPath } from "@/lib/i18n/path-locale"
 import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import {
   AlertDialog,
@@ -101,13 +124,83 @@ import {
   subjectsApi,
   type Lead,
   type LeadAssignee,
+  type LeadFollowUp,
   type LeadLossReason,
+  type LeadPriority,
   type LeadSource,
   type LeadStage,
   type Subject,
 } from "@/lib/api"
 import { cn } from "@/lib/utils"
-import { TableSkeleton } from "./skeletons"
+import { Skeleton } from "@/components/ui/skeleton"
+
+const LEAD_COLUMN_PAGE_SIZE = 10
+
+type StagePageState = {
+  total: number
+  nextOffset: number
+  hasMore: boolean
+  loadingMore: boolean
+}
+
+function emptyStagePages(stageIds: string[]): Record<string, StagePageState> {
+  const out: Record<string, StagePageState> = {}
+  for (const id of stageIds) {
+    out[id] = { total: 0, nextOffset: 0, hasMore: false, loadingMore: false }
+  }
+  return out
+}
+
+function bumpStageTotal(
+  pages: Record<string, StagePageState>,
+  stageId: string | null | undefined,
+  delta: number,
+): Record<string, StagePageState> {
+  if (!stageId || !pages[stageId] || delta === 0) return pages
+  const cur = pages[stageId]
+  const total = Math.max(0, cur.total + delta)
+  return {
+    ...pages,
+    [stageId]: {
+      ...cur,
+      total,
+      hasMore: cur.nextOffset < total,
+    },
+  }
+}
+
+function toDatetimeLocalValue(date: Date) {
+  const pad = (n: number) => String(n).padStart(2, "0")
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+function defaultFollowUpDue() {
+  const d = new Date()
+  d.setHours(d.getHours() + 1, 0, 0, 0)
+  return toDatetimeLocalValue(d)
+}
+
+function followUpPreset(kind: "1h" | "tomorrow" | "3d") {
+  const d = new Date()
+  if (kind === "1h") {
+    d.setHours(d.getHours() + 1, 0, 0, 0)
+  } else if (kind === "tomorrow") {
+    d.setDate(d.getDate() + 1)
+    d.setHours(10, 0, 0, 0)
+  } else {
+    d.setDate(d.getDate() + 3)
+    d.setHours(10, 0, 0, 0)
+  }
+  return toDatetimeLocalValue(d)
+}
+
+function activeFollowUps(lead: Lead | null | undefined): LeadFollowUp[] {
+  if (!lead?.followUps?.length) return []
+  return lead.followUps
+    .filter((f) => !f.cancelledAt)
+    .slice()
+    .sort((a, b) => new Date(a.dueAt).getTime() - new Date(b.dueAt).getTime())
+}
 
 /** Distinct subject badge colors — assigned by stable subject id order. */
 const SUBJECT_BADGE_PALETTE = [
@@ -137,13 +230,20 @@ type ViewMode = "pipeline" | "list"
 /** Short settle — keep drag overlay light for 100+ cards. */
 const LEAD_DROP_ANIMATION: DropAnimation = {
   duration: 160,
-  easing: "ease-out",
+  easing: "cubic-bezier(0.2, 0.8, 0.2, 1)",
   sideEffects: defaultDropAnimationSideEffects({
     styles: {
       active: { opacity: "0.35" },
     },
   }),
 }
+
+const LEAD_DND_MEASURING = {
+  droppable: { strategy: MeasuringStrategy.BeforeDragging },
+} as const
+
+/** Skip dnd-kit layout FLIP while dragging — major source of jank with dense columns. */
+const disableSortableLayoutAnimation: AnimateLayoutChanges = () => false
 
 /** Fixed kanban column width — board scrolls as one surface; columns stretch to tallest. */
 const LEAD_COLUMN_WIDTH_PX = 260
@@ -153,10 +253,24 @@ const LEAD_COLUMN_CLASS =
 
 const DEFAULT_STAGE_HEX: Record<string, string> = {
   new: "#94a3b8",
+  to_contact: "#6366f1",
   contacted: "#0ea5e9",
   trial: "#fbbf24",
   paid: "#10b981",
   lost: "#f43f5e",
+}
+
+const PROTECTED_STAGE_KEYS = new Set(["new"])
+
+function userCanReassignLeads(user: {
+  type: string
+  permissions?: string[] | null
+  legacyPermissions?: string[] | null
+} | null): boolean {
+  if (!user) return false
+  if (isAdminType(user.type as "super_admin" | "admin" | "teacher" | "student")) return true
+  const grants = [...(user.permissions ?? []), ...(user.legacyPermissions ?? [])]
+  return grants.includes(STAFF_PERMISSIONS.LEADS_REASSIGN)
 }
 
 /** Vibrant swatches in the picker; column fill uses a muted mix. */
@@ -182,6 +296,15 @@ const SOURCE_PILL: Record<LeadSource, string> = {
   website: "bg-violet-50 text-violet-700 ring-violet-100",
   referral: "bg-amber-50 text-amber-800 ring-amber-100",
   other: "bg-slate-100 text-slate-700 ring-slate-200",
+}
+
+const LEAD_PRIORITIES: LeadPriority[] = ["low", "medium", "high"]
+
+/** Same visual language as stage status: solid color dot + label. */
+const PRIORITY_DOT: Record<LeadPriority, string> = {
+  low: "#94a3b8",
+  medium: "#f59e0b",
+  high: "#f43f5e",
 }
 
 function stageLabel(stage: LeadStage, locale: string) {
@@ -341,57 +464,129 @@ function formatLeadDate(iso: string) {
   const dd = String(d.getDate()).padStart(2, "0")
   const mm = String(d.getMonth() + 1).padStart(2, "0")
   const yyyy = d.getFullYear()
-  return `${dd}.${mm}.${yyyy}`
+  return `${dd}/${mm}/${yyyy}`
 }
 
 const LeadCardVisual = memo(function LeadCardVisual({
   name,
-  badgeLabel,
-  badgeClassName,
+  subtitle,
   valueLabel,
   dateLabel,
+  commentCount,
+  priority = "medium",
   assigneeName,
   assigneeAvatarUrl,
-  source,
   variant = "idle",
+  reserveDragHandle = false,
+  showAssignToMe = false,
+  assignPending = false,
+  onAssignToMe,
 }: {
   name: string
-  badgeLabel: string
-  badgeClassName?: string
+  subtitle?: string | null
   valueLabel: string
   dateLabel: string
+  commentCount: number
+  priority?: LeadPriority | null
   assigneeName?: string | null
   assigneeAvatarUrl?: string | null
-  source: LeadSource
   variant?: "idle" | "dragging" | "placeholder"
+  /** Leave room for the absolute drag grip (sortable cards only). */
+  reserveDragHandle?: boolean
+  showAssignToMe?: boolean
+  assignPending?: boolean
+  onAssignToMe?: () => void
 }) {
+  const { t } = useI18n()
+  const currentPriority: LeadPriority =
+    priority && LEAD_PRIORITIES.includes(priority) ? priority : "medium"
+
   return (
     <div
       className={cn(
-        "lead-card w-full select-none rounded-lg border p-3.5 text-left",
+        "lead-card w-full select-none rounded-2xl border p-4 text-left",
         variant === "dragging" && "lead-card--dragging",
         variant === "placeholder" && "lead-card--placeholder",
-        variant === "idle" && "lead-card--idle border-slate-200/70 bg-white shadow-sm",
+        variant === "idle" &&
+          "lead-card--idle border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04),0_1px_3px_rgba(15,23,42,0.06)]",
       )}
     >
-      <div className="mb-2.5 flex items-start justify-between gap-2">
-        <p className="min-w-0 truncate text-[13px] font-semibold leading-snug text-slate-900">
-          {name}
-        </p>
-        <AvatarBubble name={assigneeName} url={assigneeAvatarUrl} />
+      <div className="flex items-start justify-between gap-2">
+        <span className="inline-flex max-w-[55%] items-center gap-2 text-[12px] font-medium text-slate-800">
+          <span
+            className="h-2.5 w-2.5 shrink-0 rounded-full"
+            style={{ backgroundColor: PRIORITY_DOT[currentPriority] }}
+            aria-hidden
+          />
+          <span className="truncate">{t(`leads.priority.${currentPriority}`)}</span>
+        </span>
+
+        <span
+          className="inline-flex max-w-[45%] shrink-0 items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-emerald-700 ring-1 ring-inset ring-emerald-100"
+          title={t("leads.fieldValue")}
+        >
+          <Banknote className="h-3 w-3 shrink-0" strokeWidth={1.75} aria-hidden />
+          <span className="truncate">{valueLabel}</span>
+        </span>
       </div>
-      <span
+
+      <p className="mt-3 line-clamp-2 text-[14px] font-semibold leading-5 tracking-tight text-slate-900">
+        {name}
+      </p>
+      {subtitle ? (
+        <p className="mt-1 line-clamp-2 text-[12px] leading-4 text-slate-500">{subtitle}</p>
+      ) : null}
+
+      <div className="mt-3 flex items-center justify-between gap-2">
+        <span className="inline-flex min-w-0 items-center gap-1.5 text-[12px] tabular-nums text-slate-700">
+          <Calendar className="h-3.5 w-3.5 shrink-0 text-slate-800" strokeWidth={1.75} aria-hidden />
+          <span className="truncate">{dateLabel}</span>
+        </span>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-slate-700">
+            <Paperclip className="h-3 w-3 text-slate-800" strokeWidth={1.75} aria-hidden />
+            0
+          </span>
+          <span
+            className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-slate-700"
+            title={t("leads.commentsCount")}
+          >
+            <MessageSquareText className="h-3 w-3 text-slate-800" strokeWidth={1.75} aria-hidden />
+            {commentCount}
+          </span>
+        </div>
+      </div>
+
+      <div
         className={cn(
-          "mt-2 inline-flex max-w-full truncate rounded px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset",
-          badgeClassName ?? SOURCE_PILL[source],
+          "mt-3 flex items-center gap-2 border-t border-slate-100 pt-2.5",
+          reserveDragHandle && "pr-7",
         )}
       >
-        {badgeLabel}
-      </span>
-      <div className="mt-3 flex items-center gap-1.5 border-t border-slate-100 pt-2.5 text-[12px]">
-        <span className="font-semibold tabular-nums text-slate-900">{valueLabel}</span>
-        <span className="text-slate-300">·</span>
-        <span className="tabular-nums text-slate-400">{dateLabel}</span>
+        {showAssignToMe ? (
+          <button
+            type="button"
+            disabled={assignPending || !onAssignToMe}
+            className="inline-flex h-8 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-sky-50 px-2.5 text-[12px] font-semibold text-sky-700 ring-1 ring-inset ring-sky-100 transition hover:bg-sky-100 disabled:cursor-not-allowed disabled:opacity-60"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation()
+              onAssignToMe?.()
+            }}
+          >
+            <UserPlus className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden />
+            <span className="truncate">
+              {assignPending ? t("common.loading") : t("leads.assignToMe")}
+            </span>
+          </button>
+        ) : (
+          <>
+            <AvatarBubble name={assigneeName} url={assigneeAvatarUrl} />
+            <span className="min-w-0 truncate text-[12px] font-medium text-slate-700">
+              {assigneeName?.trim() || t("leads.unassigned")}
+            </span>
+          </>
+        )}
       </div>
     </div>
   )
@@ -401,74 +596,95 @@ const SortableLeadCard = memo(function SortableLeadCard({
   leadId,
   stageId,
   name,
-  badgeLabel,
-  badgeClassName,
+  subtitle,
   valueLabel,
   dateLabel,
+  commentCount,
+  priority,
   assigneeName,
   assigneeAvatarUrl,
-  source,
+  showAssignToMe = false,
+  assignPending = false,
+  onAssignToMe,
   onOpen,
 }: {
   leadId: string
   stageId: string
   name: string
-  badgeLabel: string
-  badgeClassName?: string
+  subtitle?: string | null
   valueLabel: string
   dateLabel: string
+  commentCount: number
+  priority?: LeadPriority | null
   assigneeName?: string | null
   assigneeAvatarUrl?: string | null
-  source: LeadSource
+  showAssignToMe?: boolean
+  assignPending?: boolean
+  onAssignToMe?: (leadId: string) => void
   onOpen: (id: string) => void
 }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+  const { t } = useI18n()
+  const { attributes, listeners, setNodeRef, transform, isDragging } = useSortable({
     id: leadId,
     data: { type: "lead", stageId },
+    animateLayoutChanges: disableSortableLayoutAnimation,
   })
-  const didDragRef = useRef(false)
-  if (isDragging) didDragRef.current = true
+
+  const handleOpen = useCallback(() => {
+    onOpen(leadId)
+  }, [onOpen, leadId])
+
+  const handleAssign = useCallback(() => {
+    onAssignToMe?.(leadId)
+  }, [onAssignToMe, leadId])
 
   const style = useMemo(
     () => ({
-      transform: CSS.Translate.toString(transform),
-      transition: isDragging ? undefined : transition,
+      // While dragging, keep the slot fixed — only DragOverlay follows the pointer.
+      transform: isDragging ? undefined : CSS.Translate.toString(transform),
+      // No CSS transition while sorting — transitions fight transforms and stutter.
+      transition: undefined,
     }),
-    [transform, transition, isDragging],
+    [transform, isDragging],
   )
 
   return (
     <div
       ref={setNodeRef}
       style={style}
-      className={cn(
-        "cursor-grab touch-none active:cursor-grabbing",
-        isDragging && "z-10",
-      )}
-      {...listeners}
-      {...attributes}
-      onClick={() => {
-        if (didDragRef.current) {
-          didDragRef.current = false
-          return
-        }
-        onOpen(leadId)
-      }}
+      className={cn("relative cursor-pointer", isDragging && "z-10")}
+      onClick={handleOpen}
     >
       {!isDragging ? (
-        <LeadCardVisual
-          name={name}
-          badgeLabel={badgeLabel}
-          badgeClassName={badgeClassName}
-          valueLabel={valueLabel}
-          dateLabel={dateLabel}
-          assigneeName={assigneeName}
-          assigneeAvatarUrl={assigneeAvatarUrl}
-          source={source}
-          variant="idle"
-        />
+        <>
+          <LeadCardVisual
+            name={name}
+            subtitle={subtitle}
+            valueLabel={valueLabel}
+            dateLabel={dateLabel}
+            commentCount={commentCount}
+            priority={priority}
+            assigneeName={assigneeName}
+            assigneeAvatarUrl={assigneeAvatarUrl}
+            variant="idle"
+            reserveDragHandle
+            showAssignToMe={showAssignToMe}
+            assignPending={assignPending}
+            onAssignToMe={showAssignToMe ? handleAssign : undefined}
+          />
+          <button
+            type="button"
+            className="absolute bottom-3 right-3 inline-flex h-7 w-7 cursor-grab touch-none items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 active:cursor-grabbing"
+            aria-label={t("control.aria.dragReorder", { label: name })}
+            onClick={(e) => e.stopPropagation()}
+            {...attributes}
+            {...listeners}
+          >
+            <GripVertical className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden />
+          </button>
+        </>
       ) : (
-        <div className="lead-card lead-card--placeholder h-[7.5rem] w-full rounded-lg border border-dashed border-slate-300 bg-slate-50/80" />
+        <div className="lead-card lead-card--placeholder h-[10.5rem] w-full rounded-2xl border border-dashed border-slate-300 bg-slate-50/80" />
       )}
     </div>
   )
@@ -482,6 +698,7 @@ function LeadsKanbanMinimap({
   label,
   hint,
   remountKey,
+  paused = false,
 }: {
   scrollRef: RefObject<HTMLDivElement | null>
   columnCounts: number[]
@@ -490,9 +707,13 @@ function LeadsKanbanMinimap({
   hint: string
   /** Remount scroll listeners when the board DOM node swaps (e.g. edit mode). */
   remountKey: string | number | boolean
+  /** Skip scroll/resize sync while a card is dragged (auto-scroll would thrash React). */
+  paused?: boolean
 }) {
   const trackRef = useRef<HTMLDivElement>(null)
   const draggingRef = useRef(false)
+  const pausedRef = useRef(paused)
+  pausedRef.current = paused
   const [metrics, setMetrics] = useState({
     scrollLeft: 0,
     clientWidth: 0,
@@ -500,6 +721,7 @@ function LeadsKanbanMinimap({
   })
 
   const syncMetrics = useCallback(() => {
+    if (pausedRef.current) return
     const el = scrollRef.current
     if (!el) return
     setMetrics({
@@ -521,6 +743,10 @@ function LeadsKanbanMinimap({
       ro.disconnect()
     }
   }, [scrollRef, syncMetrics, columnCounts.length, remountKey])
+
+  useEffect(() => {
+    if (!paused) syncMetrics()
+  }, [paused, syncMetrics])
 
   const overflows = metrics.scrollWidth > metrics.clientWidth + 2
   if (!overflows || columnCounts.length === 0) return null
@@ -631,9 +857,11 @@ function LeadsKanbanMinimap({
 function StageColorPicker({
   columnColor,
   onChange,
+  onDark = false,
 }: {
   columnColor: string
   onChange: (color: string) => void
+  onDark?: boolean
 }) {
   const { t } = useI18n()
   const appliedColor = columnColor.toLowerCase()
@@ -644,11 +872,21 @@ function StageColorPicker({
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-400 transition hover:bg-white hover:text-slate-700"
+          className={cn(
+            "relative inline-flex h-7 w-7 items-center justify-center rounded-md transition",
+            onDark
+              ? "text-white hover:bg-white/15 hover:text-white"
+              : "text-slate-600 hover:bg-white hover:text-slate-900",
+          )}
           aria-label={t("leads.stageColor")}
           title={t("leads.stageColor")}
         >
-          <Palette className="h-3.5 w-3.5" style={{ color: selectedSwatch }} />
+          <Palette className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
+          <span
+            className="absolute bottom-1 right-1 h-1.5 w-1.5 rounded-full ring-1 ring-white/90"
+            style={{ backgroundColor: selectedSwatch }}
+            aria-hidden
+          />
         </button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-[min(22rem,calc(100vw-2rem))] p-3.5">
@@ -696,13 +934,196 @@ function StageColorPicker({
   )
 }
 
-function StageColumn({
+function LeadCardSkeleton() {
+  return (
+    <div className="lead-card w-full rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_1px_3px_rgba(15,23,42,0.06)]">
+      <div className="flex items-start justify-between gap-2">
+        <Skeleton className="h-4 w-16 rounded-md" />
+        <Skeleton className="h-4 w-14 rounded-md" />
+      </div>
+      <Skeleton className="mt-3 h-4 w-4/5" />
+      <Skeleton className="mt-1.5 h-3 w-3/5" />
+      <div className="mt-3 flex items-center justify-between gap-2">
+        <Skeleton className="h-3.5 w-20" />
+        <div className="flex gap-1.5">
+          <Skeleton className="h-5 w-10 rounded-md" />
+          <Skeleton className="h-5 w-10 rounded-md" />
+        </div>
+      </div>
+      <div className="mt-3 flex items-center gap-2 border-t border-slate-100 pt-2.5">
+        <Skeleton className="h-6 w-6 rounded-full" />
+        <Skeleton className="h-3 w-24" />
+      </div>
+    </div>
+  )
+}
+
+function LeadsKanbanSkeleton() {
+  const boardRef = useRef<HTMLDivElement>(null)
+  const [columns, setColumns] = useState(5)
+  const cardsPerColumn = [3, 2, 4, 2, 3, 3]
+
+  useEffect(() => {
+    const el = boardRef.current
+    if (!el) return
+    const gap = 16
+    const sync = () => {
+      const width = el.clientWidth
+      const count = Math.max(1, Math.floor((width + gap) / (LEAD_COLUMN_WIDTH_PX + gap)))
+      setColumns(count)
+    }
+    sync()
+    const ro = new ResizeObserver(sync)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-3" aria-busy="true" aria-label="Loading">
+      <div className="flex shrink-0 flex-wrap items-center gap-2">
+        <Skeleton className="h-10 w-10 rounded-xl" />
+        <Skeleton className="h-10 min-w-[12rem] flex-1 rounded-xl sm:max-w-xs" />
+        <Skeleton className="ml-auto h-10 w-28 rounded-xl" />
+        <Skeleton className="h-10 w-20 rounded-xl" />
+        <Skeleton className="h-10 w-10 rounded-xl" />
+      </div>
+      <div className="relative min-h-0 flex-1 overflow-hidden">
+        <div ref={boardRef} className="leads-kanban-scroll h-full w-full overflow-hidden">
+          <div className="flex min-h-full w-full items-stretch gap-4">
+            {Array.from({ length: columns }).map((_, colIdx) => {
+              const cardCount = cardsPerColumn[colIdx % cardsPerColumn.length]
+              return (
+                <div
+                  key={colIdx}
+                  className="lead-column flex min-h-full min-w-0 flex-1 flex-col self-stretch rounded-t-2xl bg-[#f3f4f6]"
+                >
+                  <div className="sticky top-0 z-10 shrink-0 rounded-t-2xl bg-[#f3f4f6] px-2.5 pb-2 pt-2.5">
+                    <div className="flex items-center gap-1.5">
+                      <Skeleton className="h-4 w-24" />
+                      <Skeleton className="h-5 w-6 rounded-full" />
+                      <Skeleton className="ml-auto h-7 w-7 rounded-md" />
+                    </div>
+                    <Skeleton className="mt-2 h-3 w-16" />
+                  </div>
+                  <div className="flex flex-col gap-2.5 px-2.5 pb-3">
+                    {Array.from({ length: cardCount }).map((_, cardIdx) => (
+                      <LeadCardSkeleton key={cardIdx} />
+                    ))}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function ColumnLoadMoreSentinel({
+  enabled,
+  loading,
+  onLoadMore,
+  rootRef,
+}: {
+  enabled: boolean
+  loading: boolean
+  onLoadMore: () => void
+  rootRef: RefObject<HTMLDivElement | null>
+}) {
+  const sentinelRef = useRef<HTMLDivElement>(null)
+  const onLoadMoreRef = useRef(onLoadMore)
+  onLoadMoreRef.current = onLoadMore
+
+  useEffect(() => {
+    if (!enabled) return
+    const node = sentinelRef.current
+    const root = rootRef.current
+    if (!node || !root) return
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          onLoadMoreRef.current()
+        }
+      },
+      { root, rootMargin: "160px 0px", threshold: 0 },
+    )
+    io.observe(node)
+    return () => io.disconnect()
+  }, [enabled, loading, rootRef])
+
+  if (!enabled && !loading) return null
+
+  return (
+    <div ref={sentinelRef} className="flex flex-col gap-2.5 py-0.5" aria-hidden={!loading}>
+      {loading ? (
+        <>
+          <LeadCardSkeleton />
+          <LeadCardSkeleton />
+        </>
+      ) : (
+        <div className="h-6" />
+      )}
+    </div>
+  )
+}
+
+function ListLoadMoreSentinel({
+  enabled,
+  loading,
+  onLoadMore,
+}: {
+  enabled: boolean
+  loading: boolean
+  onLoadMore: () => void
+}) {
+  const sentinelRef = useRef<HTMLDivElement>(null)
+  const onLoadMoreRef = useRef(onLoadMore)
+  onLoadMoreRef.current = onLoadMore
+
+  useEffect(() => {
+    if (!enabled) return
+    const node = sentinelRef.current
+    if (!node) return
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          onLoadMoreRef.current()
+        }
+      },
+      { root: null, rootMargin: "240px 0px", threshold: 0 },
+    )
+    io.observe(node)
+    return () => io.disconnect()
+  }, [enabled, loading])
+
+  if (!enabled && !loading) return null
+
+  return (
+    <div ref={sentinelRef} className="space-y-2 px-4 py-4">
+      {loading ? (
+        <>
+          <Skeleton className="h-10 w-full rounded-lg" />
+          <Skeleton className="h-10 w-full rounded-lg" />
+        </>
+      ) : (
+        <div className="h-8" />
+      )}
+    </div>
+  )
+}
+
+const StageColumn = memo(function StageColumn({
   stage,
   title,
   count,
   valueLabel,
   itemIds,
   onAdd,
+  hasMore = false,
+  loadingMore = false,
+  onLoadMore,
+  scrollRootRef,
   children,
 }: {
   stage: LeadStage
@@ -710,7 +1131,11 @@ function StageColumn({
   count: number
   valueLabel: string
   itemIds: string[]
-  onAdd: () => void
+  onAdd: (stageId: string) => void
+  hasMore?: boolean
+  loadingMore?: boolean
+  onLoadMore?: () => void
+  scrollRootRef?: RefObject<HTMLDivElement | null>
   children: ReactNode
 }) {
   const { t } = useI18n()
@@ -718,8 +1143,14 @@ function StageColumn({
   const headerOnDark = isDarkHex(columnBg)
   const { setNodeRef, isOver } = useDroppable({
     id: stage.id,
-    data: { type: "column", stage },
+    data: { type: "column", stageId: stage.id },
   })
+  const handleAdd = useCallback(() => {
+    onAdd(stage.id)
+  }, [onAdd, stage.id])
+  const handleLoadMore = useCallback(() => {
+    onLoadMore?.()
+  }, [onLoadMore])
   return (
     <div
       ref={setNodeRef}
@@ -727,25 +1158,43 @@ function StageColumn({
       style={{ backgroundColor: columnBg }}
     >
       <div
-        className="sticky top-0 z-10 shrink-0 rounded-t-2xl px-3 pb-2.5 pt-3"
+        className="sticky top-0 z-10 shrink-0 rounded-t-2xl px-2.5 pb-2 pt-2.5"
         style={{ backgroundColor: columnBg }}
       >
-        <div className="mb-1 flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           <p
             className={cn(
-              "truncate text-[13px] font-semibold",
+              "min-w-0 truncate text-[13px] font-semibold tracking-tight",
               headerOnDark ? "text-white" : "text-slate-900",
             )}
           >
-            {title}{" "}
-            <span className={cn("font-medium", headerOnDark ? "text-white/70" : "text-slate-500")}>
-              ({count})
-            </span>
+            {title}
           </p>
+          <span
+            className={cn(
+              "inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-[11px] font-semibold tabular-nums",
+              headerOnDark ? "bg-white/20 text-white" : "bg-sky-50 text-sky-700",
+            )}
+          >
+            {count}
+          </span>
+          <button
+            type="button"
+            onClick={handleAdd}
+            className={cn(
+              "ml-auto inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md transition",
+              headerOnDark
+                ? "text-sky-200 hover:bg-white/15 hover:text-white"
+                : "text-sky-600 hover:bg-sky-50 hover:text-sky-700",
+            )}
+            aria-label={t("common.add")}
+          >
+            <Plus className="h-4 w-4" />
+          </button>
         </div>
         <p
           className={cn(
-            "text-[12px] tabular-nums",
+            "mt-1 text-[11px] font-medium tabular-nums tracking-tight",
             headerOnDark ? "text-white/75" : "text-slate-500",
           )}
         >
@@ -755,19 +1204,19 @@ function StageColumn({
       <SortableContext items={itemIds} strategy={verticalListSortingStrategy}>
         <div className="flex flex-col gap-2.5 px-2.5 pb-3">
           {children}
-          <button
-            type="button"
-            onClick={onAdd}
-            className="flex h-8 shrink-0 items-center justify-center rounded-lg border border-dashed border-slate-300 text-slate-400 transition hover:border-slate-400 hover:bg-white hover:text-slate-600"
-            aria-label={t("common.add")}
-          >
-            <Plus className="h-4 w-4" />
-          </button>
+          {scrollRootRef ? (
+            <ColumnLoadMoreSentinel
+              enabled={hasMore && !loadingMore}
+              loading={loadingMore}
+              onLoadMore={handleLoadMore}
+              rootRef={scrollRootRef}
+            />
+          ) : null}
         </div>
       </SortableContext>
     </div>
   )
-}
+})
 
 function EditableStageColumn({
   stage,
@@ -902,13 +1351,23 @@ function EditableStageColumn({
             {valueLabel}
           </p>
           <div className="inline-flex items-center gap-0.5">
-            <StageColorPicker columnColor={columnBg} onChange={handleColorChange} />
+            <StageColorPicker
+              columnColor={columnBg}
+              onChange={handleColorChange}
+              onDark={headerOnDark}
+            />
             <button
               type="button"
               disabled={!canDelete}
               onClick={onDelete}
               aria-label={t("leads.deleteStage")}
-              title={canDelete ? t("leads.deleteStage") : t("leads.deleteStageLast")}
+              title={
+                canDelete
+                  ? t("leads.deleteStage")
+                  : PROTECTED_STAGE_KEYS.has(stage.key)
+                    ? t("leads.deleteStageProtected")
+                    : t("leads.deleteStageLast")
+              }
               className={cn(
                 "inline-flex h-7 w-7 items-center justify-center rounded-md transition disabled:pointer-events-none disabled:opacity-30",
                 headerOnDark
@@ -960,14 +1419,23 @@ function columnsEqual(a: Record<string, string[]>, b: Record<string, string[]>):
 }
 
 export default function LeadsBoard() {
-  const { t, locale, formatMoney, formatRelativeTime } = useI18n()
+  const { t, locale, formatMoney, formatRelativeTime, formatDateTime } = useI18n()
   const { toast } = useToast()
+  const { user } = useAuth()
   const { groups } = useAdminData()
+  const router = useRouter()
+  const pathname = usePathname()
+  const searchParams = useSearchParams()
+  const appPath = stripLocaleFromPath(pathname)
+  const canReassign = userCanReassignLeads(user)
   const [loading, setLoading] = useState(true)
   const [view, setView] = useState<ViewMode>("pipeline")
   const [stagesEditMode, setStagesEditMode] = useState(false)
   const [stages, setStages] = useState<LeadStage[]>([])
   const [leads, setLeads] = useState<Lead[]>([])
+  const [stagePages, setStagePages] = useState<Record<string, StagePageState>>({})
+  const stagePagesRef = useRef(stagePages)
+  stagePagesRef.current = stagePages
   const [subjects, setSubjects] = useState<Subject[]>([])
   const [assignees, setAssignees] = useState<LeadAssignee[]>([])
   const [sourceFilter, setSourceFilter] = useState("all")
@@ -980,6 +1448,9 @@ export default function LeadsBoard() {
   const dragSnapshotRef = useRef<Record<string, string[]> | null>(null)
   /** Blocks cross-column onDragOver thrash until layout settles (dnd-kit multi-container). */
   const recentlyMovedRef = useRef(false)
+  const openedLeadFromQueryRef = useRef<string | null>(null)
+  const [assigningId, setAssigningId] = useState<string | null>(null)
+  const loadMoreInFlightRef = useRef<Set<string>>(new Set())
 
   const commitColumnItems = useCallback((next: Record<string, string[]>): boolean => {
     if (columnsEqual(columnItemsRef.current, next)) return false
@@ -990,11 +1461,20 @@ export default function LeadsBoard() {
   const [selected, setSelected] = useState<Lead | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
   const [createStageId, setCreateStageId] = useState<string | null>(null)
-  const [lossOpen, setLossOpen] = useState<{ leadId: string; stageId: string } | null>(null)
+  const [lossOpen, setLossOpen] = useState<{
+    leadId: string
+    stageId: string
+    fromStageId?: string
+  } | null>(null)
   const [lossReason, setLossReason] = useState<LeadLossReason>("other")
+  const [lossComment, setLossComment] = useState("")
   const [stageDeleteId, setStageDeleteId] = useState<string | null>(null)
   const [commentText, setCommentText] = useState("")
+  const [followUpOpen, setFollowUpOpen] = useState(false)
+  const [followUpText, setFollowUpText] = useState("")
+  const [followUpDue, setFollowUpDue] = useState(defaultFollowUpDue)
   const [saving, setSaving] = useState(false)
+  const [nowMs, setNowMs] = useState(() => Date.now())
   const commentInputRef = useRef<HTMLInputElement>(null)
   const boardScrollRef = useRef<HTMLDivElement>(null)
   const [form, setForm] = useState({
@@ -1012,6 +1492,9 @@ export default function LeadsBoard() {
   )
 
   const stageIdSet = useMemo(() => new Set(stages.map((s) => s.id)), [stages])
+  const newStageId = useMemo(() => stages.find((s) => s.key === "new")?.id ?? null, [stages])
+  const newStageIdRef = useRef(newStageId)
+  newStageIdRef.current = newStageId
   const lastOverIdRef = useRef<UniqueIdentifier | null>(null)
 
   /**
@@ -1050,22 +1533,44 @@ export default function LeadsBoard() {
     [stageIdSet],
   )
 
+  const filterQuery = useMemo(
+    () => ({
+      source: sourceFilter === "all" ? undefined : sourceFilter,
+      assigneeId: assigneeFilter === "all" ? undefined : assigneeFilter,
+      q: search.trim() || undefined,
+    }),
+    [assigneeFilter, search, sourceFilter],
+  )
+
   const load = useCallback(async () => {
     setLoading(true)
+    loadMoreInFlightRef.current.clear()
     try {
       const query: Record<string, string | undefined> = {
-        source: sourceFilter === "all" ? undefined : sourceFilter,
-        assigneeId: assigneeFilter === "all" ? undefined : assigneeFilter,
-        q: search.trim() || undefined,
+        ...filterQuery,
+        limit: String(LEAD_COLUMN_PAGE_SIZE),
       }
-      const [st, ld, subj, asg] = await Promise.all([
-        leadsApi.stages(),
-        leadsApi.list(query),
+      const [board, subj, asg] = await Promise.all([
+        leadsApi.board(query),
         subjectsApi.list(),
         leadsApi.assignees(),
       ])
-      setStages(st)
-      setLeads(ld)
+      const merged: Lead[] = []
+      const pages = emptyStagePages(board.stages.map((s) => s.id))
+      for (const stage of board.stages) {
+        const col = board.columns[stage.id]
+        if (!col) continue
+        for (const lead of col.items) merged.push(lead)
+        pages[stage.id] = {
+          total: col.total,
+          nextOffset: col.items.length,
+          hasMore: col.hasMore,
+          loadingMore: false,
+        }
+      }
+      setStages(board.stages)
+      setLeads(merged)
+      setStagePages(pages)
       setSubjects(subj)
       setAssignees(asg)
     } catch (err) {
@@ -1077,11 +1582,146 @@ export default function LeadsBoard() {
     } finally {
       setLoading(false)
     }
-  }, [assigneeFilter, search, sourceFilter, t, toast])
+  }, [filterQuery, t, toast])
+
+  const loadMoreForStage = useCallback(
+    async (stageId: string) => {
+      const page = stagePagesRef.current[stageId]
+      if (!page?.hasMore || page.loadingMore) return
+      if (loadMoreInFlightRef.current.has(stageId)) return
+      loadMoreInFlightRef.current.add(stageId)
+      setStagePages((prev) => {
+        const cur = prev[stageId]
+        if (!cur) return prev
+        return { ...prev, [stageId]: { ...cur, loadingMore: true } }
+      })
+      try {
+        const result = await leadsApi.listPage({
+          ...filterQuery,
+          stageId,
+          limit: String(LEAD_COLUMN_PAGE_SIZE),
+          offset: String(page.nextOffset),
+        })
+        setLeads((rows) => {
+          const seen = new Set(rows.map((l) => l.id))
+          const extra = result.items.filter((l) => !seen.has(l.id))
+          if (extra.length === 0) return rows
+          return [...rows, ...extra]
+        })
+        setStagePages((prev) => {
+          const cur = prev[stageId]
+          if (!cur) return prev
+          const nextOffset = result.offset + result.items.length
+          return {
+            ...prev,
+            [stageId]: {
+              total: result.total,
+              nextOffset,
+              hasMore: result.hasMore,
+              loadingMore: false,
+            },
+          }
+        })
+      } catch (err) {
+        setStagePages((prev) => {
+          const cur = prev[stageId]
+          if (!cur) return prev
+          return { ...prev, [stageId]: { ...cur, loadingMore: false } }
+        })
+        toast({
+          title: t("leads.loadError"),
+          description: err instanceof Error ? err.message : t("common.retry"),
+          variant: "destructive",
+        })
+      } finally {
+        loadMoreInFlightRef.current.delete(stageId)
+      }
+    },
+    [filterQuery, t, toast],
+  )
+
+  const loadMoreVisibleStages = useCallback(async () => {
+    const ids = stages
+      .map((s) => s.id)
+      .filter((id) => {
+        const page = stagePagesRef.current[id]
+        return Boolean(page?.hasMore && !page.loadingMore)
+      })
+    if (ids.length === 0) return
+    await Promise.all(ids.map((id) => loadMoreForStage(id)))
+  }, [loadMoreForStage, stages])
 
   useEffect(() => {
     void load()
   }, [load])
+
+  useEffect(() => {
+    if (!selected || activeFollowUps(selected).length === 0) return
+    setNowMs(Date.now())
+    const id = window.setInterval(() => setNowMs(Date.now()), 15_000)
+    return () => window.clearInterval(id)
+  }, [selected])
+
+  const syncLeadsUrl = useCallback(
+    (leadId: string | null) => {
+      const next = buildLeadsHref(leadId, locale)
+      const currentLead = parseLeadIdFromLocation(pathname, searchParams)
+      const currentPath = stripLocaleFromPath(pathname).replace(/\/$/, "")
+      const nextPath = stripLocaleFromPath(next).replace(/\/$/, "")
+      if (currentPath === nextPath && currentLead === leadId && !searchParams.toString()) return
+      router.replace(next, { scroll: false })
+    },
+    [locale, pathname, router, searchParams],
+  )
+
+  useEffect(() => {
+    if (loading) return
+    if (!appPath.startsWith("/admin/leads")) return
+    const leadId = parseLeadIdFromLocation(pathname, searchParams)
+    if (!leadId) {
+      if (!selected && openedLeadFromQueryRef.current) {
+        openedLeadFromQueryRef.current = null
+      }
+      return
+    }
+    if (selected?.id === leadId) {
+      openedLeadFromQueryRef.current = leadId
+      return
+    }
+    if (openedLeadFromQueryRef.current === leadId) return
+
+    let cancelled = false
+    const openFromUrl = async () => {
+      const existing = leads.find((l) => l.id === leadId)
+      try {
+        const lead = existing ?? (await leadsApi.get(leadId))
+        if (cancelled) return
+        openedLeadFromQueryRef.current = leadId
+        setSelected(lead)
+        setLeads((rows) => {
+          if (rows.some((l) => l.id === lead.id)) {
+            return rows.map((l) => (l.id === lead.id ? lead : l))
+          }
+          return [lead, ...rows]
+        })
+        // Normalize legacy `?leadId=` links to `/{locale}/admin/leads/:id`.
+        syncLeadsUrl(lead.id)
+      } catch (err) {
+        if (cancelled) return
+        openedLeadFromQueryRef.current = leadId
+        toast({
+          title: t("leads.loadError"),
+          description: err instanceof Error ? err.message : t("common.retry"),
+          variant: "destructive",
+        })
+        syncLeadsUrl(null)
+      }
+    }
+    void openFromUrl()
+    return () => {
+      cancelled = true
+    }
+  }, [appPath, loading, leads, pathname, searchParams, selected?.id, syncLeadsUrl, t, toast])
 
   const assigneeById = useMemo(() => {
     const m = new Map<string, LeadAssignee>()
@@ -1190,10 +1830,18 @@ export default function LeadsBoard() {
     [leads, leadCourseValue],
   )
 
+  const totalLeadCount = useMemo(() => {
+    const totals = Object.values(stagePages)
+    if (totals.length === 0) return leads.length
+    return totals.reduce((sum, page) => sum + page.total, 0)
+  }, [leads.length, stagePages])
+
   const minimapColumnCounts = useMemo(
     () => stages.map((s) => byStage.get(s.id)?.length ?? 0),
     [stages, byStage],
   )
+
+  const minimapStageKeys = useMemo(() => stages.map((s) => s.id), [stages])
 
   const activeLead = activeId ? leads.find((l) => l.id === activeId) ?? null : null
   const sourceLabel = (src: LeadSource) => t(`leads.source.${src}`)
@@ -1221,18 +1869,42 @@ export default function LeadsBoard() {
     [subjects, locale, t],
   )
 
+  const cardSubtitle = useCallback(
+    (lead: Lead) => {
+      const notes = lead.notes?.trim()
+      if (notes) return notes
+      const subj = subjectLabel(lead.subjectId)
+      if (subj) return `${sourceLabel(lead.source)} · ${subj}`
+      return sourceLabel(lead.source)
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [subjects, locale, t],
+  )
+
   const openLead = useCallback(
     (id: string) => {
       const lead = leadById.get(id)
-      if (lead) setSelected(lead)
+      if (!lead) return
+      openedLeadFromQueryRef.current = id
+      setSelected(lead)
+      syncLeadsUrl(id)
     },
-    [leadById],
+    [leadById, syncLeadsUrl],
   )
 
-  const openCreate = (stageId?: string) => {
-    setCreateStageId(stageId ?? stages.find((s) => s.key === "new")?.id ?? null)
-    setCreateOpen(true)
-  }
+  const closeLead = useCallback(() => {
+    openedLeadFromQueryRef.current = null
+    setSelected(null)
+    syncLeadsUrl(null)
+  }, [syncLeadsUrl])
+
+  const openCreate = useCallback(
+    (stageId?: string) => {
+      setCreateStageId(stageId ?? stages.find((s) => s.key === "new")?.id ?? null)
+      setCreateOpen(true)
+    },
+    [stages],
+  )
 
   const toggleStagesEditMode = () => {
     setStagesEditMode((prev) => {
@@ -1376,6 +2048,12 @@ export default function LeadsBoard() {
 
   const confirmDeleteStage = useCallback(async () => {
     if (!stageDeleteId) return
+    const target = stages.find((s) => s.id === stageDeleteId)
+    if (target && PROTECTED_STAGE_KEYS.has(target.key)) {
+      toast({ title: t("leads.deleteStageProtected"), variant: "destructive" })
+      setStageDeleteId(null)
+      return
+    }
     if (stages.length <= 1) {
       toast({ title: t("leads.deleteStageLast"), variant: "destructive" })
       setStageDeleteId(null)
@@ -1396,14 +2074,19 @@ export default function LeadsBoard() {
     } finally {
       setSaving(false)
     }
-  }, [load, stageDeleteId, stages.length, t, toast])
+  }, [load, stageDeleteId, stages, t, toast])
 
   const stagePendingDelete = stageDeleteId
     ? stages.find((s) => s.id === stageDeleteId) ?? null
     : null
   const stagePendingDeleteCount = stageDeleteId
-    ? (byStage.get(stageDeleteId) ?? []).length
+    ? stagePages[stageDeleteId]?.total ?? (byStage.get(stageDeleteId) ?? []).length
     : 0
+
+  const columnTotal = useCallback(
+    (stageId: string, loadedCount: number) => stagePages[stageId]?.total ?? loadedCount,
+    [stagePages],
+  )
 
   const onStageDragEnd = useCallback(
     (e: DragEndEvent) => {
@@ -1420,20 +2103,206 @@ export default function LeadsBoard() {
     [persistStageOrder, stages],
   )
 
-  const applyMove = async (leadId: string, stageId: string, reason?: LeadLossReason) => {
+  const applyMove = async (
+    leadId: string,
+    stageId: string,
+    reason?: LeadLossReason,
+    fromStageIdHint?: string | null,
+    note?: string,
+  ) => {
     const prev = leads
+    const prevPages = stagePagesRef.current
+    const fromStageId = fromStageIdHint ?? prev.find((l) => l.id === leadId)?.stageId
     setLeads((rows) => rows.map((l) => (l.id === leadId ? { ...l, stageId } : l)))
+    if (fromStageId && fromStageId !== stageId) {
+      setStagePages((pages) =>
+        bumpStageTotal(bumpStageTotal(pages, fromStageId, -1), stageId, 1),
+      )
+    }
     try {
-      const updated = await leadsApi.move(leadId, { stageId, lossReason: reason })
+      const updated = await leadsApi.move(leadId, {
+        stageId,
+        lossReason: reason,
+        note: note?.trim() || undefined,
+      })
       setLeads((rows) => rows.map((l) => (l.id === updated.id ? updated : l)))
       if (selected?.id === updated.id) setSelected(updated)
+      return true
     } catch (err) {
       setLeads(prev)
+      setStagePages(prevPages)
       toast({
         title: t("leads.moveError"),
         description: err instanceof Error ? err.message : t("common.retry"),
         variant: "destructive",
       })
+      return false
+    }
+  }
+
+  const requestStageChange = (leadId: string, stageId: string) => {
+    if (!leadId || !stageId) return
+    const lead = leadById.get(leadId) ?? (selected?.id === leadId ? selected : null)
+    if (!lead || lead.stageId === stageId) return
+    const stage = stageById.get(stageId)
+    if (stage && PROTECTED_STAGE_KEYS.has(stage.key)) {
+      toast({ title: t("leads.cannotMoveToNew"), variant: "destructive" })
+      return
+    }
+    if (stage?.isLost) {
+      setLossOpen({ leadId, stageId, fromStageId: lead.stageId })
+      setLossReason("other")
+      setLossComment("")
+      return
+    }
+    void applyMove(leadId, stageId, undefined, lead.stageId).then((ok) => {
+      if (ok) toast({ title: t("leads.statusChanged") })
+    })
+  }
+
+  const assignLeadToMe = useCallback(
+    async (leadId: string) => {
+      if (!leadId || assigningId) return
+      setAssigningId(leadId)
+      const prevStageId = leadById.get(leadId)?.stageId
+      try {
+        const updated = await leadsApi.assignToMe(leadId)
+        setLeads((rows) => rows.map((l) => (l.id === updated.id ? updated : l)))
+        if (prevStageId && prevStageId !== updated.stageId) {
+          setStagePages((pages) =>
+            bumpStageTotal(bumpStageTotal(pages, prevStageId, -1), updated.stageId, 1),
+          )
+        }
+        if (selected?.id === updated.id) setSelected(updated)
+        toast({ title: t("leads.assignedToMe") })
+      } catch (err) {
+        toast({
+          title: t("leads.assignError"),
+          description: err instanceof Error ? err.message : t("common.retry"),
+          variant: "destructive",
+        })
+      } finally {
+        setAssigningId(null)
+      }
+    },
+    [assigningId, leadById, selected?.id, t, toast],
+  )
+
+  const reassignLead = useCallback(
+    async (leadId: string, assigneeId: string | null) => {
+      const lead = leadById.get(leadId) ?? (selected?.id === leadId ? selected : null)
+      if (!lead) return
+      const prev = lead.assigneeId
+      if ((prev || null) === (assigneeId || null)) return
+      if (prev && assigneeId !== user?.id && !canReassign) {
+        toast({ title: t("leads.reassignForbidden"), variant: "destructive" })
+        return
+      }
+      setLeads((rows) =>
+        rows.map((l) => (l.id === leadId ? { ...l, assigneeId } : l)),
+      )
+      if (selected?.id === leadId) {
+        setSelected((cur) => (cur ? { ...cur, assigneeId } : cur))
+      }
+      try {
+        const updated = await leadsApi.update(leadId, { assigneeId })
+        setLeads((rows) => rows.map((l) => (l.id === updated.id ? updated : l)))
+        if (selected?.id === leadId) setSelected(updated)
+        toast({ title: t("leads.assigneeUpdated") })
+      } catch (err) {
+        setLeads((rows) =>
+          rows.map((l) => (l.id === leadId ? { ...l, assigneeId: prev } : l)),
+        )
+        if (selected?.id === leadId) {
+          setSelected((cur) => (cur ? { ...cur, assigneeId: prev } : cur))
+        }
+        toast({
+          title: t("leads.assignError"),
+          description: err instanceof Error ? err.message : t("common.retry"),
+          variant: "destructive",
+        })
+      }
+    },
+    [canReassign, leadById, selected, t, toast, user?.id],
+  )
+
+  const setLeadPriority = useCallback(
+    async (leadId: string, priority: LeadPriority) => {
+      const lead = leadById.get(leadId) ?? (selected?.id === leadId ? selected : null)
+      if (!lead || (lead.priority || "medium") === priority) return
+      const prev = lead.priority || "medium"
+      setLeads((rows) =>
+        rows.map((l) => (l.id === leadId ? { ...l, priority } : l)),
+      )
+      if (selected?.id === leadId) {
+        setSelected((cur) => (cur ? { ...cur, priority } : cur))
+      }
+      try {
+        const updated = await leadsApi.update(leadId, { priority })
+        setLeads((rows) => rows.map((l) => (l.id === updated.id ? updated : l)))
+        if (selected?.id === leadId) setSelected(updated)
+      } catch (err) {
+        setLeads((rows) =>
+          rows.map((l) => (l.id === leadId ? { ...l, priority: prev } : l)),
+        )
+        if (selected?.id === leadId) {
+          setSelected((cur) => (cur ? { ...cur, priority: prev } : cur))
+        }
+        toast({
+          title: t("leads.saveError"),
+          description: err instanceof Error ? err.message : t("common.retry"),
+          variant: "destructive",
+        })
+      }
+    },
+    [leadById, selected, t, toast],
+  )
+
+  const submitFollowUp = async () => {
+    if (!selected || !followUpText.trim() || !followUpDue) return
+    const due = new Date(followUpDue)
+    if (Number.isNaN(due.getTime()) || due.getTime() <= Date.now()) {
+      toast({ title: t("leads.followUpError"), variant: "destructive" })
+      return
+    }
+    setSaving(true)
+    try {
+      const updated = await leadsApi.createFollowUp(selected.id, {
+        text: followUpText.trim(),
+        dueAt: due.toISOString(),
+      })
+      setSelected(updated)
+      setLeads((rows) => rows.map((l) => (l.id === updated.id ? updated : l)))
+      setFollowUpOpen(false)
+      setFollowUpText("")
+      setFollowUpDue(defaultFollowUpDue())
+      toast({ title: t("leads.followUpSaved") })
+    } catch (err) {
+      toast({
+        title: t("leads.followUpError"),
+        description: err instanceof Error ? err.message : t("common.retry"),
+        variant: "destructive",
+      })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const cancelFollowUp = async (followUpId: string) => {
+    if (!selected) return
+    setSaving(true)
+    try {
+      const updated = await leadsApi.cancelFollowUp(selected.id, followUpId)
+      setSelected(updated)
+      setLeads((rows) => rows.map((l) => (l.id === updated.id ? updated : l)))
+    } catch (err) {
+      toast({
+        title: t("leads.followUpCancelError"),
+        description: err instanceof Error ? err.message : t("common.retry"),
+        variant: "destructive",
+      })
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -1441,8 +2310,9 @@ export default function LeadsBoard() {
     const id = String(e.active.id)
     recentlyMovedRef.current = false
     lastOverIdRef.current = id
-    setActiveId(id)
     const w = e.active.rect.current.initial?.width
+    // Single paint for overlay + is-dragging CSS class.
+    setActiveId(id)
     setActiveWidth(typeof w === "number" ? w : null)
     // Shallow copy of column id lists only (avoid structuredClone cost).
     const snap: Record<string, string[]> = {}
@@ -1461,6 +2331,10 @@ export default function LeadsBoard() {
     const overCol = findColumnId(overId, prev)
     // Same column: do NOT setState — useSortable CSS transforms handle live shift.
     if (!activeCol || !overCol || activeCol === overCol) return
+
+    // Cannot move leads back into the protected "New" column.
+    const blockedNewId = newStageIdRef.current
+    if (blockedNewId && overCol === blockedNewId) return
 
     const activeItems = prev[activeCol] ?? []
     const overItems = prev[overCol] ?? []
@@ -1548,14 +2422,20 @@ export default function LeadsBoard() {
     }
 
     const stage = stages.find((s) => s.id === targetStageId)
+    if (stage && PROTECTED_STAGE_KEYS.has(stage.key) && originStageId !== targetStageId) {
+      restoreDragSnapshot()
+      toast({ title: t("leads.cannotMoveToNew"), variant: "destructive" })
+      return
+    }
     if (stage?.isLost) {
-      setLossOpen({ leadId, stageId: targetStageId })
+      setLossOpen({ leadId, stageId: targetStageId, fromStageId: originStageId })
       setLossReason("other")
+      setLossComment("")
       return
     }
 
     dragSnapshotRef.current = null
-    await applyMove(leadId, targetStageId)
+    await applyMove(leadId, targetStageId, undefined, originStageId)
   }
 
   const createLead = async () => {
@@ -1579,6 +2459,7 @@ export default function LeadsBoard() {
         final = await leadsApi.move(created.id, { stageId: createStageId })
       }
       setLeads((rows) => [final, ...rows.filter((l) => l.id !== final.id)])
+      setStagePages((pages) => bumpStageTotal(pages, final.stageId, 1))
       setCreateOpen(false)
       setForm({
         name: "",
@@ -1619,13 +2500,17 @@ export default function LeadsBoard() {
     }
   }
 
-  if (loading && stages.length === 0) return <TableSkeleton rows={8} columns={5} />
+  if (loading && stages.length === 0) return <LeadsKanbanSkeleton />
 
   const selectedStage = selected ? stageById.get(selected.stageId) : null
   const selectedAssignee = selected?.assigneeId ? assigneeById.get(selected.assigneeId) : null
   const selectedSubject = selected?.subjectId
     ? subjects.find((s) => s.id === selected.subjectId)
     : null
+  const selectedPriority: LeadPriority =
+    selected?.priority && LEAD_PRIORITIES.includes(selected.priority)
+      ? selected.priority
+      : "medium"
   const filtersActive = sourceFilter !== "all" || assigneeFilter !== "all"
 
   return (
@@ -1703,7 +2588,7 @@ export default function LeadsBoard() {
           <div className="hidden items-center rounded-full border border-slate-200 bg-white px-3 py-2 text-sm shadow-sm sm:inline-flex">
             <span className="font-semibold tabular-nums text-slate-900">{money(totalValue)}</span>
             <span className="mx-1.5 text-slate-300">·</span>
-            <span className="text-slate-600">{t("leads.count", { n: leads.length })}</span>
+            <span className="text-slate-600">{t("leads.count", { n: totalLeadCount })}</span>
           </div>
 
           <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5 shadow-sm">
@@ -1797,28 +2682,29 @@ export default function LeadsBoard() {
                           key={stage.id}
                           stage={stage}
                           title={stageLabel(stage, locale)}
-                          count={columnLeads.length}
+                          count={columnTotal(stage.id, columnLeads.length)}
                           valueLabel={money(colValue)}
-                          canDelete={stages.length > 1}
+                          canDelete={stages.length > 1 && !PROTECTED_STAGE_KEYS.has(stage.key)}
                           onRename={(next) => void renameStageTitle(stage.id, next)}
                           onColorChange={(color) => setStageColor(stage.id, color)}
                           onDelete={() => setStageDeleteId(stage.id)}
                         >
                           {columnLeads.slice(0, 3).map((lead) => {
-                            const badge = cardBadge(lead)
                             const asg = lead.assigneeId ? assigneeById.get(lead.assigneeId) : null
+                            const isNewColumn = stage.key === "new"
                             return (
                               <LeadCardVisual
                                 key={lead.id}
                                 name={lead.name}
-                                badgeLabel={badge.label}
-                                badgeClassName={badge.className}
+                                subtitle={cardSubtitle(lead)}
                                 valueLabel={money(leadCourseValue(lead))}
                                 dateLabel={shortDate(lead.createdAt)}
+                                commentCount={lead.comments?.length ?? 0}
+                                priority={lead.priority || "medium"}
                                 assigneeName={asg?.name}
                                 assigneeAvatarUrl={asg?.avatarUrl}
-                                source={lead.source}
                                 variant="idle"
+                                showAssignToMe={isNewColumn}
                               />
                             )
                           })}
@@ -1842,43 +2728,59 @@ export default function LeadsBoard() {
             <DndContext
               sensors={sensors}
               collisionDetection={leadCollisionDetection}
+              measuring={LEAD_DND_MEASURING}
+              autoScroll={{ threshold: { x: 0.18, y: 0.18 }, acceleration: 10 }}
               onDragStart={onDragStart}
               onDragOver={onDragOver}
               onDragCancel={onDragCancel}
               onDragEnd={(e) => void onDragEnd(e)}
             >
-              <div ref={boardScrollRef} className="leads-kanban-scroll h-full w-full overflow-auto">
+              <div
+                ref={boardScrollRef}
+                className={cn(
+                  "leads-kanban-scroll h-full w-full overflow-auto",
+                  activeId && "is-dragging",
+                )}
+              >
                 <div className="flex min-h-full items-stretch gap-4">
                   {stages.map((stage) => {
                     const columnLeads = byStage.get(stage.id) ?? []
                     const itemIds = columnItems[stage.id] ?? []
                     const colValue = columnLeads.reduce((s, l) => s + leadCourseValue(l), 0)
+                    const page = stagePages[stage.id]
                     return (
                       <StageColumn
                         key={stage.id}
                         stage={stage}
                         title={stageLabel(stage, locale)}
-                        count={columnLeads.length}
+                        count={columnTotal(stage.id, columnLeads.length)}
                         valueLabel={money(colValue)}
                         itemIds={itemIds}
-                        onAdd={() => openCreate(stage.id)}
+                        onAdd={openCreate}
+                        hasMore={Boolean(page?.hasMore)}
+                        loadingMore={Boolean(page?.loadingMore)}
+                        onLoadMore={() => void loadMoreForStage(stage.id)}
+                        scrollRootRef={boardScrollRef}
                       >
                         {columnLeads.map((lead) => {
-                          const badge = cardBadge(lead)
                           const asg = lead.assigneeId ? assigneeById.get(lead.assigneeId) : null
+                          const isNewColumn = stage.key === "new"
                           return (
                             <SortableLeadCard
                               key={lead.id}
                               leadId={lead.id}
                               stageId={stage.id}
                               name={lead.name}
-                              badgeLabel={badge.label}
-                              badgeClassName={badge.className}
+                              subtitle={cardSubtitle(lead)}
                               valueLabel={money(leadCourseValue(lead))}
                               dateLabel={shortDate(lead.createdAt)}
+                              commentCount={lead.comments?.length ?? 0}
+                              priority={lead.priority || "medium"}
                               assigneeName={asg?.name}
                               assigneeAvatarUrl={asg?.avatarUrl}
-                              source={lead.source}
+                              showAssignToMe={isNewColumn}
+                              assignPending={assigningId === lead.id}
+                              onAssignToMe={assignLeadToMe}
                               onOpen={openLead}
                             />
                           )
@@ -1888,18 +2790,19 @@ export default function LeadsBoard() {
                   })}
                 </div>
               </div>
-              <DragOverlay dropAnimation={LEAD_DROP_ANIMATION}>
+              <DragOverlay dropAnimation={LEAD_DROP_ANIMATION} adjustScale={false}>
                 {activeLead ? (
                   <div
-                    className="cursor-grabbing"
+                    className="pointer-events-none cursor-grabbing will-change-transform"
                     style={activeWidth ? { width: activeWidth } : undefined}
                   >
                     <LeadCardVisual
                       name={activeLead.name}
-                      badgeLabel={cardBadge(activeLead).label}
-                      badgeClassName={cardBadge(activeLead).className}
+                      subtitle={cardSubtitle(activeLead)}
                       valueLabel={money(leadCourseValue(activeLead))}
                       dateLabel={shortDate(activeLead.createdAt)}
+                      commentCount={activeLead.comments?.length ?? 0}
+                      priority={activeLead.priority || "medium"}
                       assigneeName={
                         activeLead.assigneeId
                           ? assigneeById.get(activeLead.assigneeId)?.name
@@ -1910,8 +2813,8 @@ export default function LeadsBoard() {
                           ? assigneeById.get(activeLead.assigneeId)?.avatarUrl
                           : null
                       }
-                      source={activeLead.source}
                       variant="dragging"
+                      reserveDragHandle
                     />
                   </div>
                 ) : null}
@@ -1922,10 +2825,11 @@ export default function LeadsBoard() {
           <LeadsKanbanMinimap
             scrollRef={boardScrollRef}
             columnCounts={minimapColumnCounts}
-            stageKeys={stages.map((s) => s.id)}
+            stageKeys={minimapStageKeys}
             label={t("leads.minimapLabel")}
             hint={t("leads.minimapHint")}
             remountKey={stagesEditMode ? "edit" : "board"}
+            paused={Boolean(activeId)}
           />
         </div>
       ) : (
@@ -1949,9 +2853,9 @@ export default function LeadsBoard() {
                   <TableRow
                     key={lead.id}
                     className="cursor-pointer"
-                    onClick={() => setSelected(lead)}
+                    onClick={() => openLead(lead.id)}
                   >
-                    <TableCell className="font-medium text-emerald-700 hover:underline">
+                    <TableCell className="font-medium text-slate-900">
                       {lead.name}
                     </TableCell>
                     <TableCell>
@@ -1993,6 +2897,17 @@ export default function LeadsBoard() {
                 <TableRow>
                   <TableCell colSpan={6} className="py-10 text-center text-sm text-slate-400">
                     {t("leads.emptyColumn")}
+                  </TableCell>
+                </TableRow>
+              ) : null}
+              {Object.values(stagePages).some((p) => p.hasMore || p.loadingMore) ? (
+                <TableRow>
+                  <TableCell colSpan={6} className="p-0">
+                    <ListLoadMoreSentinel
+                      enabled={Object.values(stagePages).some((p) => p.hasMore && !p.loadingMore)}
+                      loading={Object.values(stagePages).some((p) => p.loadingMore)}
+                      onLoadMore={() => void loadMoreVisibleStages()}
+                    />
                   </TableCell>
                 </TableRow>
               ) : null}
@@ -2122,6 +3037,7 @@ export default function LeadsBoard() {
           if (!o) {
             restoreDragSnapshot()
             setLossOpen(null)
+            setLossComment("")
           }
         }}
       >
@@ -2130,28 +3046,42 @@ export default function LeadsBoard() {
             <DialogTitle>{t("leads.lossTitle")}</DialogTitle>
             <DialogDescription>{t("leads.lossHint")}</DialogDescription>
           </DialogHeader>
-          <Select value={lossReason} onValueChange={(v) => setLossReason(v as LeadLossReason)}>
-            <SelectTrigger>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {(
-                [
-                  "price",
-                  "location",
-                  "schedule",
-                  "competitor",
-                  "no_answer",
-                  "not_interested",
-                  "other",
-                ] as LeadLossReason[]
-              ).map((r) => (
-                <SelectItem key={r} value={r}>
-                  {lossLabel(r)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <div className="space-y-3">
+            <Select value={lossReason} onValueChange={(v) => setLossReason(v as LeadLossReason)}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {(
+                  [
+                    "price",
+                    "location",
+                    "schedule",
+                    "competitor",
+                    "no_answer",
+                    "not_interested",
+                    "other",
+                  ] as LeadLossReason[]
+                ).map((r) => (
+                  <SelectItem key={r} value={r}>
+                    {lossLabel(r)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <div className="space-y-1.5">
+              <Label htmlFor="lead-loss-comment">{t("leads.lossComment")}</Label>
+              <Textarea
+                id="lead-loss-comment"
+                value={lossComment}
+                onChange={(e) => setLossComment(e.target.value)}
+                placeholder={t("leads.lossCommentPlaceholder")}
+                rows={3}
+                maxLength={2000}
+                required
+              />
+            </div>
+          </div>
           <DialogFooter>
             <Button
               type="button"
@@ -2159,18 +3089,41 @@ export default function LeadsBoard() {
               onClick={() => {
                 restoreDragSnapshot()
                 setLossOpen(null)
+                setLossComment("")
               }}
             >
               {t("common.cancel")}
             </Button>
             <Button
               type="button"
+              disabled={!lossComment.trim() || saving}
+              loading={saving}
               onClick={() => {
                 if (!lossOpen) return
+                const note = lossComment.trim()
+                if (!note) {
+                  toast({
+                    title: t("leads.lossCommentRequired"),
+                    variant: "destructive",
+                  })
+                  return
+                }
                 dragSnapshotRef.current = null
-                void applyMove(lossOpen.leadId, lossOpen.stageId, lossReason).then(() =>
-                  setLossOpen(null),
-                )
+                setSaving(true)
+                void applyMove(
+                  lossOpen.leadId,
+                  lossOpen.stageId,
+                  lossReason,
+                  lossOpen.fromStageId,
+                  note,
+                ).then((ok) => {
+                  setSaving(false)
+                  if (ok) {
+                    setLossOpen(null)
+                    setLossComment("")
+                    toast({ title: t("leads.statusChanged") })
+                  }
+                })
               }}
             >
               {t("common.save")}
@@ -2215,8 +3168,81 @@ export default function LeadsBoard() {
         </AlertDialogContent>
       </AlertDialog>
 
+      <Dialog
+        open={followUpOpen}
+        onOpenChange={(open) => {
+          if (!open && !saving) setFollowUpOpen(false)
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{t("leads.followUpTitle")}</DialogTitle>
+            <DialogDescription>{t("leads.followUpHint")}</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="lead-followup-comment">{t("leads.followUpComment")}</Label>
+              <Textarea
+                id="lead-followup-comment"
+                value={followUpText}
+                onChange={(e) => setFollowUpText(e.target.value)}
+                placeholder={t("leads.followUpCommentPlaceholder")}
+                className="min-h-[96px] rounded-lg border-slate-200"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="lead-followup-due">{t("leads.followUpWhen")}</Label>
+              <Input
+                id="lead-followup-due"
+                type="datetime-local"
+                value={followUpDue}
+                onChange={(e) => setFollowUpDue(e.target.value)}
+                className="h-10 rounded-lg border-slate-200"
+              />
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {(
+                  [
+                    ["1h", "leads.followUpPreset1h"],
+                    ["tomorrow", "leads.followUpPresetTomorrow"],
+                    ["3d", "leads.followUpPreset3d"],
+                  ] as const
+                ).map(([kind, key]) => (
+                  <button
+                    key={kind}
+                    type="button"
+                    className="cursor-pointer rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 transition hover:border-teal-300 hover:bg-teal-50 hover:text-teal-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900"
+                    onClick={() => setFollowUpDue(followUpPreset(kind))}
+                  >
+                    {t(key)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={saving}
+              onClick={() => setFollowUpOpen(false)}
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button
+              type="button"
+              loading={saving}
+              disabled={!followUpText.trim() || !followUpDue}
+              className="bg-teal-600 hover:bg-teal-700"
+              onClick={() => void submitFollowUp()}
+            >
+              {t("leads.followUpSave")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       {/* Detail — CRM reference split layout */}
-      <Dialog open={!!selected} onOpenChange={(o) => !o && setSelected(null)}>
+      <Dialog open={!!selected} onOpenChange={(o) => !o && closeLead()}>
         <DialogContent
           showCloseButton={false}
           className="max-h-[min(92vh,880px)] gap-0 overflow-hidden rounded-2xl border-slate-200 p-0 shadow-xl sm:max-w-5xl"
@@ -2237,18 +3263,6 @@ export default function LeadsBoard() {
                   <DialogHeader className="mb-5 space-y-0 text-left">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        {selectedStage ? (
-                          <div className="mb-2 inline-flex items-center gap-2">
-                            <span
-                              className="h-4 w-1 rounded-full"
-                              style={{ backgroundColor: stageAccentColor(selectedStage) }}
-                              aria-hidden
-                            />
-                            <span className="text-xs font-medium text-slate-600">
-                              {stageLabel(selectedStage, locale)}
-                            </span>
-                          </div>
-                        ) : null}
                         <DialogTitle className="text-[22px] font-bold tracking-tight text-slate-900">
                           {selected.name}
                         </DialogTitle>
@@ -2263,14 +3277,145 @@ export default function LeadsBoard() {
                         className="shrink-0 rounded-lg bg-sky-50 px-3.5 text-sky-700 shadow-none hover:bg-sky-100 hover:text-sky-800"
                       >
                         <a href={`tel:${selected.phone}`}>
-                          <Phone className="mr-1.5 h-3.5 w-3.5" />
+                          <Phone className="mr-1.5 h-3.5 w-3.5" aria-hidden />
                           {t("leads.call")}
                         </a>
                       </Button>
                     </div>
+
+                    <div className="mt-4 flex flex-wrap items-center gap-2">
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <button
+                            type="button"
+                            className={cn(
+                              "inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-800 shadow-sm transition duration-150",
+                              "hover:border-slate-300 hover:bg-slate-50",
+                              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-1",
+                            )}
+                            aria-label={t("leads.changeStatus")}
+                          >
+                            <span
+                              className="h-2.5 w-2.5 shrink-0 rounded-full"
+                              style={{
+                                backgroundColor: selectedStage
+                                  ? stageAccentColor(selectedStage)
+                                  : "#94a3b8",
+                              }}
+                              aria-hidden
+                            />
+                            <span className="max-w-[10rem] truncate">
+                              {selectedStage
+                                ? stageLabel(selectedStage, locale)
+                                : t("leads.fieldStage")}
+                            </span>
+                            <ChevronDown className="h-3.5 w-3.5 text-slate-400" aria-hidden />
+                          </button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="start" className="w-56">
+                          <DropdownMenuLabel className="text-xs font-medium text-slate-500">
+                            {t("leads.changeStatusHint")}
+                          </DropdownMenuLabel>
+                          <DropdownMenuSeparator />
+                          {stages.map((stage) => {
+                            const active = stage.id === selected.stageId
+                            const blockedReturn =
+                              PROTECTED_STAGE_KEYS.has(stage.key) && !active
+                            return (
+                              <DropdownMenuItem
+                                key={stage.id}
+                                className="cursor-pointer gap-2"
+                                disabled={active || saving || blockedReturn}
+                                onSelect={() => requestStageChange(selected.id, stage.id)}
+                              >
+                                <span
+                                  className="h-2.5 w-2.5 shrink-0 rounded-full"
+                                  style={{ backgroundColor: stageAccentColor(stage) }}
+                                  aria-hidden
+                                />
+                                <span className="flex-1 truncate">
+                                  {stageLabel(stage, locale)}
+                                </span>
+                                {active ? (
+                                  <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden />
+                                ) : null}
+                              </DropdownMenuItem>
+                            )
+                          })}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <button
+                            type="button"
+                            className={cn(
+                              "inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-800 shadow-sm transition duration-150",
+                              "hover:border-slate-300 hover:bg-slate-50",
+                              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-1",
+                            )}
+                            aria-label={t("leads.priority")}
+                          >
+                            <span
+                              className="h-2.5 w-2.5 shrink-0 rounded-full"
+                              style={{ backgroundColor: PRIORITY_DOT[selectedPriority] }}
+                              aria-hidden
+                            />
+                            <span className="max-w-[10rem] truncate">
+                              {t(`leads.priority.${selectedPriority}`)}
+                            </span>
+                            <ChevronDown className="h-3.5 w-3.5 text-slate-400" aria-hidden />
+                          </button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="start" className="w-56">
+                          <DropdownMenuLabel className="text-xs font-medium text-slate-500">
+                            {t("leads.priority")}
+                          </DropdownMenuLabel>
+                          <DropdownMenuSeparator />
+                          {LEAD_PRIORITIES.map((p) => {
+                            const active = p === selectedPriority
+                            return (
+                              <DropdownMenuItem
+                                key={p}
+                                className="cursor-pointer gap-2"
+                                disabled={active || saving}
+                                onSelect={() => void setLeadPriority(selected.id, p)}
+                              >
+                                <span
+                                  className="h-2.5 w-2.5 shrink-0 rounded-full"
+                                  style={{ backgroundColor: PRIORITY_DOT[p] }}
+                                  aria-hidden
+                                />
+                                <span className="flex-1 truncate">
+                                  {t(`leads.priority.${p}`)}
+                                </span>
+                                {active ? (
+                                  <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden />
+                                ) : null}
+                              </DropdownMenuItem>
+                            )
+                          })}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-9 cursor-pointer rounded-lg border-teal-200 bg-teal-50 px-3 text-teal-800 shadow-none hover:bg-teal-100 hover:text-teal-900"
+                        onClick={() => {
+                          setFollowUpText("")
+                          setFollowUpDue(defaultFollowUpDue())
+                          setFollowUpOpen(true)
+                        }}
+                      >
+                        <Clock className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+                        {t("leads.followUp")}
+                      </Button>
+                    </div>
                   </DialogHeader>
 
-                  <p className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-400">
+                  <p className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-700">
                     {t("leads.detailsSection")}
                   </p>
                   <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
@@ -2321,8 +3466,59 @@ export default function LeadsBoard() {
                     />
                   </div>
 
+                  {activeFollowUps(selected).length > 0 ? (
+                    <div className="mt-6">
+                      <p className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-700">
+                        {t("leads.followUpPending")}
+                      </p>
+                      <div className="space-y-2">
+                        {activeFollowUps(selected).map((fu) => {
+                          const overdue = new Date(fu.dueAt).getTime() <= nowMs
+                          return (
+                            <div
+                              key={fu.id}
+                              className={cn(
+                                "flex items-start gap-3 rounded-xl border px-3.5 py-3",
+                                overdue
+                                  ? "border-amber-200 bg-amber-50/80"
+                                  : "border-teal-100 bg-teal-50/60",
+                              )}
+                            >
+                              <Clock
+                                className={cn(
+                                  "mt-0.5 h-4 w-4 shrink-0",
+                                  overdue ? "text-amber-700" : "text-teal-700",
+                                )}
+                                aria-hidden
+                              />
+                              <div className="min-w-0 flex-1">
+                                <p className="text-sm font-medium text-slate-900">{fu.text}</p>
+                                <p className="mt-0.5 text-xs text-slate-500">
+                                  {t("leads.followUpDue", { date: formatDateTime(fu.dueAt) })}
+                                  {fu.createdByName ? ` · ${fu.createdByName}` : ""}
+                                </p>
+                              </div>
+                              {!overdue ? (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-8 shrink-0 cursor-pointer px-2 text-xs text-slate-500 hover:text-slate-800"
+                                  disabled={saving}
+                                  onClick={() => void cancelFollowUp(fu.id)}
+                                >
+                                  {t("leads.followUpCancel")}
+                                </Button>
+                              ) : null}
+                            </div>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  ) : null}
+
                   <div className="mt-7">
-                    <p className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-400">
+                    <p className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-700">
                       {t("leads.activityTimeline")}
                     </p>
                     <div className="rounded-xl bg-slate-100 px-4 py-4">
@@ -2375,31 +3571,118 @@ export default function LeadsBoard() {
                     </a>
                   </div>
 
-                  <div className="mb-5 flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-3.5 py-3">
-                    <AvatarBubble
-                      name={selectedAssignee?.name ?? selected.name}
-                      url={selectedAssignee?.avatarUrl}
-                      size="md"
-                    />
+                  <div className="mb-5 flex items-center gap-3">
+                    <AvatarBubble name={selected.name} url={null} size="md" />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-semibold text-slate-900">
                         {selected.name}
                       </p>
                       <p className="truncate text-xs text-slate-400">{selected.phone}</p>
                     </div>
-                    <span className="shrink-0 rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                    <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
                       {t("leads.contactBadge")}
                     </span>
                   </div>
 
-                  <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-400">
+                  <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-900">
+                    {t("leads.filterAssignee")}
+                  </p>
+                  <div className="mb-5">
+                    <div className="flex items-center gap-3">
+                      <AvatarBubble
+                        name={selectedAssignee?.name ?? null}
+                        url={selectedAssignee?.avatarUrl}
+                        size="md"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold text-slate-900">
+                          {selectedAssignee?.name ?? t("leads.unassigned")}
+                        </p>
+                        <p className="truncate text-xs text-slate-400">
+                          {selected.assigneeId
+                            ? t("leads.assigneeHint")
+                            : t("leads.assignHint")}
+                        </p>
+                      </div>
+                      {canReassign ? (
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <button
+                              type="button"
+                              disabled={saving || Boolean(assigningId)}
+                              className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
+                              aria-label={t("leads.reassign")}
+                              title={t("leads.reassign")}
+                            >
+                              <MoreVertical className="h-4 w-4" aria-hidden />
+                            </button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="w-64">
+                            <DropdownMenuLabel className="text-xs font-medium text-slate-500">
+                              {t("leads.reassign")}
+                            </DropdownMenuLabel>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                              className="cursor-pointer gap-2"
+                              disabled={!selected.assigneeId || saving}
+                              onSelect={() => void reassignLead(selected.id, null)}
+                            >
+                              <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-100 text-[10px] font-semibold text-slate-500">
+                                —
+                              </span>
+                              <span className="flex-1 truncate">{t("leads.unassigned")}</span>
+                              {!selected.assigneeId ? (
+                                <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden />
+                              ) : null}
+                            </DropdownMenuItem>
+                            {assignees.map((a) => {
+                              const active = a.id === selected.assigneeId
+                              return (
+                                <DropdownMenuItem
+                                  key={a.id}
+                                  className="cursor-pointer gap-2"
+                                  disabled={active || saving}
+                                  onSelect={() => void reassignLead(selected.id, a.id)}
+                                >
+                                  <AvatarBubble name={a.name} url={a.avatarUrl} />
+                                  <span className="flex-1 truncate">{a.name}</span>
+                                  {active ? (
+                                    <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden />
+                                  ) : null}
+                                </DropdownMenuItem>
+                              )
+                            })}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      ) : null}
+                    </div>
+
+                    {selectedStage?.key === "new" &&
+                    selected.assigneeId !== user?.id &&
+                    (!selected.assigneeId || canReassign) ? (
+                      <button
+                        type="button"
+                        disabled={Boolean(assigningId) || saving}
+                        className={cn(
+                          "mt-3 inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3 text-sm font-medium text-sky-800 transition",
+                          "hover:border-sky-300 hover:bg-sky-100",
+                          "disabled:cursor-not-allowed disabled:opacity-60",
+                          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-1",
+                        )}
+                        onClick={() => void assignLeadToMe(selected.id)}
+                      >
+                        <UserPlus className="h-3.5 w-3.5" aria-hidden />
+                        {assigningId === selected.id
+                          ? t("common.loading")
+                          : t("leads.assignToMe")}
+                      </button>
+                    ) : null}
+                  </div>
+
+                  <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-900">
                     {t("leads.generalInfo")}
                   </p>
                   <div className="mb-5 space-y-0.5">
-                    <InfoRow
-                      label={t("leads.filterAssignee")}
-                      value={selectedAssignee?.name ?? t("leads.unassigned")}
-                    />
                     <InfoRow label={t("leads.fieldPhone")} value={selected.phone} />
                     <InfoRow
                       label={t("leads.fieldParent")}
@@ -2419,7 +3702,7 @@ export default function LeadsBoard() {
                     />
                   </div>
 
-                  <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-400">
+                  <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-900">
                     {t("leads.otherInfo")}
                   </p>
                   <div className="mb-5 space-y-0.5">
@@ -2441,7 +3724,7 @@ export default function LeadsBoard() {
                     />
                   </div>
 
-                  <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-400">
+                  <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-900">
                     {t("leads.comments")}
                   </p>
                   <div className="mb-3 max-h-40 flex-1 space-y-2 overflow-y-auto">
@@ -2502,9 +3785,9 @@ function DetailFieldCard({
   className?: string
 }) {
   return (
-    <div className={cn("rounded-xl border border-slate-200 bg-white px-3.5 py-3", className)}>
-      <p className="text-[11px] text-slate-400">{label}</p>
-      <p className="mt-1 text-sm font-medium text-slate-900">{value}</p>
+    <div className={cn("rounded-xl bg-white px-3.5 py-3", className)}>
+      <p className="text-[11px] font-medium text-slate-900">{label}</p>
+      <p className="mt-1 text-sm font-medium text-slate-500">{value}</p>
     </div>
   )
 }

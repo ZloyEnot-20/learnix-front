@@ -22,7 +22,7 @@ export function canAccessAdmin(type: UserType): boolean {
   return type === "super_admin" || type === "admin" || type === "teacher"
 }
 
-/** Post-login route for the web app. */
+/** Post-login route for the web app (locale prefix added by middleware / localizePath). */
 export function redirectAfterAuth(type: UserType): string {
   if (type !== "student") return "/admin"
   return "/mobile-only"
@@ -178,7 +178,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = () => {
     setUser(null)
     setOrgStatus(null)
-    clearTokens()
+    void (async () => {
+      try {
+        if (getAccessToken()) await authApi.logout()
+      } catch {
+        // Local sign-out still proceeds if the server call fails.
+      } finally {
+        clearTokens()
+      }
+    })()
   }
 
   return (

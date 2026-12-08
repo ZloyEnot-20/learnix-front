@@ -6,6 +6,7 @@ export type Subject = "reading" | "listening" | "writing" | "speaking" | "gramma
 
 export interface GroupSubject {
   id: string
+  key?: string | null
   nameUz: string
   nameRu: string
   nameEn: string
@@ -25,6 +26,8 @@ export interface Group {
   name: string
   description?: string
   teacherId?: string
+  /** Display name from API list/detail — avoid loading /users just for labels. */
+  teacherName?: string | null
   subjectId?: string | null
   subject?: GroupSubject | null
   roomId?: string | null
@@ -249,6 +252,8 @@ export interface LessonSession {
   room?: GroupRoom | null
   canceled?: boolean
   cancelReason?: string
+  /** Only `teacher` reduces conducted-lessons KPI. */
+  cancelFault?: "teacher" | "student" | "admin" | "external"
   attendanceMarked?: boolean
   attendance: AttendanceRecord[]
   createdAt: string

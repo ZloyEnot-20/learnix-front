@@ -5,12 +5,13 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
+  Sheet,
+  SheetClose,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet"
 import {
   Select,
   SelectContent,
@@ -22,10 +23,17 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Fingerprint,
+  Globe,
+  Hash,
+  Monitor,
   RefreshCw,
   ScrollText,
   Search,
+  Tag,
+  Target,
   User,
+  X,
 } from "lucide-react"
 import { auditApi, type AuditLogEntry } from "@/lib/api"
 import { TableSkeleton } from "./skeletons"
@@ -365,7 +373,10 @@ export default function AuditSection() {
                     <tr
                       key={log.id}
                       onClick={() => setSelected(log)}
-                      className="cursor-pointer transition-colors hover:bg-slate-50/80"
+                      className={cn(
+                        "cursor-pointer transition-colors hover:bg-slate-50/80",
+                        selected?.id === log.id && "bg-sky-50/70 hover:bg-sky-50/70",
+                      )}
                     >
                       <td className="whitespace-nowrap px-4 py-3 text-slate-600">
                         {formatDate(log.createdAt)}
@@ -417,109 +428,275 @@ export default function AuditSection() {
         </div>
       )}
 
-      <AuditDetailModal log={selected} onClose={() => setSelected(null)} />
+      <AuditDetailPanel
+        log={selected}
+        open={Boolean(selected)}
+        onOpenChange={(open) => {
+          if (!open) setSelected(null)
+        }}
+      />
     </div>
   )
 }
 
-function AuditDetailModal({
+function MetaRow({
+  icon,
+  label,
+  children,
+}: {
+  icon: ReactNode
+  label: string
+  children: ReactNode
+}) {
+  return (
+    <div className="grid grid-cols-[minmax(0,7.25rem)_minmax(0,1fr)] items-start gap-2 py-1.5">
+      <div className="flex min-w-0 items-center gap-1.5 pt-0.5 text-xs text-slate-500">
+        <span className="flex h-4 w-4 shrink-0 items-center justify-center text-slate-400">
+          {icon}
+        </span>
+        <span className="truncate">{label}</span>
+      </div>
+      <div className="min-w-0">{children}</div>
+    </div>
+  )
+}
+
+function actorInitials(name: string): string {
+  return (
+    name
+      .split(" ")
+      .filter(Boolean)
+      .map((p) => p[0])
+      .slice(0, 2)
+      .join("")
+      .toUpperCase() || "?"
+  )
+}
+
+function AuditDetailPanel({
   log,
-  onClose,
+  open,
+  onOpenChange,
 }: {
   log: AuditLogEntry | null
-  onClose: () => void
+  open: boolean
+  onOpenChange: (open: boolean) => void
 }) {
   const { t, formatDate } = useI18n()
-  if (!log) return null
-
-  const meta = categoryMeta(log.category, t)
+  const meta = log ? categoryMeta(log.category, t) : null
+  const summary = log ? describeEvent(log, t) : ""
+  const hasTarget = Boolean(log?.targetType || log?.targetId || log?.targetLabel)
+  const hasRaw = Boolean(log?.details && Object.keys(log.details).length > 0)
 
   return (
-    <Dialog open={Boolean(log)} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>{describeEvent(log, t)}</DialogTitle>
-          <DialogDescription>{formatDate(log.createdAt)}</DialogDescription>
-        </DialogHeader>
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent
+        side="right"
+        className={cn(
+          "gap-0 overflow-hidden border-0 bg-white p-0 shadow-[-8px_0_32px_rgba(15,23,42,0.12)]",
+          "!inset-y-3 !right-3 !left-auto !h-[calc(100dvh-1.5rem)]",
+          "w-[min(calc(100vw-1.5rem),28rem)] sm:!max-w-lg",
+          "rounded-2xl",
+          "[&>button]:hidden",
+        )}
+      >
+        {log && meta ? (
+          <div className="flex h-full min-h-0 flex-col">
+            <SheetHeader className="shrink-0 space-y-0 border-b border-slate-100 px-4 py-3 text-left">
+              <div className="flex items-center justify-between gap-2">
+                <SheetTitle className="text-sm font-semibold text-slate-700">
+                  {t("section.audit.title")}
+                </SheetTitle>
+                <SheetDescription className="sr-only">{summary}</SheetDescription>
+                <SheetClose asChild>
+                  <button
+                    type="button"
+                    className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800"
+                    aria-label={t("common.close")}
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </SheetClose>
+              </div>
+            </SheetHeader>
 
-        <div className="space-y-4 text-sm">
-          <DetailSection title={t("audit.detail.summary")}>
-            <DetailRow label={t("audit.detail.area")} value={meta.label} />
-            <DetailRow label={t("audit.detail.action")} value={formatAction(log.action, t)} />
-          </DetailSection>
+            <div className="shrink-0 px-4 pt-4">
+              <div className="flex items-start gap-2.5">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-xs font-semibold text-white">
+                  {actorInitials(log.actorName)}
+                </div>
+                <div className="min-w-0 pt-0.5">
+                  <h2 className="text-base font-bold leading-snug tracking-tight text-slate-950">
+                    {summary}
+                  </h2>
+                  <p className="mt-1 text-xs text-slate-500">{formatDate(log.createdAt)}</p>
+                </div>
+              </div>
 
-          <DetailSection title={t("audit.detail.who")}>
-            <DetailRow label={t("audit.detail.name")} value={log.actorName} />
-            <DetailRow label={t("audit.detail.role")} value={roleLabel(log.actorType, t)} />
-            {log.actorId && (
-              <DetailRow label={t("audit.detail.userId")} value={log.actorId} mono />
-            )}
-          </DetailSection>
+              <div className="mt-3 divide-y divide-slate-100 border-y border-slate-100">
+                <MetaRow
+                  icon={<Tag className="h-3.5 w-3.5" aria-hidden="true" />}
+                  label={t("audit.detail.area")}
+                >
+                  <Badge variant="outline" className={cn("text-[11px]", meta.cls)}>
+                    {meta.label}
+                  </Badge>
+                </MetaRow>
+                <MetaRow
+                  icon={<ScrollText className="h-3.5 w-3.5" aria-hidden="true" />}
+                  label={t("audit.detail.action")}
+                >
+                  <span className="text-xs font-medium text-slate-800">
+                    {formatAction(log.action, t)}
+                  </span>
+                </MetaRow>
+                <MetaRow
+                  icon={<Clock className="h-3.5 w-3.5" aria-hidden="true" />}
+                  label={t("audit.col.when")}
+                >
+                  <span className="text-xs font-medium text-slate-800">
+                    {formatDate(log.createdAt)}
+                  </span>
+                </MetaRow>
+              </div>
+            </div>
 
-          {(log.targetType || log.targetId || log.targetLabel) && (
-            <DetailSection title={t("audit.detail.subject")}>
-              {log.targetLabel && (
-                <DetailRow label={t("audit.detail.name")} value={log.targetLabel} />
-              )}
-              {log.targetType && (
-                <DetailRow label={t("audit.detail.type")} value={log.targetType} />
-              )}
-              {log.targetId && (
-                <DetailRow label={t("audit.detail.id")} value={log.targetId} mono />
-              )}
-            </DetailSection>
-          )}
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-4 pt-4">
+              <section>
+                <h3 className="mb-1 text-sm font-semibold text-slate-900">
+                  {t("audit.detail.who")}
+                </h3>
+                <div className="divide-y divide-slate-100 border-y border-slate-100">
+                  <MetaRow
+                    icon={<User className="h-3.5 w-3.5" aria-hidden="true" />}
+                    label={t("audit.detail.name")}
+                  >
+                    <span className="text-xs font-semibold text-slate-800">{log.actorName}</span>
+                  </MetaRow>
+                  <MetaRow
+                    icon={<Tag className="h-3.5 w-3.5" aria-hidden="true" />}
+                    label={t("audit.detail.role")}
+                  >
+                    <span className="text-xs font-medium text-slate-800">
+                      {roleLabel(log.actorType, t)}
+                    </span>
+                  </MetaRow>
+                  {log.actorId ? (
+                    <MetaRow
+                      icon={<Fingerprint className="h-3.5 w-3.5" aria-hidden="true" />}
+                      label={t("audit.detail.userId")}
+                    >
+                      <span className="break-all font-mono text-[11px] text-slate-700">
+                        {log.actorId}
+                      </span>
+                    </MetaRow>
+                  ) : null}
+                </div>
+              </section>
 
-          <DetailSection title={t("audit.detail.technical")}>
-            <DetailRow label={t("audit.detail.eventId")} value={log.id} mono />
-            <DetailRow label={t("audit.detail.category")} value={log.category} mono />
-            <DetailRow label={t("audit.detail.actionCode")} value={log.action} mono />
-            {log.ipAddress && (
-              <DetailRow label={t("audit.detail.ip")} value={log.ipAddress} mono />
-            )}
-            {log.userAgent && (
-              <DetailRow label={t("audit.detail.browser")} value={log.userAgent} />
-            )}
-          </DetailSection>
+              {hasTarget ? (
+                <section>
+                  <h3 className="mb-1 text-sm font-semibold text-slate-900">
+                    {t("audit.detail.subject")}
+                  </h3>
+                  <div className="divide-y divide-slate-100 border-y border-slate-100">
+                    {log.targetLabel ? (
+                      <MetaRow
+                        icon={<Target className="h-3.5 w-3.5" aria-hidden="true" />}
+                        label={t("audit.detail.name")}
+                      >
+                        <span className="text-xs font-semibold text-slate-800">
+                          {log.targetLabel}
+                        </span>
+                      </MetaRow>
+                    ) : null}
+                    {log.targetType ? (
+                      <MetaRow
+                        icon={<Tag className="h-3.5 w-3.5" aria-hidden="true" />}
+                        label={t("audit.detail.type")}
+                      >
+                        <span className="text-xs font-medium text-slate-800">{log.targetType}</span>
+                      </MetaRow>
+                    ) : null}
+                    {log.targetId ? (
+                      <MetaRow
+                        icon={<Hash className="h-3.5 w-3.5" aria-hidden="true" />}
+                        label={t("audit.detail.id")}
+                      >
+                        <span className="break-all font-mono text-[11px] text-slate-700">
+                          {log.targetId}
+                        </span>
+                      </MetaRow>
+                    ) : null}
+                  </div>
+                </section>
+              ) : null}
 
-          {log.details && Object.keys(log.details).length > 0 && (
-            <DetailSection title={t("audit.detail.raw")}>
-              <pre className="max-h-48 overflow-auto rounded-lg bg-slate-100 p-3 text-[11px] leading-relaxed text-slate-700">
-                {formatDetailsJson(log.details, t)}
-              </pre>
-            </DetailSection>
-          )}
-        </div>
-      </DialogContent>
-    </Dialog>
-  )
-}
+              <section>
+                <h3 className="mb-1 text-sm font-semibold text-slate-900">
+                  {t("audit.detail.technical")}
+                </h3>
+                <div className="divide-y divide-slate-100 border-y border-slate-100">
+                  <MetaRow
+                    icon={<Hash className="h-3.5 w-3.5" aria-hidden="true" />}
+                    label={t("audit.detail.eventId")}
+                  >
+                    <span className="break-all font-mono text-[11px] text-slate-700">{log.id}</span>
+                  </MetaRow>
+                  <MetaRow
+                    icon={<Tag className="h-3.5 w-3.5" aria-hidden="true" />}
+                    label={t("audit.detail.category")}
+                  >
+                    <span className="break-all font-mono text-[11px] text-slate-700">
+                      {log.category}
+                    </span>
+                  </MetaRow>
+                  <MetaRow
+                    icon={<ScrollText className="h-3.5 w-3.5" aria-hidden="true" />}
+                    label={t("audit.detail.actionCode")}
+                  >
+                    <span className="break-all font-mono text-[11px] text-slate-700">
+                      {log.action}
+                    </span>
+                  </MetaRow>
+                  {log.ipAddress ? (
+                    <MetaRow
+                      icon={<Globe className="h-3.5 w-3.5" aria-hidden="true" />}
+                      label={t("audit.detail.ip")}
+                    >
+                      <span className="break-all font-mono text-[11px] text-slate-700">
+                        {log.ipAddress}
+                      </span>
+                    </MetaRow>
+                  ) : null}
+                  {log.userAgent ? (
+                    <MetaRow
+                      icon={<Monitor className="h-3.5 w-3.5" aria-hidden="true" />}
+                      label={t("audit.detail.browser")}
+                    >
+                      <span className="break-words text-xs leading-relaxed text-slate-700">
+                        {log.userAgent}
+                      </span>
+                    </MetaRow>
+                  ) : null}
+                </div>
+              </section>
 
-function DetailSection({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <div>
-      <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">{title}</p>
-      <div className="space-y-1.5 rounded-xl border border-slate-100 bg-slate-50/50 p-3">{children}</div>
-    </div>
-  )
-}
-
-function DetailRow({
-  label,
-  value,
-  mono = false,
-}: {
-  label: string
-  value: string
-  mono?: boolean
-}) {
-  return (
-    <div className="flex gap-3 text-sm">
-      <span className="w-28 shrink-0 text-slate-500">{label}</span>
-      <span className={cn("min-w-0 break-all text-slate-900", mono && "font-mono text-xs")}>
-        {value}
-      </span>
-    </div>
+              {hasRaw ? (
+                <section>
+                  <h3 className="mb-2 text-sm font-semibold text-slate-900">
+                    {t("audit.detail.raw")}
+                  </h3>
+                  <pre className="max-h-56 overflow-auto rounded-xl border border-slate-100 bg-slate-50 p-3 text-[11px] leading-relaxed text-slate-700">
+                    {formatDetailsJson(log.details, t)}
+                  </pre>
+                </section>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+      </SheetContent>
+    </Sheet>
   )
 }
 

@@ -19,14 +19,14 @@ export default function LoginPage() {
   const [error, setError] = useState("")
   const [submitting, setSubmitting] = useState(false)
   const { login: signIn, user, isLoading } = useAuth()
-  const { t } = useI18n()
+  const { t, localizePath } = useI18n()
   const router = useRouter()
 
   useEffect(() => {
     if (!isLoading && user) {
-      router.replace(redirectAfterAuth(user.type))
+      router.replace(localizePath(redirectAfterAuth(user.type)))
     }
-  }, [isLoading, user, router])
+  }, [isLoading, localizePath, user, router])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()

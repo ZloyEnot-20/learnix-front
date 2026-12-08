@@ -15,6 +15,12 @@ const NAV_COLLAPSE_STORAGE_KEY = "learnix-admin-nav-collapsed"
 const SIDEBAR_RAIL_STORAGE_KEY = "learnix-admin-sidebar-collapsed"
 const NAV_SCROLL_STORAGE_KEY = "learnix-admin-nav-scroll"
 const NAV_SECTION_ANIMATION_MS = 300
+const SIDEBAR_WIDTH_MS = 300
+/** Money + Administration stay collapsed until the user opens them. */
+const DEFAULT_COLLAPSED_SECTIONS: Record<string, boolean> = {
+  money: true,
+  administration: true,
+}
 /** Survives Next.js remounts when /admin/[section] changes. */
 let navScrollTopMemory = 0
 
@@ -46,12 +52,15 @@ function writeNavScroll(top: number) {
 }
 
 function readCollapsedSections(): Record<string, boolean> {
-  if (typeof window === "undefined") return {}
+  if (typeof window === "undefined") return { ...DEFAULT_COLLAPSED_SECTIONS }
   try {
     const raw = localStorage.getItem(NAV_COLLAPSE_STORAGE_KEY)
-    return raw ? (JSON.parse(raw) as Record<string, boolean>) : {}
+    if (raw == null) return { ...DEFAULT_COLLAPSED_SECTIONS }
+    const stored = JSON.parse(raw) as Record<string, boolean>
+    // Explicit false (opened by user) overrides defaults; missing keys keep defaults.
+    return { ...DEFAULT_COLLAPSED_SECTIONS, ...stored }
   } catch {
-    return {}
+    return { ...DEFAULT_COLLAPSED_SECTIONS }
   }
 }
 
@@ -72,11 +81,17 @@ export interface NavItem {
   label: string
   icon: React.ComponentType<{ className?: string }>
   badge?: string | number
+  /** Accent badge for unread/attention counts (e.g. notifications). */
+  badgeVariant?: "default" | "accent"
+  /** Overrides default aria-label when badge conveys unread state. */
+  ariaLabel?: string
   /** If set, clicking navigates to this URL instead of selecting a tab. */
   href?: string
 }
 
 export interface NavSection {
+  /** Stable key for collapse state (locale-independent). */
+  id?: string
   label?: string
   items: NavItem[]
 }
@@ -98,6 +113,7 @@ interface AdminShellProps {
 }
 
 function navSectionKey(section: NavSection, idx: number): string {
+  if (section.id) return section.id
   return section.label?.toLowerCase().replace(/\s+/g, "-") ?? `section-${idx}`
 }
 
@@ -114,7 +130,7 @@ function NavTooltip({
   return (
     <Tooltip>
       <TooltipTrigger asChild>{children}</TooltipTrigger>
-      <TooltipContent side="right" sideOffset={10}>
+      <TooltipContent side="right" align="center" sideOffset={8}>
         {label}
       </TooltipContent>
     </Tooltip>
@@ -131,8 +147,17 @@ interface SideNavProps {
   onLogout: () => void
   scrollRef: React.RefObject<HTMLDivElement | null>
   compactHeader?: boolean
-  /** Desktop icon-rail mode */
+  /** Desktop icon-rail chrome: section headers collapsed, footer stacked, tooltips on. */
   rail?: boolean
+  /**
+   * Hide text labels (steady rail). During expand this stays false so overflow clipping
+   * can reveal labels while width animates — avoids a late label pop.
+   */
+  hideLabels?: boolean
+  /** Keep every section expanded so rail icons stay visible. */
+  forceSectionsOpen?: boolean
+  /** Skip section open/close animation while the rail width is transitioning. */
+  freezeSectionMotion?: boolean
 }
 
 function SideNav({
@@ -146,6 +171,9 @@ function SideNav({
   scrollRef,
   compactHeader = false,
   rail = false,
+  hideLabels = false,
+  forceSectionsOpen = false,
+  freezeSectionMotion = false,
 }: SideNavProps) {
   const { t } = useI18n()
 
@@ -166,9 +194,11 @@ function SideNav({
         </span>
         <span
           className={cn(
-            "truncate text-lg font-bold tracking-tight text-slate-900 transition-opacity duration-200",
-            rail ? "opacity-0" : "opacity-100",
+            "truncate text-lg font-bold tracking-tight text-slate-900",
+            // Stay in layout; opacity only for steady rail (expand uses width clip).
+            hideLabels && "pointer-events-none select-none opacity-0",
           )}
+          aria-hidden={hideLabels}
         >
           Learnix
         </span>
@@ -183,7 +213,7 @@ function SideNav({
       >
         {sections.map((section, idx) => {
           const key = navSectionKey(section, idx)
-          const isOpen = rail || !collapsedSections[key]
+          const isOpen = forceSectionsOpen || !collapsedSections[key]
           const collapsible = !!section.label
 
           return (
@@ -191,36 +221,42 @@ function SideNav({
               {collapsible ? (
                 <div
                   className={cn(
-                    "grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
-                    rail ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr] opacity-100",
+                    "overflow-hidden",
+                    // Keep headers out of the icon rail; show after width settles (railVisual).
+                    // Item labels use hideLabels + width clip so they don't pop late.
+                    rail ? "pointer-events-none h-0" : "h-auto",
                   )}
+                  aria-hidden={rail}
                 >
-                  <div className="min-h-0 overflow-hidden">
-                    <button
-                      type="button"
-                      onClick={() => onToggleSection(key)}
-                      aria-expanded={isOpen}
-                      tabIndex={rail ? -1 : undefined}
-                      className="mb-0.5 flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-left transition-colors hover:bg-slate-50"
-                    >
-                      <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                        {section.label}
-                      </span>
-                      <ChevronDown
-                        className={cn(
-                          "h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform duration-300 motion-reduce:transition-none",
-                          isOpen && "rotate-180",
-                        )}
-                      />
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onToggleSection(key)}
+                    aria-expanded={isOpen}
+                    tabIndex={rail ? -1 : undefined}
+                    className="mb-0.5 flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-left transition-colors hover:bg-slate-50"
+                  >
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                      {section.label}
+                    </span>
+                    <ChevronDown
+                      className={cn(
+                        "h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform duration-300 motion-reduce:transition-none",
+                        isOpen && "rotate-180",
+                      )}
+                    />
+                  </button>
                 </div>
               ) : null}
 
-              <CollapsibleNavItems open={!collapsible || isOpen}>
+              <CollapsibleNavItems
+                open={!collapsible || isOpen}
+                instant={forceSectionsOpen || freezeSectionMotion}
+              >
                 {section.items.map((item) => {
                   const Icon = item.icon
                   const isActive = !item.href && active === item.id
+                  const isAccentBadge = item.badgeVariant === "accent"
+                  const showBadge = item.badge !== undefined && item.badge !== ""
                   return (
                     <NavTooltip key={item.id} label={item.label} enabled={rail}>
                       <button
@@ -228,38 +264,62 @@ function SideNav({
                         // Prevent focus scroll-into-view from jumping the nav list.
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={() => onNavigate(item.href, item.id)}
-                        title={rail ? item.label : undefined}
-                        aria-label={item.label}
+                        aria-label={item.ariaLabel ?? item.label}
                         className={cn(
+                          // Always full-row layout: aside overflow clips to the icon rail —
+                          // expanding width reveals labels without a second reflow.
                           "group relative flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm transition-colors",
                           isActive
                             ? "bg-slate-900 text-white shadow-sm"
                             : "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
                         )}
                       >
-                        <Icon
-                          className={cn(
-                            "h-4 w-4 shrink-0",
-                            isActive ? "text-white" : "text-slate-400 group-hover:text-slate-700",
+                        <span className="relative shrink-0">
+                          <Icon
+                            className={cn(
+                              "h-4 w-4",
+                              isActive ? "text-white" : "text-slate-400 group-hover:text-slate-700",
+                            )}
+                          />
+                          {rail && showBadge && (
+                            <span
+                              className={cn(
+                                "absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[9px] font-semibold tabular-nums leading-none",
+                                isAccentBadge
+                                  ? "bg-sky-500 text-white"
+                                  : isActive
+                                    ? "bg-white text-slate-900"
+                                    : "bg-slate-700 text-white",
+                              )}
+                              aria-hidden="true"
+                            >
+                              {item.badge}
+                            </span>
                           )}
-                        />
+                        </span>
                         <span
                           className={cn(
-                            "flex-1 truncate text-left transition-opacity duration-200",
-                            rail ? "opacity-0" : "opacity-100",
+                            "min-w-0 flex-1 truncate text-left",
+                            hideLabels && "pointer-events-none select-none opacity-0",
                           )}
+                          aria-hidden={hideLabels}
                         >
                           {item.label}
                         </span>
-                        {item.badge !== undefined && (
+                        {showBadge && (
                           <span
                             className={cn(
-                              "rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums transition-opacity duration-200",
-                              isActive
-                                ? "bg-white/15 text-white"
-                                : "bg-slate-100 text-slate-600 group-hover:bg-slate-200",
-                              rail ? "opacity-0" : "opacity-100",
+                              "flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[10px] font-semibold tabular-nums",
+                              hideLabels && "pointer-events-none select-none opacity-0",
+                              isAccentBadge
+                                ? isActive
+                                  ? "bg-sky-400 text-white"
+                                  : "bg-sky-500 text-white"
+                                : isActive
+                                  ? "bg-white/15 text-white"
+                                  : "bg-slate-100 text-slate-600 group-hover:bg-slate-200",
                             )}
+                            aria-hidden="true"
                           >
                             {item.badge}
                           </span>
@@ -277,8 +337,8 @@ function SideNav({
       <div className="border-t border-slate-200 px-3 py-3">
         <div
           className={cn(
-            "flex items-center gap-3",
-            rail && "flex-col justify-center gap-2",
+            "flex items-center",
+            rail ? "flex-col justify-center gap-2" : "gap-3",
           )}
         >
           <NavTooltip label={user.name} enabled={rail}>
@@ -292,9 +352,10 @@ function SideNav({
           </NavTooltip>
           <div
             className={cn(
-              "min-w-0 flex-1 transition-opacity duration-200",
-              rail ? "pointer-events-none hidden opacity-0" : "opacity-100",
+              "min-w-0 flex-1 overflow-hidden whitespace-nowrap",
+              hideLabels && "pointer-events-none select-none opacity-0",
             )}
+            aria-hidden={hideLabels}
           >
             <p className="truncate text-sm font-semibold leading-tight text-slate-900">
               {user.name}
@@ -335,9 +396,19 @@ export function AdminShell({
   const router = useRouter()
   const desktopScrollRef = useRef<HTMLDivElement>(null)
   const mobileScrollRef = useRef<HTMLDivElement>(null)
+  const railTimersRef = useRef<number[]>([])
   const [mobileOpen, setMobileOpen] = useState(false)
   const [collapsedSections, setCollapsedSections] = useState(readCollapsedSections)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed)
+  /** Visual rail mode — phased separately from width so layout and width don't fight. */
+  const [railVisual, setRailVisual] = useState(readSidebarCollapsed)
+  const [forceSectionsOpen, setForceSectionsOpen] = useState(readSidebarCollapsed)
+  const [railMotionLocked, setRailMotionLocked] = useState(false)
+
+  const clearRailTimers = () => {
+    railTimersRef.current.forEach((id) => window.clearTimeout(id))
+    railTimersRef.current = []
+  }
 
   const applyScroll = (top = readNavScroll()) => {
     if (desktopScrollRef.current) desktopScrollRef.current.scrollTop = top
@@ -372,6 +443,8 @@ export function AdminShell({
     localStorage.setItem(SIDEBAR_RAIL_STORAGE_KEY, sidebarCollapsed ? "1" : "0")
   }, [sidebarCollapsed])
 
+  useEffect(() => () => clearRailTimers(), [])
+
   useEffect(() => {
     sections.forEach((section, idx) => {
       const key = navSectionKey(section, idx)
@@ -379,9 +452,7 @@ export function AdminShell({
       if (!hasActive) return
       setCollapsedSections((prev) => {
         if (!prev[key]) return prev
-        const next = { ...prev }
-        delete next[key]
-        return next
+        return { ...prev, [key]: false }
       })
     })
   }, [active, sections])
@@ -401,22 +472,51 @@ export function AdminShell({
   }, [active])
 
   const toggleSection = (key: string) => {
-    setCollapsedSections((prev) => {
-      const next = { ...prev }
-      if (next[key]) delete next[key]
-      else next[key] = true
-      return next
-    })
+    setCollapsedSections((prev) => ({
+      ...prev,
+      [key]: !prev[key],
+    }))
   }
 
-  const toggleRail = () => setSidebarCollapsed((v) => !v)
+  const toggleRail = () => {
+    clearRailTimers()
+    setRailMotionLocked(true)
+
+    if (sidebarCollapsed) {
+      // Expand: snap sections to their real open/closed state, show labels in the clipped
+      // w-64 nav, then animate width so text is revealed by overflow — no late label pop.
+      setForceSectionsOpen(false)
+      setSidebarCollapsed(false)
+      railTimersRef.current.push(
+        window.setTimeout(() => {
+          setRailVisual(false)
+          setRailMotionLocked(false)
+        }, SIDEBAR_WIDTH_MS),
+      )
+      return
+    }
+
+    // Collapse: hide headers first, then hide labels + shrink + force-open rail icons.
+    setRailVisual(true)
+    railTimersRef.current.push(
+      window.setTimeout(() => {
+        setForceSectionsOpen(true)
+        setSidebarCollapsed(true)
+      }, 40),
+    )
+    railTimersRef.current.push(
+      window.setTimeout(() => {
+        setRailMotionLocked(false)
+      }, SIDEBAR_WIDTH_MS + 40),
+    )
+  }
 
   return (
     <div className="min-h-screen bg-slate-50">
       <aside
         className={cn(
           "fixed inset-y-0 left-0 z-30 hidden border-r border-slate-200/80 bg-white will-change-[width] lg:block",
-          "transition-[width] duration-300 ease-[cubic-bezier(0.4,0,0.2,1)] motion-reduce:transition-none",
+          "transition-[width] duration-300 ease-out motion-reduce:transition-none",
           sidebarCollapsed ? "w-[4.25rem]" : "w-64",
         )}
       >
@@ -431,7 +531,10 @@ export function AdminShell({
             user={user}
             onLogout={onLogout}
             scrollRef={desktopScrollRef}
-            rail={sidebarCollapsed}
+            rail={railVisual}
+            hideLabels={sidebarCollapsed}
+            forceSectionsOpen={forceSectionsOpen}
+            freezeSectionMotion={railMotionLocked}
           />
         </div>
         <Tooltip>
@@ -460,7 +563,7 @@ export function AdminShell({
 
       <div
         className={cn(
-          "flex min-h-dvh flex-col transition-[padding] duration-300 ease-[cubic-bezier(0.4,0,0.2,1)] motion-reduce:transition-none",
+          "flex min-h-dvh flex-col transition-[padding] duration-300 ease-out motion-reduce:transition-none",
           sidebarCollapsed ? "lg:pl-[4.25rem]" : "lg:pl-64",
           flushBottom && "h-dvh overflow-hidden",
         )}
@@ -519,14 +622,25 @@ export function AdminShell({
   )
 }
 
-function CollapsibleNavItems({ open, children }: { open: boolean; children: ReactNode }) {
+function CollapsibleNavItems({
+  open,
+  children,
+  instant = false,
+}: {
+  open: boolean
+  children: ReactNode
+  /** When true, skip height animation (used during rail width transition). */
+  instant?: boolean
+}) {
   return (
     <div
       className={cn(
-        "grid transition-[grid-template-rows,opacity] ease-in-out motion-reduce:transition-none",
+        "grid",
+        !instant &&
+          "transition-[grid-template-rows,opacity] ease-in-out motion-reduce:transition-none",
         open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
       )}
-      style={{ transitionDuration: `${NAV_SECTION_ANIMATION_MS}ms` }}
+      style={instant ? undefined : { transitionDuration: `${NAV_SECTION_ANIMATION_MS}ms` }}
     >
       <div className="min-h-0 overflow-hidden">
         <div className="space-y-1 pt-0.5">{children}</div>

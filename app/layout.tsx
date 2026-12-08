@@ -8,6 +8,7 @@ import { I18nProvider } from "@/lib/i18n/i18n-provider"
 import { OrgBlockedGuard } from "@/components/org-blocked-guard"
 import { StudentWebBlockedGuard } from "@/components/student-web-blocked-guard"
 import { Toaster } from "@/components/ui/toaster"
+import { AppTamaguiProvider } from "@/components/providers/tamagui-provider"
 import "./globals.css"
 import { Suspense } from "react"
 
@@ -45,16 +46,18 @@ export default function RootLayout({
         suppressHydrationWarning
         className={`font-sans ${GeistSans.variable} ${GeistMono.variable}`}
       >
-        <AuthProvider>
-          <I18nProvider>
-            <OrgBlockedGuard>
-              <StudentWebBlockedGuard>
-                <Suspense>{children}</Suspense>
-              </StudentWebBlockedGuard>
-            </OrgBlockedGuard>
-          </I18nProvider>
-        </AuthProvider>
-        <Toaster />
+        <AppTamaguiProvider>
+          <AuthProvider>
+            <I18nProvider>
+              <OrgBlockedGuard>
+                <StudentWebBlockedGuard>
+                  <Suspense>{children}</Suspense>
+                </StudentWebBlockedGuard>
+              </OrgBlockedGuard>
+            </I18nProvider>
+          </AuthProvider>
+          <Toaster />
+        </AppTamaguiProvider>
         <Analytics />
       </body>
     </html>

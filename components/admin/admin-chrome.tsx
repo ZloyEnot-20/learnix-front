@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState, type ReactNode } from "react"
+import { useEffect, type ReactNode } from "react"
 import { usePathname, useRouter } from "next/navigation"
 import { useAuth, canAccessAdmin, isAdminRole } from "@/lib/auth-context"
 import { Badge } from "@/components/ui/badge"
@@ -13,7 +13,7 @@ import {
   UserSquare,
   ShieldAlert,
   Home,
-  Inbox,
+  Bell,
   MessageSquare,
   Send,
   UserCog,
@@ -26,14 +26,18 @@ import {
   Landmark,
 } from "lucide-react"
 import { useI18n } from "@/lib/i18n/i18n-provider"
-import { subjectsApi } from "@/lib/api"
+import { stripLocaleFromPath } from "@/lib/i18n/path-locale"
 import { ADMIN_GATED_SECTIONS, canAccessSection } from "@/lib/rbac"
 import { AdminShell, type NavSection } from "@/components/admin/admin-shell"
 import {
   AdminDataProvider,
   useAdminData,
 } from "@/lib/admin-data-context"
+import { AdminAlertsPoller } from "@/components/admin/admin-alerts-poller"
+import LeadsBoard from "@/components/admin/leads-board"
+import { LeadOpenProvider } from "@/lib/lead-open-context"
 import { StatusScreen } from "@/components/status-screen"
+import { selectableGroups } from "@/lib/entry-test-group"
 
 /** Section ids for routing; display titles/subtitles come from `section.*` i18n keys. */
 export const SECTION_TITLES: Record<string, { title: string; subtitle: string }> = {
@@ -79,8 +83,6 @@ export const NAV_HIDDEN_SECTIONS = new Set([
   "subjects",
 ])
 
-const ENGLISH_ONLY_SECTIONS = new Set(["exercises", "stats"])
-
 export function sectionFromPath(
   pathname: string,
   access?: {
@@ -89,7 +91,7 @@ export function sectionFromPath(
     legacyPermissions?: string[] | null
   },
 ): string {
-  const parts = pathname.split("/").filter(Boolean)
+  const parts = stripLocaleFromPath(pathname).split("/").filter(Boolean)
   // ["admin"] or ["admin", "groups", ...]
   const segment = parts[0] === "admin" ? parts[1] : undefined
   if (!segment || !SECTION_IDS.includes(segment)) return "dashboard"
@@ -110,10 +112,11 @@ export function sectionFromPath(
 
 function AdminChromeInner({ children }: { children: ReactNode }) {
   const { user, logout } = useAuth()
-  const { t } = useI18n()
-  const { students, groups, homeworkCount, ensureLists } = useAdminData()
+  const { t, localizePath } = useI18n()
+  const { students, groups, homeworkCount, alertsUnread, ensureLists } = useAdminData()
   const router = useRouter()
   const pathname = usePathname()
+  const appPath = stripLocaleFromPath(pathname)
   const orgAdmin = user ? isAdminRole(user.type) : false
   const isTeacher = user?.type === "teacher"
   const sectionAccess = {
@@ -121,43 +124,37 @@ function AdminChromeInner({ children }: { children: ReactNode }) {
     permissions: user?.permissions,
     legacyPermissions: user?.legacyPermissions,
   }
+  const canPollAlerts =
+    orgAdmin || canAccessSection("alerts", sectionAccess) || canAccessSection("leads", sectionAccess)
   const activeTab = sectionFromPath(pathname, sectionAccess)
-  const [hasEnglishGroups, setHasEnglishGroups] = useState(true)
 
   useEffect(() => {
-    void ensureLists(["students", "groups", "homeworkCount"])
-  }, [ensureLists])
-
-  useEffect(() => {
-    let cancelled = false
-    subjectsApi
-      .meta()
-      .then((meta) => {
-        if (!cancelled) setHasEnglishGroups(meta.hasEnglishGroups)
-      })
-      .catch(() => {})
-    return () => {
-      cancelled = true
-    }
-  }, [groups.length])
+    const keys: Array<"students" | "groups" | "homeworkCount" | "alertsUnread"> = [
+      "students",
+      "groups",
+      "homeworkCount",
+    ]
+    if (canPollAlerts) keys.push("alertsUnread")
+    void ensureLists(keys)
+  }, [ensureLists, canPollAlerts])
 
   useEffect(() => {
     if (!user) return
-    if (pathname === "/admin/speech") {
-      router.replace("/admin/settings")
+    if (appPath === "/admin/speech") {
+      router.replace(localizePath("/admin/settings"))
       return
     }
-    if (pathname === "/admin/manage") {
-      router.replace("/admin")
+    if (appPath === "/admin/manage") {
+      router.replace(localizePath("/admin"))
       return
     }
-    const segment = pathname.split("/").filter(Boolean)[1]
+    const segment = appPath.split("/").filter(Boolean)[1]
     if (segment && !SECTION_IDS.includes(segment)) {
-      router.replace("/admin")
+      router.replace(localizePath("/admin"))
       return
     }
     if (segment && NAV_HIDDEN_SECTIONS.has(segment)) {
-      router.replace("/admin")
+      router.replace(localizePath("/admin"))
       return
     }
     if (
@@ -168,14 +165,17 @@ function AdminChromeInner({ children }: { children: ReactNode }) {
         legacyPermissions: user.legacyPermissions,
       })
     ) {
-      router.replace("/admin")
+      router.replace(localizePath("/admin"))
     }
-  }, [pathname, user, router])
+  }, [appPath, localizePath, user, router])
 
   if (!user) return null
 
   const selectTab = (id: string) =>
-    router.push(id === "dashboard" ? "/admin" : `/admin/${id}`, { scroll: false })
+    router.push(
+      localizePath(id === "dashboard" ? "/admin" : `/admin/${id}`),
+      { scroll: false },
+    )
 
   const navLabel = (id: string, fallback: string) => {
     const key = `nav.${id}`
@@ -183,10 +183,7 @@ function AdminChromeInner({ children }: { children: ReactNode }) {
     return translated === key ? fallback : translated
   }
 
-  const allowSection = (id: string) => {
-    if (!hasEnglishGroups && ENGLISH_ONLY_SECTIONS.has(id)) return false
-    return canAccessSection(id, sectionAccess)
-  }
+  const allowSection = (id: string) => canAccessSection(id, sectionAccess)
 
   const filterItems = <T extends { id: string }>(items: T[]) =>
     items.filter((item) => allowSection(item.id))
@@ -195,21 +192,35 @@ function AdminChromeInner({ children }: { children: ReactNode }) {
     orgAdmin
       ? [
           {
+            id: "general",
             label: t("nav.general"),
             items: filterItems([
               { id: "dashboard", label: navLabel("dashboard", "dashboard"), icon: LayoutDashboard },
+              {
+                id: "alerts",
+                label: navLabel("alerts", "alerts"),
+                icon: Bell,
+                badge: alertsUnread > 0 ? `+${alertsUnread}` : undefined,
+                badgeVariant: "accent",
+                ariaLabel:
+                  alertsUnread > 0
+                    ? t("alerts.navAriaUnread", { n: alertsUnread })
+                    : undefined,
+              },
             ]),
           },
           {
+            id: "people",
             label: t("nav.people"),
             items: filterItems([
               { id: "teachers", label: navLabel("teachers", "teachers"), icon: GraduationCap },
-              { id: "groups", label: navLabel("groups", "groups"), icon: Users, badge: groups.length },
+              { id: "groups", label: navLabel("groups", "groups"), icon: Users },
               { id: "students", label: navLabel("students", "students"), icon: UserSquare, badge: students.length },
               { id: "leads", label: navLabel("leads", "leads"), icon: Contact },
             ]),
           },
           {
+            id: "teaching",
             label: t("nav.teaching"),
             items: filterItems([
               {
@@ -223,6 +234,7 @@ function AdminChromeInner({ children }: { children: ReactNode }) {
             ]),
           },
           {
+            id: "communication",
             label: t("nav.communication"),
             items: filterItems([
               {
@@ -230,11 +242,11 @@ function AdminChromeInner({ children }: { children: ReactNode }) {
                 label: navLabel("notifications", "notifications"),
                 icon: MessageSquare,
               },
-              { id: "alerts", label: navLabel("alerts", "alerts"), icon: Inbox },
               { id: "bot", label: navLabel("bot", "bot"), icon: Send },
             ]),
           },
           {
+            id: "money",
             label: t("nav.money"),
             items: filterItems([
               { id: "finance", label: navLabel("finance", "finance"), icon: Wallet },
@@ -243,6 +255,7 @@ function AdminChromeInner({ children }: { children: ReactNode }) {
             ]),
           },
           {
+            id: "administration",
             label: t("nav.administration"),
             items: filterItems([
               { id: "settings", label: navLabel("settings", "settings"), icon: Settings },
@@ -254,15 +267,28 @@ function AdminChromeInner({ children }: { children: ReactNode }) {
         ]
       : [
           {
+            id: "general",
             label: t("nav.general"),
             items: filterItems([
               { id: "dashboard", label: navLabel("dashboard", "dashboard"), icon: LayoutDashboard },
+              {
+                id: "alerts",
+                label: navLabel("alerts", "alerts"),
+                icon: Bell,
+                badge: alertsUnread > 0 ? `+${alertsUnread}` : undefined,
+                badgeVariant: "accent",
+                ariaLabel:
+                  alertsUnread > 0
+                    ? t("alerts.navAriaUnread", { n: alertsUnread })
+                    : undefined,
+              },
             ]),
           },
           {
+            id: "people",
             label: t("nav.people"),
             items: filterItems([
-              { id: "groups", label: navLabel("groups", "groups"), icon: Users, badge: groups.length },
+              { id: "groups", label: navLabel("groups", "groups"), icon: Users },
               {
                 id: "students",
                 label: navLabel("students", "students"),
@@ -273,6 +299,7 @@ function AdminChromeInner({ children }: { children: ReactNode }) {
             ]),
           },
           {
+            id: "teaching",
             label: t("nav.teaching"),
             items: filterItems([
               {
@@ -286,6 +313,7 @@ function AdminChromeInner({ children }: { children: ReactNode }) {
             ]),
           },
           {
+            id: "communication",
             label: t("nav.communication"),
             items: filterItems([
               {
@@ -293,11 +321,11 @@ function AdminChromeInner({ children }: { children: ReactNode }) {
                 label: navLabel("notifications", "notifications"),
                 icon: MessageSquare,
               },
-              { id: "alerts", label: navLabel("alerts", "alerts"), icon: Inbox },
               { id: "bot", label: navLabel("bot", "bot"), icon: Send },
             ]),
           },
           {
+            id: "money",
             label: t("nav.money"),
             items: filterItems([
               { id: "finance", label: navLabel("finance", "finance"), icon: Wallet },
@@ -306,6 +334,7 @@ function AdminChromeInner({ children }: { children: ReactNode }) {
             ]),
           },
           {
+            id: "administration",
             label: t("nav.administration"),
             items: filterItems([
               { id: "settings", label: navLabel("settings", "settings"), icon: Settings },
@@ -316,13 +345,16 @@ function AdminChromeInner({ children }: { children: ReactNode }) {
         ]
   ).filter((section) => section.items.length > 0)
 
+  const manageableGroupCount = selectableGroups(groups).length
   const i18nTitle = t(`section.${activeTab}.title`)
   const i18nSubtitle =
-    isTeacher && activeTab === "dashboard"
-      ? t("section.dashboard.teacherSubtitle")
-      : isTeacher && activeTab === "finance"
-        ? t("section.finance.teacherSubtitle")
-        : t(`section.${activeTab}.subtitle`)
+    activeTab === "groups"
+      ? t("groups.count", { n: manageableGroupCount })
+      : isTeacher && activeTab === "dashboard"
+        ? t("section.dashboard.teacherSubtitle")
+        : isTeacher && activeTab === "finance"
+          ? t("section.finance.teacherSubtitle")
+          : t(`section.${activeTab}.subtitle`)
   const pageMeta = {
     title: i18nTitle.startsWith("section.") ? navLabel(activeTab, activeTab) : i18nTitle,
     subtitle: i18nSubtitle.startsWith("section.") ? "" : i18nSubtitle,
@@ -338,14 +370,23 @@ function AdminChromeInner({ children }: { children: ReactNode }) {
       user={{ name: user.name, email: user.email }}
       headerExtras={
         <Badge variant="secondary" className="hidden text-[11px] md:inline-flex">
-          {t("chrome.headerCounts", { groups: groups.length, students: students.length })}
+          {t("chrome.headerCounts", {
+            groups: manageableGroupCount,
+            students: students.length,
+          })}
         </Badge>
       }
       showOrgNewsBanner
       flushBottom={activeTab === "leads" || activeTab === "alerts"}
       onLogout={logout}
     >
-      {children}
+      <AdminAlertsPoller enabled={canPollAlerts} />
+      {/* Keep LeadsBoard in layout chrome so /admin/leads ↔ /admin/leads/:id does not remount it. */}
+      {activeTab === "leads" && canAccessSection("leads", sectionAccess) ? (
+        <LeadsBoard />
+      ) : (
+        children
+      )}
     </AdminShell>
   )
 }
@@ -407,7 +448,9 @@ export function AdminChrome({ children }: { children: ReactNode }) {
 
   return (
     <AdminDataProvider>
-      <AdminChromeInner>{children}</AdminChromeInner>
+      <LeadOpenProvider>
+        <AdminChromeInner>{children}</AdminChromeInner>
+      </LeadOpenProvider>
     </AdminDataProvider>
   )
 }
