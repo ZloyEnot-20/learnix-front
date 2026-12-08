@@ -1893,7 +1893,8 @@ export default function LeadsBoard() {
   )
 
   const closeLead = useCallback(() => {
-    openedLeadFromQueryRef.current = null
+    // Keep openedLeadFromQueryRef set until the URL drops the lead id.
+    // Clearing it here races router.replace and the URL effect re-opens the card.
     setSelected(null)
     syncLeadsUrl(null)
   }, [syncLeadsUrl])
