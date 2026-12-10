@@ -120,6 +120,7 @@ import { useToast } from "@/hooks/use-toast"
 import { useAdminData } from "@/lib/admin-data-context"
 import { useI18n } from "@/lib/i18n/i18n-provider"
 import {
+  leadDisplayName,
   leadsApi,
   subjectsApi,
   type Lead,
@@ -2696,7 +2697,7 @@ export default function LeadsBoard() {
                             return (
                               <LeadCardVisual
                                 key={lead.id}
-                                name={lead.name}
+                                name={leadDisplayName(lead)}
                                 subtitle={cardSubtitle(lead)}
                                 valueLabel={money(leadCourseValue(lead))}
                                 dateLabel={shortDate(lead.createdAt)}
@@ -2771,7 +2772,7 @@ export default function LeadsBoard() {
                               key={lead.id}
                               leadId={lead.id}
                               stageId={stage.id}
-                              name={lead.name}
+                              name={leadDisplayName(lead)}
                               subtitle={cardSubtitle(lead)}
                               valueLabel={money(leadCourseValue(lead))}
                               dateLabel={shortDate(lead.createdAt)}
@@ -2798,7 +2799,7 @@ export default function LeadsBoard() {
                     style={activeWidth ? { width: activeWidth } : undefined}
                   >
                     <LeadCardVisual
-                      name={activeLead.name}
+                      name={leadDisplayName(activeLead)}
                       subtitle={cardSubtitle(activeLead)}
                       valueLabel={money(leadCourseValue(activeLead))}
                       dateLabel={shortDate(activeLead.createdAt)}
@@ -2857,7 +2858,7 @@ export default function LeadsBoard() {
                     onClick={() => openLead(lead.id)}
                   >
                     <TableCell className="font-medium text-slate-900">
-                      {lead.name}
+                      {leadDisplayName(lead)}
                     </TableCell>
                     <TableCell>
                       <span
@@ -3265,7 +3266,7 @@ export default function LeadsBoard() {
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <DialogTitle className="text-[22px] font-bold tracking-tight text-slate-900">
-                          {selected.name}
+                          {leadDisplayName(selected)}
                         </DialogTitle>
                         <DialogDescription className="mt-1 text-xs text-slate-400">
                           {t("leads.createdOn", { date: shortDate(selected.createdAt) })}
@@ -3576,7 +3577,7 @@ export default function LeadsBoard() {
                     <AvatarBubble name={selected.name} url={null} size="md" />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-semibold text-slate-900">
-                        {selected.name}
+                        {leadDisplayName(selected)}
                       </p>
                       <p className="truncate text-xs text-slate-400">{selected.phone}</p>
                     </div>

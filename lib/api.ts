@@ -1673,6 +1673,8 @@ export interface LeadFollowUp {
 export interface Lead {
   id: string
   orgId: string
+  /** Org-scoped sequential number assigned on create (#1, #2, …). */
+  number: number | null
   name: string
   phone: string
   parentName: string
@@ -1692,6 +1694,14 @@ export interface Lead {
   convertedAt: string | null
   createdAt: string
   updatedAt: string
+}
+
+/** Display name with trailing `#N` when the API assigned a lead number. */
+export function leadDisplayName(lead: Pick<Lead, "name" | "number">): string {
+  const name = String(lead.name ?? "").trim()
+  if (lead.number == null || !Number.isFinite(lead.number)) return name
+  if (/(?:^|\s)#\d+\s*$/.test(name)) return name
+  return `${name} #${lead.number}`
 }
 
 export interface LeadAssignee {
