@@ -75,7 +75,13 @@ import { AdminStatCard } from "@/components/admin/admin-stat-card"
 import { AppDatePicker } from "@/components/ui/app-date-picker"
 import { MonthPicker } from "@/components/ui/month-picker"
 import type { Group, Payment, Student } from "@/lib/admin-storage"
-import { orgCurrentPeriodMonth, orgTodayDateString, orgWallParts } from "@/lib/org-time"
+import {
+  orgCurrentPeriodMonth,
+  orgDateKeyFromInstant,
+  orgPeriodMonthFromInstant,
+  orgTodayDateString,
+  orgWallParts,
+} from "@/lib/org-time"
 import {
   expensesApi,
   paymentsApi,
@@ -135,8 +141,9 @@ type LedgerRow = {
   payment?: Payment
 }
 
-function expenseDayKey(date: string): string {
-  return String(date).slice(0, 10)
+/** Org-calendar YYYY-MM-DD (UTC+5), not raw UTC ISO slice. */
+function expenseDayKey(date: string | Date | null | undefined): string {
+  return orgDateKeyFromInstant(date) || String(date ?? "").slice(0, 10)
 }
 
 function isOutflowExpense(expense: Expense): boolean {
@@ -369,19 +376,24 @@ const FinanceOverviewPanel = memo(function FinanceOverviewPanel({
   useEffect(() => {
     let cancelled = false
     const months = recentMonthKeys(chartRange).slice().reverse()
+    // After writes refreshEpoch > 0 — force so we never serve a stale month cache.
+    const force = refreshEpoch > 0
 
     async function loadOverviewRange() {
       try {
         const [lists, payments] = await Promise.all([
-          Promise.all(months.map((m) => getExpensesForMonth(m))),
-          getFinancePayments(),
+          Promise.all(months.map((m) => getExpensesForMonth(m, force))),
+          getFinancePayments(force),
         ])
         if (cancelled) return
         setOverviewExpenses(lists.flatMap((list) => list.expenses ?? []))
         setOverviewPayments(
-          payments.filter(
-            (p) => months.includes(periodMonthOf(p)) && paymentPaidAmount(p) > 0,
-          ),
+          payments.filter((p) => {
+            if (paymentPaidAmount(p) <= 0) return false
+            const cashMonth =
+              orgPeriodMonthFromInstant(p.paidDate ?? p.dueDate) || periodMonthOf(p)
+            return months.includes(cashMonth)
+          }),
         )
       } catch {
         if (!cancelled) {
@@ -401,12 +413,12 @@ const FinanceOverviewPanel = memo(function FinanceOverviewPanel({
 
   const overview = useMemo(() => {
     if (chartRange === 1) {
-      const keys = new Set<string>()
+      const periodMonth = recentMonthKeys(1)[0] ?? currentPeriodMonth()
       const expenseByDay = new Map<string, number>()
       const incomeByDay = new Map<string, number>()
       for (const e of overviewExpenses) {
         const day = expenseDayKey(e.date)
-        keys.add(day)
+        if (!day.startsWith(periodMonth)) continue
         if (e.kind === "income") {
           incomeByDay.set(day, (incomeByDay.get(day) ?? 0) + e.amount)
         } else {
@@ -415,25 +427,18 @@ const FinanceOverviewPanel = memo(function FinanceOverviewPanel({
       }
       for (const p of overviewPayments) {
         const day = expenseDayKey(p.paidDate ?? p.dueDate)
-        keys.add(day)
+        if (!day.startsWith(periodMonth)) continue
         incomeByDay.set(day, (incomeByDay.get(day) ?? 0) + paymentPaidAmount(p))
       }
-      const days = Array.from(keys).sort((a, b) => a.localeCompare(b))
-      if (days.length === 0) {
-        return emptyOverviewSeries(
-          chartRange,
-          locale,
-          recentMonthKeys(1)[0] ?? currentPeriodMonth(),
-        )
+      const hasAny =
+        [...expenseByDay.values()].some((v) => v > 0) ||
+        [...incomeByDay.values()].some((v) => v > 0)
+      if (!hasAny) {
+        return emptyOverviewSeries(chartRange, locale, periodMonth)
       }
-      const step = Math.max(1, Math.ceil(days.length / 8))
-      const sampled: string[] = []
-      for (let i = 0; i < days.length; i += step) sampled.push(days[i])
-      if (sampled[sampled.length - 1] !== days[days.length - 1]) {
-        sampled.push(days[days.length - 1])
-      }
-      return sampled.map((iso) => {
-        const d = new Date(`${iso}T12:00:00`)
+      // Full org-calendar series — never sample-skip days (that dropped amounts).
+      return overviewDayKeys(periodMonth).map((iso) => {
+        const d = new Date(`${iso}T12:00:00Z`)
         return {
           label: chartDayLabel(d, locale),
           income: incomeByDay.get(iso) ?? 0,
@@ -461,7 +466,8 @@ const FinanceOverviewPanel = memo(function FinanceOverviewPanel({
       }
     }
     for (const p of overviewPayments) {
-      const key = periodMonthOf(p)
+      const key =
+        orgPeriodMonthFromInstant(p.paidDate ?? p.dueDate) || periodMonthOf(p)
       if (incomeByMonth.has(key)) {
         incomeByMonth.set(key, (incomeByMonth.get(key) ?? 0) + paymentPaidAmount(p))
       }
@@ -2529,26 +2535,39 @@ function localeTag(locale: string) {
   return locale === "uz" ? "uz-UZ" : locale === "ru" ? "ru-RU" : "en-US"
 }
 
+/** Org-calendar days for a YYYY-MM period (through today when current month). */
+function overviewDayKeys(periodMonth: string): string[] {
+  const current = orgCurrentPeriodMonth()
+  const { year: cy, month: cm, day: cd } = orgWallParts()
+  const [year, monthNum] = periodMonth.split("-").map(Number)
+  const safeYear = year || cy
+  const safeMonthNum = monthNum || cm
+  const daysInMonth = new Date(Date.UTC(safeYear, safeMonthNum, 0)).getUTCDate()
+  const isCurrent = periodMonth === current || (!year && !monthNum)
+  const lastDay = isCurrent ? Math.min(cd, daysInMonth) : daysInMonth
+  const keys: string[] = []
+  for (let d = 1; d <= lastDay; d++) {
+    keys.push(
+      `${safeYear}-${String(safeMonthNum).padStart(2, "0")}-${String(d).padStart(2, "0")}`,
+    )
+  }
+  return keys
+}
+
 function emptyOverviewSeries(
   chartRange: RecentMonthSpan,
   locale: Locale,
   periodMonth: string,
 ) {
   if (chartRange === 1) {
-    const current = orgCurrentPeriodMonth()
-    const { year: cy, month: cm, day: cd } = orgWallParts()
-    const [year, monthNum] = periodMonth.split("-").map(Number)
-    const safeYear = year || cy
-    const safeMonth = (monthNum || cm) - 1
-    const daysInMonth = new Date(Date.UTC(safeYear, safeMonth + 1, 0)).getUTCDate()
-    const isCurrent = periodMonth === current || (!year && !monthNum)
-    const lastDay = isCurrent ? Math.min(cd, daysInMonth) : daysInMonth
-    const count = Math.min(7, Math.max(1, lastDay))
-    const step = Math.max(1, Math.floor((lastDay - 1) / Math.max(1, count - 1)))
+    const dayKeys = overviewDayKeys(periodMonth)
+    const count = Math.min(7, Math.max(1, dayKeys.length))
+    const step = Math.max(1, Math.floor((dayKeys.length - 1) / Math.max(1, count - 1)))
     const points: Array<{ label: string; income: number; expense: number; full: string }> = []
     for (let i = 0; i < count; i++) {
-      const dNum = Math.min(lastDay, 1 + i * step)
-      const d = new Date(Date.UTC(safeYear, safeMonth, dNum, 12))
+      const iso = dayKeys[Math.min(dayKeys.length - 1, i * step)] ?? dayKeys[0]
+      if (!iso) continue
+      const d = new Date(`${iso}T12:00:00Z`)
       points.push({
         label: chartDayLabel(d, locale),
         income: 0,
