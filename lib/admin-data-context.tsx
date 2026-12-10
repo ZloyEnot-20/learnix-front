@@ -182,10 +182,17 @@ export function AdminDataProvider({ children }: { children: ReactNode }) {
   }, [])
 
   // After any invalidate*() call, refetch so all sections see new names.
+  // Branch switch uses key "all" — clear lists immediately so UI shows skeleton
+  // instead of the previous branch's students/groups.
   useEffect(() => {
     return onAdminCacheInvalidate((key) => {
-      if (key === "all") void refreshAll(true)
-      else if (key === "students") void refreshStudents(true)
+      if (key === "all") {
+        setStudents([])
+        setGroups([])
+        setHomeworkCount(0)
+        setReady(false)
+        void refreshAll(true)
+      } else if (key === "students") void refreshStudents(true)
       else if (key === "groups")
         void Promise.all([refreshGroups(true), refreshStudents(true)])
       else if (key === "homework-count") void refreshHomeworkCount(true)

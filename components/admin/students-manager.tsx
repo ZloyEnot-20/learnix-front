@@ -44,11 +44,7 @@ import { useToast } from "@/hooks/use-toast"
 import { cn, formatMoney, formatLastLogin } from "@/lib/utils"
 import { ConfirmDialog } from "@/components/confirm-dialog"
 import { useI18n } from "@/lib/i18n/i18n-provider"
-import {
-  ENTRY_TEST_GROUP_NAME,
-  findEntryTestGroupId,
-  selectableGroups,
-} from "@/lib/entry-test-group"
+import { findEntryTestGroupId, selectableGroups } from "@/lib/entry-test-group"
 
 function initials(name: string): string {
   return name
@@ -171,18 +167,6 @@ export default function StudentsManager({ canCreate = true, onChanged }: Student
   const entryTestGroupId = useMemo(() => findEntryTestGroupId(groups), [groups])
   const filterGroups = useMemo(() => selectableGroups(groups), [groups])
 
-  const entryTestStudents = useMemo(() => {
-    if (!entryTestGroupId) return []
-    if (groupFilter !== "all" && groupFilter !== entryTestGroupId) return []
-    return filtered
-      .filter((s) => s.groupId != null && String(s.groupId) === entryTestGroupId)
-      .sort((a, b) => {
-        const aTime = a.lastLoginAt ? new Date(a.lastLoginAt).getTime() : 0
-        const bTime = b.lastLoginAt ? new Date(b.lastLoginAt).getTime() : 0
-        return bTime - aTime
-      })
-  }, [filtered, entryTestGroupId, groupFilter])
-
   const regularStudents = useMemo(() => {
     const sortByLastLogin = (list: Student[]) =>
       [...list].sort((a, b) => {
@@ -191,15 +175,11 @@ export default function StudentsManager({ canCreate = true, onChanged }: Student
         return bTime - aTime
       })
 
-    if (groupFilter === entryTestGroupId && entryTestGroupId) return []
     if (!entryTestGroupId) return sortByLastLogin(filtered)
-    if (groupFilter === "all") {
-      return sortByLastLogin(
-        filtered.filter((s) => String(s.groupId ?? "") !== entryTestGroupId),
-      )
-    }
-    return sortByLastLogin(filtered)
-  }, [filtered, entryTestGroupId, groupFilter])
+    return sortByLastLogin(
+      filtered.filter((s) => String(s.groupId ?? "") !== entryTestGroupId),
+    )
+  }, [filtered, entryTestGroupId])
 
   const submit = async () => {
     const fullName = buildFullName(form.firstName, form.lastName)
@@ -444,9 +424,6 @@ export default function StudentsManager({ canCreate = true, onChanged }: Student
                     shown: regularStudents.length,
                     total: students.length,
                   })}
-                  {entryTestStudents.length > 0 && groupFilter === "all"
-                    ? t("students.entryTestCount", { n: entryTestStudents.length })
-                    : ""}
                 </CardDescription>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -498,7 +475,7 @@ export default function StudentsManager({ canCreate = true, onChanged }: Student
           <CardContent>
             {loading ? (
               <TableSkeleton rows={6} columns={6} />
-            ) : regularStudents.length === 0 && entryTestStudents.length === 0 ? (
+            ) : regularStudents.length === 0 ? (
               <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-12 text-center">
                 <div className="rounded-full bg-white p-3 shadow-sm">
                   <Users className="h-6 w-6 text-slate-400" />
@@ -511,76 +488,6 @@ export default function StudentsManager({ canCreate = true, onChanged }: Student
                 </p>
               </div>
             ) : (
-              <div className="space-y-6">
-                {entryTestStudents.length > 0 && (
-                  <div className="overflow-x-auto rounded-xl border border-sky-200 bg-sky-50/30">
-                    <div className="border-b border-sky-200 px-4 py-3">
-                      <p className="text-sm font-semibold text-sky-900">{t("students.entryTestTitle")}</p>
-                      <p className="text-xs text-sky-700/80">
-                        {t("students.entryTestHint", { name: ENTRY_TEST_GROUP_NAME })}
-                      </p>
-                    </div>
-                    <table className="w-full text-sm">
-                      <thead>
-                        <tr className="border-b border-sky-100 text-left text-[11px] uppercase tracking-wider text-slate-500">
-                          <th className="py-3 px-3 font-semibold">{t("students.colStudent")}</th>
-                          <th className="py-3 px-3 font-semibold">{t("students.colPhone")}</th>
-                          <th className="py-3 px-3 font-semibold">{t("students.colLastLogin")}</th>
-                          <th className="py-3 px-3 font-semibold">{t("students.colJoined")}</th>
-                          <th className="py-3 px-3 font-semibold text-right">{t("students.colAction")}</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {entryTestStudents.map((s) => (
-                          <tr
-                            key={s.id}
-                            onClick={() => openDetail(s)}
-                            className="cursor-pointer border-b border-sky-100/80 transition-colors hover:bg-sky-50/80"
-                          >
-                            <td className="py-3 px-3">
-                              <div className="flex items-center gap-2 min-w-0">
-                                <p className="font-medium text-slate-900">{s.name}</p>
-                                {s.isActive === false ? (
-                                  <span className="shrink-0 rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-rose-700">
-                                    {t("students.inactive")}
-                                  </span>
-                                ) : null}
-                              </div>
-                              <p className="text-xs text-slate-500">{s.login}</p>
-                            </td>
-                            <td className="py-3 px-3 text-slate-700">{s.phone || "—"}</td>
-                            <td className="py-3 px-3 text-slate-600">
-                              <span
-                                title={
-                                  s.lastLoginAt
-                                    ? new Date(s.lastLoginAt).toLocaleString()
-                                    : t("students.neverLoggedIn")
-                                }
-                              >
-                                {formatLastLogin(s.lastLoginAt)}
-                              </span>
-                            </td>
-                            <td className="py-3 px-3 text-slate-600">
-                              {new Date(s.joinedAt).toLocaleDateString()}
-                            </td>
-                            <td className="py-3 px-3 text-right" onClick={(e) => e.stopPropagation()}>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => requestRemove(s.id, s.name)}
-                                className="text-slate-400 hover:text-rose-600"
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </Button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-
-                {regularStudents.length > 0 && (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
@@ -683,8 +590,6 @@ export default function StudentsManager({ canCreate = true, onChanged }: Student
                     })}
                   </tbody>
                 </table>
-              </div>
-                )}
               </div>
             )}
           </CardContent>

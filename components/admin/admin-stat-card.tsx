@@ -56,7 +56,8 @@ export function AdminStatCard({
     <>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-1.5">
+          {/* Fixed label band so the divider lines up with cards like «Ожидаемая прибыль» */}
+          <div className="flex min-h-[2.75rem] flex-wrap content-start items-start gap-1.5">
             <p className="text-[14px] font-medium leading-snug text-[#6B7280]">{label}</p>
             {badge ? (
               <Badge
@@ -67,7 +68,7 @@ export function AdminStatCard({
               </Badge>
             ) : null}
           </div>
-          <p className="mt-2.5 text-[30px] font-bold leading-none tracking-tight tabular-nums text-[#111827]">
+          <p className="mt-2.5 truncate text-[30px] font-bold leading-none tracking-tight tabular-nums text-[#111827]">
             {value}
           </p>
         </div>

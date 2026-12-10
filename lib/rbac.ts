@@ -43,6 +43,7 @@ export const SECTION_MODULE: Record<string, string | null> = {
   cash: "payments",
   billing: "settings",
   settings: "settings",
+  branches: "settings",
   staff: "staff",
   audit: "staff",
 }
@@ -56,6 +57,7 @@ export const ADMIN_GATED_SECTIONS = new Set([
   "audit",
   "billing",
   "settings",
+  "branches",
 ])
 
 /** English-only product surfaces (LX-34). */
@@ -73,6 +75,7 @@ const ADMIN_SECTION_LEGACY_GRANTS: Record<string, string[]> = {
   notifications: ["notifications.manage"],
   alerts: ["settings.view_all", "bot.manage"],
   settings: ["settings.view_all", "bot.manage"],
+  branches: ["settings.view_all"],
   staff: ["staff.view_all"],
   audit: ["audit.view_all", "staff.view_all"],
 }
@@ -111,7 +114,7 @@ export function canAccessSection(
       if (!grants) return false
       if (!hasLegacyGrant(legacyPermissions, grants)) {
         // Also accept resolved RBAC for settings/staff-backed sections.
-        if (sectionId === "settings" || sectionId === "alerts") {
+        if (sectionId === "settings" || sectionId === "alerts" || sectionId === "branches") {
           if (!canViewModule(permissions, "settings")) return false
         } else if (sectionId === "staff" || sectionId === "audit") {
           if (!canViewModule(permissions, "staff")) return false

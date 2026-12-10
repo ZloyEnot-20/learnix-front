@@ -136,6 +136,46 @@ export const roomsApi = {
   ) => api.patch<Room>(`/rooms/${id}`, patch),
 }
 
+export interface Branch {
+  id: string
+  orgId: string
+  name: string
+  address: string
+  phone: string
+  isDefault: boolean
+  createdAt?: string
+  updatedAt?: string
+}
+
+export interface BranchStatsRow {
+  branchId: string
+  students: number
+  teachers: number
+  groups: number
+  /** Gross inflow for the period month (tuition + misc income, no expense deduction). */
+  profit: number
+  expense: number
+}
+
+export interface BranchStatsResponse {
+  periodMonth: string
+  branches: BranchStatsRow[]
+}
+
+export const branchesApi = {
+  list: () => api.get<Branch[]>("/branches"),
+  stats: (month?: string) => {
+    const qs = month ? `?month=${encodeURIComponent(month)}` : ""
+    return api.get<BranchStatsResponse>(`/branches/stats${qs}`)
+  },
+  create: (input: { name: string; address?: string; phone?: string }) =>
+    api.post<Branch>("/branches", input),
+  update: (
+    id: string,
+    patch: Partial<Pick<Branch, "name" | "address" | "phone">>,
+  ) => api.patch<Branch>(`/branches/${id}`, patch),
+}
+
 export interface OrgRole {
   id: string
   key: string

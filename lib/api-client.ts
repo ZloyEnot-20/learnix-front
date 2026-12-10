@@ -12,6 +12,18 @@ const API_URL = PUBLIC_API_URL
 
 const ACCESS_KEY = "ielts_access_token"
 const REFRESH_KEY = "ielts_refresh_token"
+const BRANCH_KEY = "learnix_active_branch_id"
+
+export function getActiveBranchId(): string | null {
+  if (typeof window === "undefined") return null
+  return window.localStorage.getItem(BRANCH_KEY)
+}
+
+export function setActiveBranchId(branchId: string | null): void {
+  if (typeof window === "undefined") return
+  if (!branchId) window.localStorage.removeItem(BRANCH_KEY)
+  else window.localStorage.setItem(BRANCH_KEY, branchId)
+}
 
 export function getAccessToken(): string | null {
   if (typeof window === "undefined") return null
@@ -30,6 +42,7 @@ export function clearTokens(): void {
   if (typeof window === "undefined") return
   window.localStorage.removeItem(ACCESS_KEY)
   window.localStorage.removeItem(REFRESH_KEY)
+  window.localStorage.removeItem(BRANCH_KEY)
 }
 
 export class ApiError extends Error {
@@ -77,6 +90,8 @@ export async function apiFetch<T = unknown>(
   if (auth) {
     const token = getAccessToken()
     if (token) headers.Authorization = `Bearer ${token}`
+    const branchId = getActiveBranchId()
+    if (branchId) headers["X-Branch-Id"] = branchId
   }
 
   let res: Response
@@ -128,6 +143,8 @@ export async function apiUpload<T = unknown>(
   if (auth) {
     const token = getAccessToken()
     if (token) headers.Authorization = `Bearer ${token}`
+    const branchId = getActiveBranchId()
+    if (branchId) headers["X-Branch-Id"] = branchId
   }
 
   const res = await fetch(`${API_URL}${path}`, {

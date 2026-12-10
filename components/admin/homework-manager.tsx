@@ -55,6 +55,7 @@ import type {
 } from "@/lib/admin-storage"
 import { groupMemberCount } from "@/lib/admin-storage"
 import { useAdminData } from "@/lib/admin-data-context"
+import { useBranchOptional } from "@/lib/branch-context"
 import { TableSkeleton } from "./skeletons"
 import { homeworkApi } from "@/lib/api"
 import {
@@ -170,7 +171,10 @@ export default function HomeworkManager({
     timeLimitMinutes: "20",
   })
 
-  const refresh = async () => {
+  const branchId = useBranchOptional()?.branchId ?? null
+
+  const refresh = useCallback(async () => {
+    setLoading(true)
     try {
       const check = await homeworkApi.check()
       setHomework(check.assignments)
@@ -184,10 +188,11 @@ export default function HomeworkManager({
     } finally {
       setLoading(false)
     }
-  }
+  }, [t, toast])
+
   useEffect(() => {
     void refresh()
-  }, [])
+  }, [branchId, refresh])
 
   const grammarTopics = useMemo(
     () => groupExercisesByTopic(grammarExercises).filter((t) => t.category === "grammar"),

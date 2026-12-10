@@ -4,6 +4,7 @@ import { GeistSans } from "geist/font/sans"
 import { GeistMono } from "geist/font/mono"
 import { Analytics } from "@vercel/analytics/next"
 import { AuthProvider } from "@/lib/auth-context"
+import { BranchProvider } from "@/lib/branch-context"
 import { I18nProvider } from "@/lib/i18n/i18n-provider"
 import { OrgBlockedGuard } from "@/components/org-blocked-guard"
 import { StudentWebBlockedGuard } from "@/components/student-web-blocked-guard"
@@ -49,11 +50,13 @@ export default function RootLayout({
         <AppTamaguiProvider>
           <AuthProvider>
             <I18nProvider>
-              <OrgBlockedGuard>
-                <StudentWebBlockedGuard>
-                  <Suspense>{children}</Suspense>
-                </StudentWebBlockedGuard>
-              </OrgBlockedGuard>
+              <BranchProvider>
+                <OrgBlockedGuard>
+                  <StudentWebBlockedGuard>
+                    <Suspense>{children}</Suspense>
+                  </StudentWebBlockedGuard>
+                </OrgBlockedGuard>
+              </BranchProvider>
             </I18nProvider>
           </AuthProvider>
           <Toaster />

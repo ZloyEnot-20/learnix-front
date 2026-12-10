@@ -24,6 +24,7 @@ import {
   Contact,
   Receipt,
   Landmark,
+  Building2,
 } from "lucide-react"
 import { useI18n } from "@/lib/i18n/i18n-provider"
 import { stripLocaleFromPath } from "@/lib/i18n/path-locale"
@@ -67,6 +68,7 @@ export const SECTION_TITLES: Record<string, { title: string; subtitle: string }>
   cash: { title: "", subtitle: "" },
   billing: { title: "", subtitle: "" },
   settings: { title: "", subtitle: "" },
+  branches: { title: "", subtitle: "" },
 }
 
 export const SECTION_IDS = Object.keys(SECTION_TITLES)
@@ -258,6 +260,7 @@ function AdminChromeInner({ children }: { children: ReactNode }) {
             label: t("nav.administration"),
             items: filterItems([
               { id: "settings", label: navLabel("settings", "settings"), icon: Settings },
+              { id: "branches", label: navLabel("branches", "branches"), icon: Building2 },
               { id: "billing", label: navLabel("billing", "billing"), icon: CreditCard },
               { id: "staff", label: navLabel("staff", "staff"), icon: UserCog },
               { id: "audit", label: navLabel("audit", "audit"), icon: ScrollText },
@@ -343,6 +346,7 @@ function AdminChromeInner({ children }: { children: ReactNode }) {
             label: t("nav.administration"),
             items: filterItems([
               { id: "settings", label: navLabel("settings", "settings"), icon: Settings },
+              { id: "branches", label: navLabel("branches", "branches"), icon: Building2 },
               { id: "staff", label: navLabel("staff", "staff"), icon: UserCog },
               { id: "audit", label: navLabel("audit", "audit"), icon: ScrollText },
             ]),

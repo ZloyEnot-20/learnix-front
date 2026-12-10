@@ -19,6 +19,7 @@ import UsersManager from "@/components/admin/users-manager"
 import AuditSection from "@/components/admin/audit-section"
 import OrgBillingSection from "@/components/admin/org-billing-section"
 import OrgSettingsSection from "@/components/admin/org-settings-section"
+import BranchesManager from "@/components/admin/branches-manager"
 import OverviewDashboard from "@/components/admin/overview-dashboard"
 import { useI18n } from "@/lib/i18n/i18n-provider"
 import AdminUsersSection from "@/components/admin/admin-users-section"
@@ -266,6 +267,7 @@ export default function AdminSectionPage() {
       {activeTab === "cash" && <CashRegister />}
       {activeTab === "billing" && allowSection("billing") && <OrgBillingSection />}
       {activeTab === "settings" && allowSection("settings") && <OrgSettingsSection />}
+      {activeTab === "branches" && allowSection("branches") && <BranchesManager />}
     </>
   )
 }

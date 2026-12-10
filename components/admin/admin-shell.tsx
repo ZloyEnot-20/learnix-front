@@ -8,6 +8,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { ChevronDown, LogOut, Menu, PanelLeftClose, PanelLeftOpen } from "lucide-react"
 import { OrgNewsBanner } from "@/components/admin/org-news-banner"
 import { LanguageSwitcher } from "@/components/admin/language-switcher"
+import { BranchSwitcher } from "@/components/admin/branch-switcher"
+import { useBranchOptional } from "@/lib/branch-context"
 import { useI18n } from "@/lib/i18n/i18n-provider"
 import { cn } from "@/lib/utils"
 
@@ -397,6 +399,7 @@ export function AdminShell({
 }: AdminShellProps) {
   const { t } = useI18n()
   const router = useRouter()
+  const branchCtx = useBranchOptional()
   const desktopScrollRef = useRef<HTMLDivElement>(null)
   const mobileScrollRef = useRef<HTMLDivElement>(null)
   const railTimersRef = useRef<number[]>([])
@@ -607,12 +610,14 @@ export function AdminShell({
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <BranchSwitcher />
             <LanguageSwitcher />
             {headerExtras}
           </div>
         </header>
 
         <main
+          key={branchCtx?.branchId ?? "no-branch"}
           className={cn(
             "w-full flex-1 bg-white p-4 lg:p-8",
             flushBottom &&

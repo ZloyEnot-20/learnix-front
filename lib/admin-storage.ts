@@ -231,6 +231,8 @@ export interface Payment {
   discountAmount?: number
   status: PaymentStatus
   notes?: string
+  createdBy?: string | null
+  createdByName?: string | null
 }
 
 export type AttendanceStatus = "present" | "absent" | "late" | "excused"

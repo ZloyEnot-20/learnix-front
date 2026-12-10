@@ -13,7 +13,6 @@ import {
   CheckCircle2,
   Mic,
   ShieldAlert,
-  Sparkles,
   XCircle,
   CalendarClock,
   Wallet,
@@ -104,7 +103,6 @@ function OrgSettingsSkeleton() {
 export default function OrgSettingsSection() {
   const { t } = useI18n()
   const [allowScreenshots, setAllowScreenshots] = useState(false)
-  const [entryTestAutocomplete, setEntryTestAutocomplete] = useState(false)
   const [failHomeworkOnAppExit, setFailHomeworkOnAppExit] = useState(true)
   const [billingDueDay, setBillingDueDay] = useState(5)
   const [prorateInvoices, setProrateInvoices] = useState(false)
@@ -114,7 +112,6 @@ export default function OrgSettingsSection() {
   const [loading, setLoading] = useState(true)
   const [savingKey, setSavingKey] = useState<
     | "allowScreenshots"
-    | "entryTestAutocomplete"
     | "failHomeworkOnAppExit"
     | "billingDueDay"
     | "prorateInvoices"
@@ -132,7 +129,6 @@ export default function OrgSettingsSection() {
         speechApi.status().catch(() => null),
       ])
       setAllowScreenshots(settings.allowScreenshots === true)
-      setEntryTestAutocomplete(settings.entryTestAutocomplete === true)
       setFailHomeworkOnAppExit(settings.failHomeworkOnAppExit !== false)
       setBillingDueDay(settings.billingDueDay ?? 5)
       setProrateInvoices(settings.prorateInvoices === true)
@@ -170,28 +166,11 @@ export default function OrgSettingsSection() {
 
   const applySettings = (updated: Awaited<ReturnType<typeof orgApi.settings>>) => {
     setAllowScreenshots(updated.allowScreenshots === true)
-    setEntryTestAutocomplete(updated.entryTestAutocomplete === true)
     setFailHomeworkOnAppExit(updated.failHomeworkOnAppExit !== false)
     setBillingDueDay(updated.billingDueDay ?? 5)
     setProrateInvoices(updated.prorateInvoices === true)
     setConductedTarget(updated.conductedLessonsTarget ?? 90)
     setConductedCritical(updated.conductedLessonsCritical ?? 80)
-  }
-
-  const handleEntryTestAutocompleteToggle = async (checked: boolean) => {
-    const previous = entryTestAutocomplete
-    setEntryTestAutocomplete(checked)
-    setSavingKey("entryTestAutocomplete")
-    setError(null)
-    try {
-      const updated = await orgApi.updateSettings({ entryTestAutocomplete: checked })
-      applySettings(updated)
-    } catch {
-      setEntryTestAutocomplete(previous)
-      setError(t("settings.error.save"))
-    } finally {
-      setSavingKey(null)
-    }
   }
 
   const handleFailHomeworkOnAppExitToggle = async (checked: boolean) => {
@@ -408,25 +387,6 @@ export default function OrgSettingsSection() {
                 checked={failHomeworkOnAppExit}
                 disabled={savingKey !== null}
                 onCheckedChange={(checked) => void handleFailHomeworkOnAppExitToggle(checked)}
-              />
-            }
-          />
-
-          <Separator className="my-2" />
-
-          <SettingsGroupLabel>{t("settings.group.entryTest")}</SettingsGroupLabel>
-          <SettingsRow
-            icon={<Sparkles className="h-4 w-4 text-amber-600" />}
-            iconClassName="bg-amber-50"
-            title={t("settings.autocomplete")}
-            description={t("settings.autocompleteDesc")}
-            htmlFor="entry-test-autocomplete"
-            control={
-              <Switch
-                id="entry-test-autocomplete"
-                checked={entryTestAutocomplete}
-                disabled={savingKey !== null}
-                onCheckedChange={(checked) => void handleEntryTestAutocompleteToggle(checked)}
               />
             }
           />

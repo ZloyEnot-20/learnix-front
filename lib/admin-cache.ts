@@ -82,10 +82,14 @@ async function load<T>(
   const generation = cache.generation ?? 0
   const promise = fetcher()
     .then((data) => {
-      if ((cache.generation ?? 0) === generation) {
-        cache.data = data
-        cache.fetchedAt = Date.now()
+      // Branch switch / invalidate() bumped generation — do not apply or return stale data.
+      if ((cache.generation ?? 0) !== generation) {
+        if (isFresh(cache)) return cache.data as T
+        if (cache.inflight) return cache.inflight
+        return load(cache, fetcher, true)
       }
+      cache.data = data
+      cache.fetchedAt = Date.now()
       return data
     })
     .finally(() => {
@@ -196,6 +200,13 @@ export async function getGroupSummaries(
   const promise = paymentsApi
     .groupSummaries(ids)
     .then((data) => {
+      if ((summariesCache.generation ?? 0) !== generation) {
+        if (isFresh(summariesCache) && summariesCache.data) {
+          return summariesCache.data
+        }
+        if (summariesCache.inflight) return summariesCache.inflight
+        return getGroupSummaries(ids, true)
+      }
       const normalized: Record<string, GroupSummary> = {}
       for (const id of ids) {
         normalized[id] = data[id] ?? {
@@ -205,10 +216,8 @@ export async function getGroupSummaries(
           pendingTotal: 0,
         }
       }
-      if ((summariesCache.generation ?? 0) === generation) {
-        summariesCache.data = normalized
-        summariesCache.fetchedAt = Date.now()
-      }
+      summariesCache.data = normalized
+      summariesCache.fetchedAt = Date.now()
       return normalized
     })
     .finally(() => {
@@ -255,14 +264,19 @@ export async function getGroupAttendanceSummaries(
   const promise = groupsApi
     .attendanceSummaries(ids)
     .then((data) => {
+      if ((attendanceSummariesCache.generation ?? 0) !== generation) {
+        if (isFresh(attendanceSummariesCache) && attendanceSummariesCache.data) {
+          return attendanceSummariesCache.data
+        }
+        if (attendanceSummariesCache.inflight) return attendanceSummariesCache.inflight
+        return getGroupAttendanceSummaries(ids, true)
+      }
       const normalized: Record<string, GroupAttendanceSummary> = {}
       for (const id of ids) {
         normalized[id] = data[id] ?? EMPTY_ATTENDANCE_SUMMARY
       }
-      if ((attendanceSummariesCache.generation ?? 0) === generation) {
-        attendanceSummariesCache.data = normalized
-        attendanceSummariesCache.fetchedAt = Date.now()
-      }
+      attendanceSummariesCache.data = normalized
+      attendanceSummariesCache.fetchedAt = Date.now()
       return normalized
     })
     .finally(() => {

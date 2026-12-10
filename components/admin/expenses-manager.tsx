@@ -127,6 +127,7 @@ type LedgerRow = {
   kind: LedgerKind
   name: string
   category: string
+  comment: string
   method?: PaymentMethod | null
   amount: number
   at: string
@@ -817,7 +818,11 @@ export default function ExpensesManager({
     setEditingPayment(payment)
     setEditAmount(paymentPaidAmount(payment))
     setEditMethod((payment.method as PaymentMethod) || "cash")
-    setEditComment("")
+    const studentName = studentById.get(payment.studentId)?.name?.trim() || ""
+    setEditComment(
+      payment.notes?.trim() ||
+        (studentName ? t("expenses.tuitionComment", { name: studentName }) : ""),
+    )
     setEditDate(expenseDayKey(payment.paidDate ?? payment.dueDate))
   }
 
@@ -835,6 +840,10 @@ export default function ExpensesManager({
     if (!editingExpense) return
     if (!Number.isFinite(editAmount) || editAmount <= 0 || !editCategoryId) {
       toast({ title: t("expenses.formInvalid"), variant: "destructive" })
+      return
+    }
+    if (editingExpense.kind === "income" && !editComment.trim()) {
+      toast({ title: t("expenses.incomeCommentRequired"), variant: "destructive" })
       return
     }
     setRowSaving(true)
@@ -885,6 +894,7 @@ export default function ExpensesManager({
         paidAmount: nextPaid,
         method: editMethod,
         paidDate: nextPaid > 0 ? editDate : (null as unknown as string),
+        notes: editComment.trim() || undefined,
       })
       toast({ title: t("expenses.toastIncomeUpdated") })
       closeEditExpense()
@@ -1104,6 +1114,7 @@ export default function ExpensesManager({
       kind: "expense" as const,
       name: e.createdByName?.trim() || "—",
       category: categoryLabel(e.categoryId, e.categoryName),
+      comment: e.comment?.trim() || "",
       method: e.method,
       amount: e.amount,
       at: e.createdAt ?? e.date,
@@ -1114,8 +1125,9 @@ export default function ExpensesManager({
       .map((e) => ({
         id: e.id,
         kind: "income" as const,
-        name: e.comment?.trim() || e.createdByName?.trim() || "—",
+        name: e.createdByName?.trim() || "—",
         category: t("expenses.income.other"),
+        comment: e.comment?.trim() || "",
         method: e.method,
         amount: e.amount,
         at: e.createdAt ?? e.date,
@@ -1125,11 +1137,16 @@ export default function ExpensesManager({
       .filter((p) => periodMonthOf(p) === month && paymentPaidAmount(p) > 0)
       .map((p) => {
         const student = studentById.get(p.studentId)
+        const studentName = student?.name?.trim() || ""
+        const storedComment = p.notes?.trim() || ""
         return {
           id: `pay-${p.id}`,
           kind: "income" as const,
-          name: student?.name?.trim() || "—",
+          name: p.createdByName?.trim() || "—",
           category: t("expenses.income.tuition"),
+          comment:
+            storedComment ||
+            (studentName ? t("expenses.tuitionComment", { name: studentName }) : ""),
           method: p.method ?? null,
           amount: paymentPaidAmount(p),
           at: p.paidDate ?? p.dueDate,
@@ -1216,6 +1233,10 @@ export default function ExpensesManager({
 
     if (incomeCategory === "other") {
       if (!canSaveOtherIncome) return
+      if (!incomeComment.trim()) {
+        toast({ title: t("expenses.incomeCommentRequired"), variant: "destructive" })
+        return
+      }
       const categoryId =
         categories.find((c) => c.key === "other")?.id ?? categories[0]?.id ?? formCategoryId
       if (!categoryId) {
@@ -1229,7 +1250,7 @@ export default function ExpensesManager({
           categoryId,
           date: entryDate || undefined,
           method: incomeMethod,
-          comment: incomeComment.trim() || undefined,
+          comment: incomeComment.trim(),
           kind: "income",
         })
         toast({ title: t("finance.toast.recorded") })
@@ -1351,6 +1372,11 @@ export default function ExpensesManager({
           value: (row) => row.category,
         },
         {
+          key: "comment",
+          header: t("expenses.col.comment"),
+          value: (row) => row.comment,
+        },
+        {
           key: "submitted",
           header: t("expenses.col.submitted"),
           value: (row) => formatDateTime(row.at),
@@ -1435,7 +1461,7 @@ export default function ExpensesManager({
   const incomeSaveEnabled =
     incomeCategory === "tuition"
       ? canSaveTuitionIncome && Boolean(incomeStudentId) && incomeAmount > 0
-      : canSaveOtherIncome && incomeAmount > 0
+      : canSaveOtherIncome && incomeAmount > 0 && Boolean(incomeComment.trim())
 
   return (
     <div
@@ -1631,14 +1657,15 @@ export default function ExpensesManager({
                   ) : (
                     <div className="col-span-2 grid min-w-0 gap-1">
                       <span className="flex h-3.5 items-center text-[10px] leading-none text-slate-500">
-                        {t("expenses.comment")}
+                        {t("expenses.comment")} *
                       </span>
                       <Input
                         value={incomeComment}
                         onChange={(e) => setIncomeComment(e.target.value)}
                         className="h-8 min-h-8 w-full min-w-0 rounded-md border-[#E8ECF1] py-0 text-xs shadow-none"
-                        placeholder={t("expenses.incomeCommentPh")}
+                        placeholder={t("expenses.incomeCommentRequiredPh")}
                         disabled={!canSaveOtherIncome}
+                        required
                       />
                     </div>
                   )}
@@ -1881,7 +1908,7 @@ export default function ExpensesManager({
                 ))}
               </div>
             ) : (
-              <table className="w-full min-w-[860px] caption-bottom text-sm">
+              <table className="w-full min-w-[980px] caption-bottom text-sm">
                 <TableHeader className="bg-white [&_tr]:border-b">
                   <TableRow className="border-[#EEF2F6] hover:bg-transparent">
                     {(
@@ -1891,6 +1918,7 @@ export default function ExpensesManager({
                         { label: t("expenses.col.type") },
                         { key: "amount" as const, label: t("expenses.col.amount"), align: "right" },
                         { label: t("expenses.col.department") },
+                        { label: t("expenses.col.comment") },
                         { key: "submitted" as const, label: t("expenses.col.submitted") },
                       ] as Array<{ key?: SortKey; label: string; align?: "right" }>
                     ).map((col) => {
@@ -1941,7 +1969,7 @@ export default function ExpensesManager({
                 <TableBody>
                   {pageRows.length === 0 ? (
                     <TableRow className="border-[#EEF2F6] hover:bg-transparent">
-                      <TableCell colSpan={7} className="px-3 py-8 text-center text-xs text-slate-400">
+                      <TableCell colSpan={8} className="px-3 py-8 text-center text-xs text-slate-400">
                         {t("expenses.empty")}
                       </TableCell>
                     </TableRow>
@@ -1999,6 +2027,11 @@ export default function ExpensesManager({
                           </TableCell>
                           <TableCell className="px-3 py-1.5 text-xs text-slate-600">
                             {row.category}
+                          </TableCell>
+                          <TableCell className="max-w-[220px] px-3 py-1.5 text-xs text-slate-600">
+                            <span className="line-clamp-2" title={row.comment || undefined}>
+                              {row.comment || "—"}
+                            </span>
                           </TableCell>
                           <TableCell className="px-3 py-1.5 text-xs text-slate-500">
                             {formatDateTime(row.at)}
@@ -2352,18 +2385,16 @@ export default function ExpensesManager({
                 aria-label={t("expenses.date")}
               />
             </div>
-            {editingExpense ? (
-              <div className="space-y-1.5">
-                <Label className="text-[11px] text-slate-500">{t("expenses.comment")}</Label>
-                <Input
-                  value={editComment}
-                  onChange={(e) => setEditComment(e.target.value)}
-                  className="h-9 rounded-lg border-[#E8ECF1] text-sm"
-                  placeholder={t("expenses.commentPh")}
-                  disabled={rowSaving}
-                />
-              </div>
-            ) : null}
+            <div className="space-y-1.5">
+              <Label className="text-[11px] text-slate-500">{t("expenses.comment")}</Label>
+              <Input
+                value={editComment}
+                onChange={(e) => setEditComment(e.target.value)}
+                className="h-9 rounded-lg border-[#E8ECF1] text-sm"
+                placeholder={t("expenses.commentPh")}
+                disabled={rowSaving}
+              />
+            </div>
           </div>
           <DialogFooter className="border-t border-[#EEF2F6] px-4 py-3 sm:justify-end">
             <Button
