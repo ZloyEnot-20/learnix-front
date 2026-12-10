@@ -16,7 +16,6 @@ import {
   ArrowUpDown,
   CircleDollarSign,
   Download,
-  Filter,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -258,6 +257,9 @@ const OverviewSeriesChart = memo(function OverviewSeriesChart({
   const reduceMotion =
     typeof window !== "undefined" &&
     window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches
+  // SVG url(#id) breaks on spaces / Cyrillic from day labels in animationKey
+  // (1‑month range) → fill falls back to black. Keep gradient id ASCII-only.
+  const gradientId = `${fillId}-${animationKey.replace(/[^a-zA-Z0-9_-]/g, "-")}`
 
   return (
     <div className="min-w-0">
@@ -269,7 +271,7 @@ const OverviewSeriesChart = memo(function OverviewSeriesChart({
         <ResponsiveContainer width="100%" height="100%">
           <AreaChart data={data} margin={{ top: 10, right: 8, left: 4, bottom: 4 }}>
             <defs>
-              <linearGradient id={`${fillId}-${animationKey}`} x1="0" y1="0" x2="0" y2="1">
+              <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stopColor={color} stopOpacity={0.28} />
                 <stop offset="100%" stopColor={color} stopOpacity={0.02} />
               </linearGradient>
@@ -317,7 +319,7 @@ const OverviewSeriesChart = memo(function OverviewSeriesChart({
               name={label}
               stroke={color}
               strokeWidth={2.25}
-              fill={`url(#${fillId}-${animationKey})`}
+              fill={`url(#${gradientId})`}
               dot={{
                 r: pointCount <= 10 ? 3.5 : 0,
                 fill: color,
@@ -533,7 +535,7 @@ const FinanceOverviewPanel = memo(function FinanceOverviewPanel({
                 locale={locale}
                 formatMoney={formatMoney}
                 label={t("expenses.chart.income")}
-                animationKey={`income-${chartRange}-${overview.length}-${overview[0]?.label ?? ""}-${overview.at(-1)?.label ?? ""}`}
+                animationKey={`income-${chartRange}-${overview.length}-${Math.round(overview.reduce((s, o) => s + o.income, 0))}`}
               />
               <OverviewSeriesChart
                 data={overview}
@@ -544,7 +546,7 @@ const FinanceOverviewPanel = memo(function FinanceOverviewPanel({
                 locale={locale}
                 formatMoney={formatMoney}
                 label={t("expenses.chart.expense")}
-                animationKey={`expense-${chartRange}-${overview.length}-${overview[0]?.label ?? ""}-${overview.at(-1)?.label ?? ""}`}
+                animationKey={`expense-${chartRange}-${overview.length}-${Math.round(overview.reduce((s, o) => s + o.expense, 0))}`}
               />
             </>
           )}
@@ -1859,15 +1861,6 @@ export default function ExpensesManager({
                   ))}
                 </SelectContent>
               </Select>
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                className="size-8 rounded-lg border-[#E8ECF1]"
-                aria-label={t("expenses.filter")}
-              >
-                <Filter className="size-3.5 text-slate-500" />
-              </Button>
               <Button
                 type="button"
                 variant="outline"
