@@ -76,6 +76,7 @@
     "tailwindcss-animate": "^1.0.7",
     "tamagui": "^3.3.3",
     "vaul": "latest",
+    "xlsx": "^0.18.5",
     "zod": "3.25.76"
   },
   "devDependencies": {

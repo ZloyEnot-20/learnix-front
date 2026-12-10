@@ -15,6 +15,7 @@ import {
 import {
   DndContext,
   DragOverlay,
+  KeyboardSensor,
   MeasuringStrategy,
   PointerSensor,
   closestCenter,
@@ -36,6 +37,7 @@ import {
   SortableContext,
   arrayMove,
   horizontalListSortingStrategy,
+  sortableKeyboardCoordinates,
   useSortable,
   verticalListSortingStrategy,
   type AnimateLayoutChanges,
@@ -69,6 +71,12 @@ import { useAuth, isAdminType } from "@/lib/auth-context"
 import { STAFF_PERMISSIONS } from "@/lib/staff-permissions"
 import { buildLeadsHref, parseLeadIdFromLocation } from "@/lib/leads-url"
 import { stripLocaleFromPath } from "@/lib/i18n/path-locale"
+import {
+  getOrgNowMs,
+  orgLocalToUtcMs,
+  orgTodayDateString,
+  orgWallParts,
+} from "@/lib/org-time"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -98,6 +106,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { AppDatePicker } from "@/components/ui/app-date-picker"
+import { AppDateRangePicker } from "@/components/ui/app-date-range-picker"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
@@ -170,29 +180,40 @@ function bumpStageTotal(
   }
 }
 
-function toDatetimeLocalValue(date: Date) {
+function toDatetimeLocalValue(ms: number) {
   const pad = (n: number) => String(n).padStart(2, "0")
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
+  const p = orgWallParts(ms)
+  return `${p.year}-${pad(p.month)}-${pad(p.day)}T${pad(p.hour)}:${pad(p.minute)}`
 }
 
 function defaultFollowUpDue() {
-  const d = new Date()
-  d.setHours(d.getHours() + 1, 0, 0, 0)
-  return toDatetimeLocalValue(d)
+  const p = orgWallParts(getOrgNowMs() + 60 * 60 * 1000)
+  return toDatetimeLocalValue(
+    orgLocalToUtcMs({
+      year: p.year,
+      month: p.month,
+      day: p.day,
+      hour: p.hour,
+      minute: 0,
+    }),
+  )
 }
 
 function followUpPreset(kind: "1h" | "tomorrow" | "3d") {
-  const d = new Date()
-  if (kind === "1h") {
-    d.setHours(d.getHours() + 1, 0, 0, 0)
-  } else if (kind === "tomorrow") {
-    d.setDate(d.getDate() + 1)
-    d.setHours(10, 0, 0, 0)
-  } else {
-    d.setDate(d.getDate() + 3)
-    d.setHours(10, 0, 0, 0)
-  }
-  return toDatetimeLocalValue(d)
+  if (kind === "1h") return defaultFollowUpDue()
+  const today = orgTodayDateString()
+  const [y, m, d] = today.split("-").map(Number)
+  const dayOffset = kind === "tomorrow" ? 1 : 3
+  const end = new Date(Date.UTC(y, m - 1, d + dayOffset))
+  return toDatetimeLocalValue(
+    orgLocalToUtcMs({
+      year: end.getUTCFullYear(),
+      month: end.getUTCMonth() + 1,
+      day: end.getUTCDate(),
+      hour: 10,
+      minute: 0,
+    }),
+  )
 }
 
 function activeFollowUps(lead: Lead | null | undefined): LeadFollowUp[] {
@@ -240,7 +261,8 @@ const LEAD_DROP_ANIMATION: DropAnimation = {
 }
 
 const LEAD_DND_MEASURING = {
-  droppable: { strategy: MeasuringStrategy.BeforeDragging },
+  // Remeasure while dragging so overflowed columns stay hittable (LX-245).
+  droppable: { strategy: MeasuringStrategy.WhileDragging },
 } as const
 
 /** Skip dnd-kit layout FLIP while dragging — major source of jank with dense columns. */
@@ -604,6 +626,7 @@ const SortableLeadCard = memo(function SortableLeadCard({
   priority,
   assigneeName,
   assigneeAvatarUrl,
+  draggable = true,
   showAssignToMe = false,
   assignPending = false,
   onAssignToMe,
@@ -619,6 +642,8 @@ const SortableLeadCard = memo(function SortableLeadCard({
   priority?: LeadPriority | null
   assigneeName?: string | null
   assigneeAvatarUrl?: string | null
+  /** New-stage leads stay pinned until assigned — no drag handle. */
+  draggable?: boolean
   showAssignToMe?: boolean
   assignPending?: boolean
   onAssignToMe?: (leadId: string) => void
@@ -628,6 +653,7 @@ const SortableLeadCard = memo(function SortableLeadCard({
   const { attributes, listeners, setNodeRef, transform, isDragging } = useSortable({
     id: leadId,
     data: { type: "lead", stageId },
+    disabled: !draggable,
     animateLayoutChanges: disableSortableLayoutAnimation,
   })
 
@@ -668,21 +694,23 @@ const SortableLeadCard = memo(function SortableLeadCard({
             assigneeName={assigneeName}
             assigneeAvatarUrl={assigneeAvatarUrl}
             variant="idle"
-            reserveDragHandle
+            reserveDragHandle={draggable}
             showAssignToMe={showAssignToMe}
             assignPending={assignPending}
             onAssignToMe={showAssignToMe ? handleAssign : undefined}
           />
-          <button
-            type="button"
-            className="absolute bottom-3 right-3 inline-flex h-7 w-7 cursor-grab touch-none items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 active:cursor-grabbing"
-            aria-label={t("control.aria.dragReorder", { label: name })}
-            onClick={(e) => e.stopPropagation()}
-            {...attributes}
-            {...listeners}
-          >
-            <GripVertical className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden />
-          </button>
+          {draggable ? (
+            <button
+              type="button"
+              className="absolute bottom-3 right-3 inline-flex h-7 w-7 cursor-grab touch-none items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 active:cursor-grabbing"
+              aria-label={t("control.aria.dragReorder", { label: name })}
+              onClick={(e) => e.stopPropagation()}
+              {...attributes}
+              {...listeners}
+            >
+              <GripVertical className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden />
+            </button>
+          ) : null}
         </>
       ) : (
         <div className="lead-card lead-card--placeholder h-[10.5rem] w-full rounded-2xl border border-dashed border-slate-300 bg-slate-50/80" />
@@ -1441,6 +1469,8 @@ export default function LeadsBoard() {
   const [assignees, setAssignees] = useState<LeadAssignee[]>([])
   const [sourceFilter, setSourceFilter] = useState("all")
   const [assigneeFilter, setAssigneeFilter] = useState("all")
+  const [createdFrom, setCreatedFrom] = useState("")
+  const [createdTo, setCreatedTo] = useState("")
   const [search, setSearch] = useState("")
   const [activeId, setActiveId] = useState<string | null>(null)
   const [activeWidth, setActiveWidth] = useState<number | null>(null)
@@ -1475,7 +1505,7 @@ export default function LeadsBoard() {
   const [followUpText, setFollowUpText] = useState("")
   const [followUpDue, setFollowUpDue] = useState(defaultFollowUpDue)
   const [saving, setSaving] = useState(false)
-  const [nowMs, setNowMs] = useState(() => Date.now())
+  const [nowMs, setNowMs] = useState(() => getOrgNowMs())
   const commentInputRef = useRef<HTMLInputElement>(null)
   const boardScrollRef = useRef<HTMLDivElement>(null)
   const [form, setForm] = useState({
@@ -1490,6 +1520,7 @@ export default function LeadsBoard() {
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   )
 
   const stageIdSet = useMemo(() => new Set(stages.map((s) => s.id)), [stages])
@@ -1538,9 +1569,11 @@ export default function LeadsBoard() {
     () => ({
       source: sourceFilter === "all" ? undefined : sourceFilter,
       assigneeId: assigneeFilter === "all" ? undefined : assigneeFilter,
+      from: createdFrom || undefined,
+      to: createdTo || undefined,
       q: search.trim() || undefined,
     }),
-    [assigneeFilter, search, sourceFilter],
+    [assigneeFilter, createdFrom, createdTo, search, sourceFilter],
   )
 
   const load = useCallback(async () => {
@@ -1658,8 +1691,8 @@ export default function LeadsBoard() {
 
   useEffect(() => {
     if (!selected || activeFollowUps(selected).length === 0) return
-    setNowMs(Date.now())
-    const id = window.setInterval(() => setNowMs(Date.now()), 15_000)
+    setNowMs(getOrgNowMs())
+    const id = window.setInterval(() => setNowMs(getOrgNowMs()), 15_000)
     return () => window.clearInterval(id)
   }, [selected])
 
@@ -2263,7 +2296,7 @@ export default function LeadsBoard() {
   const submitFollowUp = async () => {
     if (!selected || !followUpText.trim() || !followUpDue) return
     const due = new Date(followUpDue)
-    if (Number.isNaN(due.getTime()) || due.getTime() <= Date.now()) {
+    if (Number.isNaN(due.getTime()) || due.getTime() <= getOrgNowMs()) {
       toast({ title: t("leads.followUpError"), variant: "destructive" })
       return
     }
@@ -2513,7 +2546,8 @@ export default function LeadsBoard() {
     selected?.priority && LEAD_PRIORITIES.includes(selected.priority)
       ? selected.priority
       : "medium"
-  const filtersActive = sourceFilter !== "all" || assigneeFilter !== "all"
+  const filtersActive =
+    sourceFilter !== "all" || assigneeFilter !== "all" || Boolean(createdFrom || createdTo)
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
@@ -2572,6 +2606,33 @@ export default function LeadsBoard() {
                   ))}
                 </SelectContent>
               </Select>
+            </div>
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
+                {t("leads.filterCreated")}
+              </p>
+              <AppDateRangePicker
+                from={createdFrom}
+                to={createdTo}
+                aria-label={t("leads.filterCreated")}
+                placeholder={`${t("leads.filterCreatedFrom")} – ${t("leads.filterCreatedTo")}`}
+                onChange={({ from, to }) => {
+                  setCreatedFrom(from)
+                  setCreatedTo(to)
+                }}
+              />
+              {createdFrom || createdTo ? (
+                <button
+                  type="button"
+                  className="text-[11px] font-medium text-slate-500 transition hover:text-slate-800"
+                  onClick={() => {
+                    setCreatedFrom("")
+                    setCreatedTo("")
+                  }}
+                >
+                  {t("leads.clearCreatedFilter")}
+                </button>
+              ) : null}
             </div>
           </PopoverContent>
         </Popover>
@@ -2666,6 +2727,7 @@ export default function LeadsBoard() {
         <div className="relative min-h-0 flex-1 overflow-hidden">
           {stagesEditMode ? (
             <DndContext
+              key="leads-stages-edit"
               sensors={sensors}
               collisionDetection={closestCenter}
               onDragEnd={onStageDragEnd}
@@ -2728,10 +2790,11 @@ export default function LeadsBoard() {
             </DndContext>
           ) : (
             <DndContext
+              key="leads-board"
               sensors={sensors}
               collisionDetection={leadCollisionDetection}
               measuring={LEAD_DND_MEASURING}
-              autoScroll={{ threshold: { x: 0.18, y: 0.18 }, acceleration: 10 }}
+              autoScroll={{ threshold: { x: 0.12, y: 0.2 }, acceleration: 6 }}
               onDragStart={onDragStart}
               onDragOver={onDragOver}
               onDragCancel={onDragCancel}
@@ -2780,6 +2843,7 @@ export default function LeadsBoard() {
                               priority={lead.priority || "medium"}
                               assigneeName={asg?.name}
                               assigneeAvatarUrl={asg?.avatarUrl}
+                              draggable={!isNewColumn}
                               showAssignToMe={isNewColumn}
                               assignPending={assigningId === lead.id}
                               onAssignToMe={assignLeadToMe}
@@ -2870,17 +2934,55 @@ export default function LeadsBoard() {
                         {sourceLabel(lead.source)}
                       </span>
                     </TableCell>
-                    <TableCell>
-                      <span className="inline-flex items-center gap-2 text-sm text-slate-700">
-                        <span
-                          className="h-4 w-1 rounded-full"
-                          style={{
-                            backgroundColor: st ? stageAccentColor(st) : "#cbd5e1",
-                          }}
-                          aria-hidden
-                        />
-                        {st ? stageLabel(st, locale) : "—"}
-                      </span>
+                    <TableCell onClick={(e) => e.stopPropagation()}>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <button
+                            type="button"
+                            className="inline-flex h-8 max-w-full items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 text-sm text-slate-700 shadow-sm hover:bg-slate-50"
+                            aria-label={t("leads.changeStatus")}
+                          >
+                            <span
+                              className="h-2.5 w-2.5 shrink-0 rounded-full"
+                              style={{
+                                backgroundColor: st ? stageAccentColor(st) : "#cbd5e1",
+                              }}
+                              aria-hidden
+                            />
+                            <span className="truncate">
+                              {st ? stageLabel(st, locale) : "—"}
+                            </span>
+                            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden />
+                          </button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="start" className="w-56">
+                          {stages.map((stage) => {
+                            const active = stage.id === lead.stageId
+                            const blockedReturn =
+                              PROTECTED_STAGE_KEYS.has(stage.key) && !active
+                            return (
+                              <DropdownMenuItem
+                                key={stage.id}
+                                className="cursor-pointer gap-2"
+                                disabled={active || saving || blockedReturn}
+                                onSelect={() => requestStageChange(lead.id, stage.id)}
+                              >
+                                <span
+                                  className="h-2.5 w-2.5 shrink-0 rounded-full"
+                                  style={{ backgroundColor: stageAccentColor(stage) }}
+                                  aria-hidden
+                                />
+                                <span className="flex-1 truncate">
+                                  {stageLabel(stage, locale)}
+                                </span>
+                                {active ? (
+                                  <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden />
+                                ) : null}
+                              </DropdownMenuItem>
+                            )
+                          })}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     </TableCell>
                     <TableCell className="text-right tabular-nums">
                       {money(leadCourseValue(lead))}
@@ -3194,12 +3296,13 @@ export default function LeadsBoard() {
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="lead-followup-due">{t("leads.followUpWhen")}</Label>
-              <Input
+              <AppDatePicker
                 id="lead-followup-due"
-                type="datetime-local"
+                granularity="minute"
                 value={followUpDue}
-                onChange={(e) => setFollowUpDue(e.target.value)}
-                className="h-10 rounded-lg border-slate-200"
+                onChange={setFollowUpDue}
+                aria-label={t("leads.followUpWhen")}
+                className="h-10"
               />
               <div className="flex flex-wrap gap-1.5 pt-1">
                 {(

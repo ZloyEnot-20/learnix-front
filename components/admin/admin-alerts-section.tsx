@@ -27,6 +27,7 @@ import {
   Contact,
 } from "lucide-react"
 import { adminApi, type AdminAlert, type AdminAlertType } from "@/lib/api"
+import { orgStartOfTodayMs } from "@/lib/org-time"
 import { AlertsFeedSkeleton } from "./skeletons"
 import { cn } from "@/lib/utils"
 import { useToast } from "@/hooks/use-toast"
@@ -136,9 +137,7 @@ const DETAIL_LABEL_KEYS: Record<string, string> = {
 }
 
 function startOfToday() {
-  const d = new Date()
-  d.setHours(0, 0, 0, 0)
-  return d.getTime()
+  return orgStartOfTodayMs()
 }
 
 function detailEntries(data: Record<string, unknown>) {

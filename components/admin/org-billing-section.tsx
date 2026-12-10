@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useI18n } from "@/lib/i18n/i18n-provider"
-import { cn, formatMoney } from "@/lib/utils"
+import { cn } from "@/lib/utils"
 import {
   AlertCircle,
   CalendarRange,
@@ -89,7 +89,7 @@ function BillingSkeleton() {
 }
 
 export default function OrgBillingSection() {
-  const { t, formatDate } = useI18n()
+  const { t, formatDate, formatMoney } = useI18n()
   const [data, setData] = useState<OrgBillingInfo | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)

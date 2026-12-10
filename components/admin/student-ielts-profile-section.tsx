@@ -29,6 +29,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { AppDatePicker } from "@/components/ui/app-date-picker"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import type { Student } from "@/lib/admin-storage"
@@ -241,12 +242,12 @@ export function StudentIeltsProfileSection({ student }: StudentIeltsProfileSecti
           <Label className="text-[10px] uppercase tracking-wider text-slate-400">
             {t("students.ielts.examDate")}
           </Label>
-          <Input
-            type="date"
-            className="mt-1.5 h-9"
+          <AppDatePicker
+            className="mt-1.5"
             value={targetExamDate}
-            onChange={(e) => handleExamDateChange(e.target.value)}
-            disabled={saving}
+            onChange={handleExamDateChange}
+            isDisabled={saving}
+            aria-label={t("students.ielts.examDate")}
           />
         </div>
         <KpiTile

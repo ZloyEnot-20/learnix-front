@@ -1,3 +1,5 @@
+import { orgCurrentPeriodMonth, orgTodayDateString } from "./org-time"
+
 export interface LessonSchedule {
   weekdays: number[]
   startTime: string
@@ -306,11 +308,9 @@ export function buildMonthCalendarCells(year: number, month: number): Array<{ da
 }
 
 export function todayDateString(): string {
-  const now = new Date()
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`
+  return orgTodayDateString()
 }
 
 export function currentMonthString(): string {
-  const now = new Date()
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`
+  return orgCurrentPeriodMonth()
 }

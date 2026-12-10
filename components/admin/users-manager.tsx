@@ -14,6 +14,15 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import {
+  Sheet,
+  SheetClose,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet"
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -21,19 +30,13 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import {
-  Check,
   Copy,
   EllipsisVertical,
-  GraduationCap,
   KeyRound,
   Pencil,
-  Plus,
-  RefreshCw,
   Search,
   Shield,
-  ShieldCheck,
   Trash2,
-  UserCog,
   UserMinus,
   UserPlus,
   X,
@@ -45,6 +48,7 @@ import { useToast } from "@/hooks/use-toast"
 import { cn } from "@/lib/utils"
 import { isSuperAdmin, isAdminRole, type UserRole } from "@/lib/auth-context"
 import { ConfirmDialog } from "@/components/confirm-dialog"
+import { Checkbox } from "@/components/ui/checkbox"
 import { useI18n } from "@/lib/i18n/i18n-provider"
 import {
   DropdownMenu,
@@ -55,10 +59,22 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+} from "@/components/ui/empty"
+import {
+  BINARY_STAFF_PERMISSIONS,
+  editorStateToStoredPermissions,
+  legacyExtrasToEditorState,
   STAFF_PERMISSION_CATALOG,
-  staffPermissionsByCategory,
   type StaffPermissionKey,
 } from "@/lib/staff-permissions"
+import {
+  BinaryPermissionsList,
+  RbacPermissionsMatrix,
+} from "@/components/admin/access-permissions-editor"
 
 /** Preset keys selectable when creating staff. */
 type StaffRoleKey =
@@ -69,46 +85,34 @@ type StaffRoleKey =
   | "sales"
   | "teacher"
 
-const ROLE_KEY_META: Record<
-  StaffRoleKey,
-  { labelKey: string; badge: string; icon: typeof ShieldCheck }
-> = {
+const ROLE_KEY_META: Record<StaffRoleKey, { labelKey: string; badge: string }> = {
   super_admin: {
     labelKey: "users.roleSuperAdmin",
-    badge: "border-amber-200 bg-amber-50 text-amber-800",
-    icon: ShieldCheck,
+    badge: "border-amber-200/80 bg-amber-50 text-amber-800",
   },
   director: {
     labelKey: "users.roleDirector",
-    badge: "border-indigo-200 bg-indigo-50 text-indigo-800",
-    icon: ShieldCheck,
+    badge: "border-border bg-muted/60 text-foreground",
   },
   administrator: {
     labelKey: "users.roleAdministrator",
-    badge: "border-rose-200 bg-rose-50 text-rose-800",
-    icon: ShieldCheck,
+    badge: "border-sky-200/80 bg-sky-50 text-sky-800",
   },
   accountant: {
     labelKey: "users.roleAccountant",
-    badge: "border-emerald-200 bg-emerald-50 text-emerald-800",
-    icon: Shield,
+    badge: "border-emerald-200/80 bg-emerald-50 text-emerald-800",
   },
   sales: {
     labelKey: "users.roleSales",
-    badge: "border-sky-200 bg-sky-50 text-sky-800",
-    icon: UserPlus,
+    badge: "border-sky-200/80 bg-sky-50 text-sky-800",
   },
   teacher: {
     labelKey: "users.roleTeacher",
-    badge: "border-violet-200 bg-violet-50 text-violet-800",
-    icon: GraduationCap,
+    badge: "border-border bg-card text-foreground",
   },
 }
 
-const TYPE_META: Record<
-  StaffType,
-  { labelKey: string; badge: string; icon: typeof ShieldCheck }
-> = {
+const TYPE_META: Record<StaffType, { labelKey: string; badge: string }> = {
   super_admin: ROLE_KEY_META.super_admin,
   admin: ROLE_KEY_META.administrator,
   teacher: ROLE_KEY_META.teacher,
@@ -169,9 +173,10 @@ export default function UsersManager({ actorType, actorId, onChanged }: UsersMan
   const [credentials, setCredentials] = useState<{ login: string; password: string } | null>(null)
 
   const [permissionsUser, setPermissionsUser] = useState<StaffUser | null>(null)
-  const [permissionsDraft, setPermissionsDraft] = useState<Record<StaffPermissionKey, boolean>>(
-    {} as Record<StaffPermissionKey, boolean>,
-  )
+  const [permissionsRbac, setPermissionsRbac] = useState<string[]>([])
+  const [permissionsBinary, setPermissionsBinary] = useState<
+    Partial<Record<StaffPermissionKey, boolean>>
+  >({})
   const [permissionsLoading, setPermissionsLoading] = useState(false)
   const [permissionsSaving, setPermissionsSaving] = useState(false)
 
@@ -182,7 +187,8 @@ export default function UsersManager({ actorType, actorId, onChanged }: UsersMan
     name: "",
     login: "",
     email: "",
-    roleKey: "teacher" as StaffRoleKey,
+    roleKey: "teacher" as string,
+    teaches: true,
   })
   const [orgRoles, setOrgRoles] = useState<OrgRole[]>([])
 
@@ -197,7 +203,8 @@ export default function UsersManager({ actorType, actorId, onChanged }: UsersMan
         rolesApi.list().catch(() => [] as OrgRole[]),
       ])
       setUsers(list)
-      setOrgRoles(roles.filter((r) => r.isPreset))
+      // Include custom roles so they can be assigned (LX-42).
+      setOrgRoles(roles)
       if (forceToast) toast({ title: t("users.refreshed") })
     } catch (err) {
       toast({
@@ -236,7 +243,7 @@ export default function UsersManager({ actorType, actorId, onChanged }: UsersMan
   }, [form.name])
 
   const resetForm = () => {
-    setForm({ name: "", login: "", email: "", roleKey: "teacher" })
+    setForm({ name: "", login: "", email: "", roleKey: "teacher" as string, teaches: true })
     setLoginSuggestions([])
   }
 
@@ -252,7 +259,11 @@ export default function UsersManager({ actorType, actorId, onChanged }: UsersMan
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
     return users.filter((u) => {
-      if (typeFilter !== "all" && u.type !== typeFilter) return false
+      if (typeFilter === "admin") {
+        if (u.type !== "admin" && u.type !== "super_admin") return false
+      } else if (typeFilter !== "all" && u.type !== typeFilter) {
+        return false
+      }
       if (!q) return true
       return (
         u.name.toLowerCase().includes(q) ||
@@ -279,10 +290,14 @@ export default function UsersManager({ actorType, actorId, onChanged }: UsersMan
     setCreating(true)
     try {
       const trimmedEmail = form.email.trim()
+      const matchedRole = orgRoles.find((r) => r.key === form.roleKey)
       const res = await usersApi.create({
         name: form.name.trim(),
         login: form.login.trim().toLowerCase(),
-        roleKey: form.roleKey,
+        teaches: form.teaches,
+        ...(matchedRole && !matchedRole.isPreset
+          ? { roleId: matchedRole.id }
+          : { roleKey: form.roleKey }),
         ...(trimmedEmail ? { email: trimmedEmail.toLowerCase() } : {}),
       })
       setCredentials({ login: res.user.login, password: res.temporaryPassword })
@@ -317,8 +332,14 @@ export default function UsersManager({ actorType, actorId, onChanged }: UsersMan
         email: trimmedEmail ? trimmedEmail.toLowerCase() : "",
       })
       const targetRole = orgRoles.find((r) => r.key === form.roleKey)
-      if (targetRole && editUser.roleId !== targetRole.id && form.roleKey !== "super_admin") {
-        await usersApi.assignRole(editUser.id, { roleId: targetRole.id })
+      const roleChanged =
+        !!targetRole && editUser.roleId !== targetRole.id && form.roleKey !== "super_admin"
+      const teachesChanged = Boolean(editUser.teaches) !== form.teaches
+      if (targetRole && (roleChanged || teachesChanged) && form.roleKey !== "super_admin") {
+        await usersApi.assignRole(editUser.id, {
+          roleId: targetRole.id,
+          teaches: form.teaches,
+        })
       }
       toast({ title: t("users.updated") })
       setEditUser(null)
@@ -426,6 +447,7 @@ export default function UsersManager({ actorType, actorId, onChanged }: UsersMan
       login: user.login,
       email: user.email ?? "",
       roleKey: key in ROLE_KEY_META ? key : "administrator",
+      teaches: user.teaches === true || user.type === "teacher" || key === "teacher",
     })
   }
 
@@ -434,18 +456,11 @@ export default function UsersManager({ actorType, actorId, onChanged }: UsersMan
     setPermissionsLoading(true)
     try {
       const fresh = await usersApi.get(user.id)
-      // Prefer legacyPermissions; also accept catalog keys left in `permissions` (older API).
-      const granted = new Set<string>([
-        ...(fresh.legacyPermissions ?? []),
-        ...(fresh.permissions ?? []).filter((p) =>
-          STAFF_PERMISSION_CATALOG.some((item) => item.key === p),
-        ),
-      ])
-      const draft = {} as Record<StaffPermissionKey, boolean>
-      for (const item of STAFF_PERMISSION_CATALOG) {
-        draft[item.key] = granted.has(item.key)
-      }
-      setPermissionsDraft(draft)
+      // `legacyPermissions` is the raw user.extras list (legacy + RBAC overrides).
+      // Do not use resolved `permissions` — that includes the role matrix.
+      const draft = legacyExtrasToEditorState(fresh.legacyPermissions ?? [])
+      setPermissionsRbac(draft.rbac)
+      setPermissionsBinary(draft.binary)
       setPermissionsUser(fresh)
     } catch (err) {
       toast({
@@ -465,9 +480,7 @@ export default function UsersManager({ actorType, actorId, onChanged }: UsersMan
     const userName = permissionsUser.name
     setPermissionsSaving(true)
     try {
-      const permissions = STAFF_PERMISSION_CATALOG.filter((p) => permissionsDraft[p.key]).map(
-        (p) => p.key,
-      )
+      const permissions = editorStateToStoredPermissions(permissionsRbac, permissionsBinary)
       await usersApi.updatePermissions(userId, permissions)
       toast({ title: t("users.permissionsSaved"), description: userName })
       setPermissionsUser(null)
@@ -484,133 +497,220 @@ export default function UsersManager({ actorType, actorId, onChanged }: UsersMan
     }
   }
 
-  if (loading) return <TableSkeleton rows={5} columns={5} />
+  if (loading) {
+    return (
+      <div className="space-y-3" aria-busy="true">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-1 flex-wrap items-center gap-2">
+            <Skeleton className="h-9 w-full max-w-sm" />
+            <Skeleton className="h-9 w-36" />
+          </div>
+          <div className="flex items-center gap-1">
+            <Skeleton className="h-8 w-20" />
+            <Skeleton className="h-8 w-16" />
+            <Skeleton className="h-8 w-28" />
+          </div>
+        </div>
+        <div className="flex gap-4">
+          <Skeleton className="h-4 w-24" />
+          <Skeleton className="h-4 w-24" />
+          <Skeleton className="h-4 w-24" />
+        </div>
+        <TableSkeleton rows={6} columns={orgAdmin ? 6 : 5} />
+      </div>
+    )
+  }
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="grid flex-1 gap-3 sm:grid-cols-3">
-          <StatCard label={t("users.statTotalStaff")} value={counts.total} icon={UserCog} />
-          <StatCard label={t("users.statAdmins")} value={counts.admins} icon={ShieldCheck} accent="rose" />
-          <StatCard label={t("users.statTeachers")} value={counts.teachers} icon={GraduationCap} accent="violet" />
+    <div className="space-y-3">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+          <div className="relative min-w-[180px] flex-1 sm:max-w-xs">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={t("users.searchStaffPlaceholder")}
+              className="h-9 pl-8"
+              aria-label={t("users.searchStaffPlaceholder")}
+            />
+          </div>
+          <Select value={typeFilter} onValueChange={(v) => setTypeFilter(v as typeof typeFilter)}>
+            <SelectTrigger className="h-9 w-[140px]">
+              <SelectValue placeholder={t("users.allRoles")} />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">{t("users.allRoles")}</SelectItem>
+              {superAdmin && (
+                <SelectItem value="super_admin">{t("users.roleSuperAdmin")}</SelectItem>
+              )}
+              <SelectItem value="admin">{t("users.roleAdmin")}</SelectItem>
+              <SelectItem value="teacher">{t("users.roleTeacher")}</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1">
           <Button
-            variant="outline"
+            variant="ghost"
             size="sm"
+            className="h-9 px-2.5 text-muted-foreground hover:text-foreground"
             onClick={() => {
               setRefreshing(true)
               void refresh(true)
             }}
             loading={refreshing}
           >
-            <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
             {t("common.refresh")}
           </Button>
           <Button
-            className="bg-slate-900 hover:bg-slate-800"
+            size="sm"
+            className="h-9"
             onClick={() => {
               resetForm()
               setShowCreate(true)
             }}
           >
-            <Plus className="mr-2 h-4 w-4" />
             {t("users.addUser")}
           </Button>
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-[200px] flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={t("users.searchStaffPlaceholder")}
-            className="pl-9"
-          />
-        </div>
-        <Select value={typeFilter} onValueChange={(v) => setTypeFilter(v as typeof typeFilter)}>
-          <SelectTrigger className="w-[160px]">
-            <SelectValue placeholder={t("users.allRoles")} />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">{t("users.allRoles")}</SelectItem>
-            {superAdmin && (
-              <SelectItem value="super_admin">{t("users.roleSuperAdmin")}</SelectItem>
-            )}
-            <SelectItem value="admin">{t("users.roleAdmin")}</SelectItem>
-            <SelectItem value="teacher">{t("users.roleTeacher")}</SelectItem>
-          </SelectContent>
-        </Select>
+      <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1 text-sm">
+        <p className="text-muted-foreground">
+          <span className="font-semibold tabular-nums text-foreground">{counts.total}</span>
+          <span className="ml-1.5 text-xs">{t("users.statTotalStaff")}</span>
+        </p>
+        <p className="text-muted-foreground">
+          <span className="font-semibold tabular-nums text-foreground">{counts.admins}</span>
+          <span className="ml-1.5 text-xs">{t("users.statAdmins")}</span>
+        </p>
+        <p className="text-muted-foreground">
+          <span className="font-semibold tabular-nums text-foreground">{counts.teachers}</span>
+          <span className="ml-1.5 text-xs">{t("users.statTeachers")}</span>
+        </p>
       </div>
 
       {filtered.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-12 text-center">
-          <UserCog className="mx-auto h-8 w-8 text-slate-400" />
-          <p className="mt-2 font-medium text-slate-900">{t("users.emptyTitle")}</p>
-          <p className="text-sm text-slate-500">{t("users.emptyHint")}</p>
-        </div>
+        <Empty className="border-border bg-muted/20 py-8">
+          <EmptyHeader>
+            <EmptyTitle>{t("users.emptyTitle")}</EmptyTitle>
+            <EmptyDescription>{t("users.emptyHint")}</EmptyDescription>
+          </EmptyHeader>
+          {users.length === 0 && (
+            <Button
+              size="sm"
+              onClick={() => {
+                resetForm()
+                setShowCreate(true)
+              }}
+            >
+              {t("users.addUser")}
+            </Button>
+          )}
+        </Empty>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+        <div className="overflow-x-auto rounded-xl border border-border bg-card">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-slate-200 text-left text-[11px] uppercase tracking-wider text-slate-500">
-                <th className="px-3 py-3 font-semibold">{t("users.colUser")}</th>
-                <th className="px-3 py-3 font-semibold">{t("users.colLogin")}</th>
-                <th className="px-3 py-3 font-semibold">{t("users.colEmail")}</th>
-                <th className="px-3 py-3 font-semibold">{t("users.colRole")}</th>
-                {orgAdmin && <th className="px-3 py-3 font-semibold">{t("users.colAccess")}</th>}
-                <th className="px-3 py-3 font-semibold text-right">{t("users.colActions")}</th>
+              <tr className="border-b border-border bg-muted/40 text-left text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                <th className="px-3 py-2.5">{t("users.colUser")}</th>
+                <th className="hidden px-3 py-2.5 sm:table-cell">{t("users.colLogin")}</th>
+                <th className="hidden px-3 py-2.5 md:table-cell">{t("users.colEmail")}</th>
+                <th className="px-3 py-2.5">{t("users.colRole")}</th>
+                <th className="hidden px-3 py-2.5 lg:table-cell">{t("staff.teaches")}</th>
+                {orgAdmin && (
+                  <th className="hidden px-3 py-2.5 xl:table-cell">{t("users.colAccess")}</th>
+                )}
+                <th className="px-3 py-2.5 text-right">{t("users.colActions")}</th>
               </tr>
             </thead>
             <tbody>
               {filtered.map((user) => {
                 const meta = roleDisplay(user)
-                const RoleIcon = meta.icon
                 const isSelf = user.id === actorId
                 const isTeacher = user.type === "teacher" || user.role?.key === "teacher"
                 const canToggleTeacher =
                   !isSelf && user.type !== "super_admin" && (user.type === "teacher" || user.type === "admin")
-
                 const canManagePermissions =
                   orgAdmin && !isSelf && user.type !== "super_admin"
+                const teaches =
+                  user.teaches === true || user.type === "teacher" || user.role?.key === "teacher"
+                const extras = extraGrantCount(user)
 
                 return (
-                  <tr key={user.id} className="border-b border-slate-100 hover:bg-slate-50/80">
-                    <td className="px-3 py-3">
+                  <tr
+                    key={user.id}
+                    className="cursor-pointer border-b border-border/70 transition-colors hover:bg-muted/50"
+                    onClick={() => {
+                      if (!isSelf) openEdit(user)
+                    }}
+                  >
+                    <td className="px-3 py-2.5">
                       <div className="flex items-center gap-2.5">
-                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-bold text-slate-600">
+                        <span
+                          className={cn(
+                            "flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold tabular-nums",
+                            isSelf
+                              ? "bg-primary/10 text-primary"
+                              : "bg-muted text-muted-foreground",
+                          )}
+                        >
                           {initials(user.name)}
                         </span>
-                        <div>
-                          <p className="font-medium text-slate-900">{user.name}</p>
-                          {isSelf && <p className="text-[11px] text-slate-400">{t("users.you")}</p>}
+                        <div className="min-w-0">
+                          <p className="truncate font-medium text-foreground">{user.name}</p>
+                          <p className="truncate text-[11px] text-muted-foreground sm:hidden">
+                            {user.login}
+                          </p>
+                          {isSelf && (
+                            <p className="text-[11px] font-medium text-primary/80">{t("users.you")}</p>
+                          )}
                         </div>
                       </div>
                     </td>
-                    <td className="px-3 py-3 font-mono text-xs text-slate-700">{user.login}</td>
-                    <td className="px-3 py-3 text-slate-600">{user.email || "—"}</td>
-                    <td className="px-3 py-3">
-                      <Badge variant="outline" className={cn("gap-1 font-semibold", meta.badge)}>
-                        <RoleIcon className="h-3 w-3" />
+                    <td className="hidden px-3 py-2.5 font-mono text-xs text-muted-foreground sm:table-cell">
+                      {user.login}
+                    </td>
+                    <td className="hidden px-3 py-2.5 text-muted-foreground md:table-cell">
+                      {user.email || "—"}
+                    </td>
+                    <td className="px-3 py-2.5">
+                      <Badge
+                        variant="outline"
+                        className={cn("rounded-md px-1.5 py-0 text-[11px] font-medium", meta.badge)}
+                      >
                         {user.role?.name ? user.role.name : t(meta.labelKey)}
                       </Badge>
                     </td>
+                    <td className="hidden px-3 py-2.5 lg:table-cell">
+                      <span
+                        className={cn(
+                          "text-xs",
+                          teaches ? "font-medium text-foreground" : "text-muted-foreground/70",
+                        )}
+                      >
+                        {teaches ? t("common.yes") : t("common.no")}
+                      </span>
+                    </td>
                     {orgAdmin && (
-                      <td className="px-3 py-3">
-                        {extraGrantCount(user) > 0 ? (
-                          <Badge variant="outline" className="border-amber-200 bg-amber-50 text-amber-800">
-                            {t("users.extraPermissions", { n: extraGrantCount(user) })}
+                      <td className="hidden px-3 py-2.5 xl:table-cell">
+                        {extras > 0 ? (
+                          <Badge
+                            variant="outline"
+                            className="rounded-md border-amber-200/80 bg-amber-50 px-1.5 py-0 text-[11px] font-medium tabular-nums text-amber-800"
+                          >
+                            {t("users.extraPermissions", { n: extras })}
                           </Badge>
-                        ) : user.type === "teacher" || user.role?.key === "teacher" ? (
-                          <span className="text-xs text-slate-400">{t("users.ownGroupsOnly")}</span>
                         ) : (
-                          <span className="text-xs text-slate-400">{t("users.roleDefaults")}</span>
+                          <span className="text-xs text-muted-foreground/70">
+                            {user.type === "teacher" || user.role?.key === "teacher"
+                              ? t("users.ownGroupsOnly")
+                              : t("users.roleDefaults")}
+                          </span>
                         )}
                       </td>
                     )}
-                    <td className="px-3 py-3">
+                    <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
                       <div className="flex justify-end">
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
@@ -624,10 +724,7 @@ export default function UsersManager({ actorType, actorId, onChanged }: UsersMan
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end" className="w-52">
-                            <DropdownMenuItem
-                              disabled={isSelf}
-                              onClick={() => openEdit(user)}
-                            >
+                            <DropdownMenuItem disabled={isSelf} onClick={() => openEdit(user)}>
                               <Pencil className="h-4 w-4" />
                               {t("users.editProfile")}
                             </DropdownMenuItem>
@@ -693,6 +790,7 @@ export default function UsersManager({ actorType, actorId, onChanged }: UsersMan
             form={form}
             setForm={setForm}
             creatableRoleKeys={creatableRoleKeys}
+            orgRoles={orgRoles}
             loginSuggestions={loginSuggestions}
             loadingSuggestions={loadingSuggestions}
           />
@@ -717,6 +815,7 @@ export default function UsersManager({ actorType, actorId, onChanged }: UsersMan
             form={form}
             setForm={setForm}
             creatableRoleKeys={creatableRoleKeys}
+            orgRoles={orgRoles}
             loginSuggestions={loginSuggestions}
             loadingSuggestions={loadingSuggestions}
             lockRole={editUser?.type === "super_admin"}
@@ -743,84 +842,91 @@ export default function UsersManager({ actorType, actorId, onChanged }: UsersMan
         loading={!!pendingRemove && removingId === pendingRemove.id}
       />
 
-      <Dialog open={!!permissionsUser} onOpenChange={(open) => !open && setPermissionsUser(null)}>
-        <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-md">
-          <DialogHeader className="space-y-1 border-b border-slate-100 px-5 py-4">
-            <DialogTitle className="text-lg font-semibold text-slate-900">
-              {t("users.manageAccessTitle")}
-            </DialogTitle>
-            <DialogDescription className="text-sm text-slate-500">
-              {permissionsUser?.name
-                ? t("users.manageAccessFor", { name: permissionsUser.name })
-                : t("users.manageAccessDesc", { name: "" })}
-            </DialogDescription>
-          </DialogHeader>
-          {permissionsLoading ? (
-            <PermissionsListSkeleton />
-          ) : (
-            <div className="max-h-[min(70vh,32rem)] overflow-y-auto px-5 py-3">
-              <p className="mb-3 text-[15px] font-medium text-sky-600">
-                {t("users.capabilitiesHeading")}
-              </p>
-              <div className="space-y-4">
-                {staffPermissionsByCategory().map((group) => (
-                  <section key={group.category}>
-                    <div className="flex items-center gap-3 py-1">
-                      <span className="shrink-0 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-                        {t(`users.permCategory.${group.category}`)}
-                      </span>
-                      <span className="h-px min-w-0 flex-1 bg-slate-200" aria-hidden="true" />
-                    </div>
-                    <ul>
-                      {group.items.map((item) => {
-                        const label = t(`staffPerm.${item.key}.label`)
-                        const checked = permissionsDraft[item.key] === true
-                        return (
-                          <li key={item.key} className="border-b border-slate-100 last:border-0">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setPermissionsDraft((prev) => ({
-                                  ...prev,
-                                  [item.key]: !checked,
-                                }))
-                              }
-                              className="flex w-full cursor-pointer items-center justify-between gap-4 py-3.5 text-left transition-colors hover:bg-slate-50/80"
-                              aria-pressed={checked}
-                              aria-label={
-                                checked
-                                  ? t("users.denyAria", { label })
-                                  : t("users.grantAria", { label })
-                              }
-                            >
-                              <span className="min-w-0 text-[15px] leading-snug text-slate-900">
-                                {label}
-                              </span>
-                              <PermissionToggle checked={checked} />
-                            </button>
-                          </li>
-                        )
-                      })}
-                    </ul>
-                  </section>
-                ))}
-              </div>
-            </div>
+      <Sheet
+        open={!!permissionsUser}
+        onOpenChange={(open) => !open && setPermissionsUser(null)}
+      >
+        <SheetContent
+          side="right"
+          className={cn(
+            "gap-0 overflow-hidden border border-border bg-card p-0 shadow-lg",
+            "!inset-y-3 !right-3 !left-auto !h-[calc(100dvh-1.5rem)]",
+            "w-[min(calc(100vw-1.5rem),40rem)] sm:!max-w-xl",
+            "rounded-xl",
+            "[&>button]:hidden",
           )}
-          <DialogFooter className="border-t border-slate-100 px-5 py-3 sm:justify-end">
-            <Button variant="outline" onClick={() => setPermissionsUser(null)}>
-              {t("common.cancel")}
-            </Button>
-            <Button
-              onClick={() => void savePermissions()}
-              loading={permissionsSaving}
-              disabled={permissionsLoading}
-            >
-              {t("users.savePermissions")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        >
+          <div className="flex h-full min-h-0 flex-col">
+            <SheetHeader className="shrink-0 space-y-0 border-b border-border px-3 py-2.5 text-left">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <SheetTitle className="text-sm font-semibold leading-tight text-foreground">
+                    {t("users.manageAccessTitle")}
+                  </SheetTitle>
+                  <SheetDescription className="truncate text-[11px] leading-tight text-muted-foreground">
+                    {permissionsUser?.name
+                      ? t("users.manageAccessDesc", { name: permissionsUser.name })
+                      : t("users.manageAccessDesc", { name: "" })}
+                  </SheetDescription>
+                </div>
+                <SheetClose asChild>
+                  <button
+                    type="button"
+                    className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    aria-label={t("common.close")}
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </SheetClose>
+              </div>
+            </SheetHeader>
+            {permissionsLoading ? (
+              <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
+                <PermissionsListSkeleton />
+              </div>
+            ) : (
+              <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-3 py-3">
+                <section className="space-y-2">
+                  <h3 className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                    {t("staff.modulesHeading")}
+                  </h3>
+                  <RbacPermissionsMatrix
+                    permissions={permissionsRbac}
+                    onChange={setPermissionsRbac}
+                  />
+                </section>
+                <section className="space-y-2">
+                  <h3 className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                    {t("staff.extrasHeading")}
+                  </h3>
+                  <BinaryPermissionsList
+                    values={permissionsBinary}
+                    onChange={setPermissionsBinary}
+                    keys={BINARY_STAFF_PERMISSIONS}
+                  />
+                </section>
+              </div>
+            )}
+            <SheetFooter className="shrink-0 flex-row justify-end gap-2 border-t border-border px-3 py-2.5">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setPermissionsUser(null)}
+              >
+                {t("common.cancel")}
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => void savePermissions()}
+                loading={permissionsSaving}
+                disabled={permissionsLoading}
+              >
+                {t("users.savePermissions")}
+              </Button>
+            </SheetFooter>
+          </div>
+        </SheetContent>
+      </Sheet>
 
       <Dialog open={!!credentials} onOpenChange={(open) => !open && setCredentials(null)}>
         <DialogContent className="sm:max-w-md">
@@ -829,15 +935,21 @@ export default function UsersManager({ actorType, actorId, onChanged }: UsersMan
             <DialogDescription>{t("users.loginCredentialsHint")}</DialogDescription>
           </DialogHeader>
           {credentials && (
-            <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm">
+            <div className="space-y-3 rounded-lg border border-border bg-muted/40 p-4 text-sm">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <p className="text-xs text-slate-500">{t("users.fieldLogin")}</p>
-                  <p className="font-mono font-semibold text-slate-900">{credentials.login}</p>
+                  <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                    {t("users.fieldLogin")}
+                  </p>
+                  <p className="font-mono text-sm font-semibold tabular-nums text-foreground">
+                    {credentials.login}
+                  </p>
                 </div>
                 <Button
                   variant="outline"
                   size="sm"
+                  className="h-8 w-8 p-0"
+                  aria-label={t("users.fieldLogin")}
                   onClick={() => void copyText(credentials.login, t("users.fieldLogin"))}
                 >
                   <Copy className="h-3.5 w-3.5" />
@@ -845,12 +957,18 @@ export default function UsersManager({ actorType, actorId, onChanged }: UsersMan
               </div>
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <p className="text-xs text-slate-500">{t("auth.password")}</p>
-                  <p className="font-mono font-semibold text-slate-900">{credentials.password}</p>
+                  <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                    {t("auth.password")}
+                  </p>
+                  <p className="font-mono text-sm font-semibold text-foreground">
+                    {credentials.password}
+                  </p>
                 </div>
                 <Button
                   variant="outline"
                   size="sm"
+                  className="h-8 w-8 p-0"
+                  aria-label={t("auth.password")}
                   onClick={() => void copyText(credentials.password, t("auth.password"))}
                 >
                   <Copy className="h-3.5 w-3.5" />
@@ -863,77 +981,31 @@ export default function UsersManager({ actorType, actorId, onChanged }: UsersMan
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
-  )
-}
 
-function PermissionToggle({ checked }: { checked: boolean }) {
-  return (
-    <span
-      aria-hidden="true"
-      className={cn(
-        "relative inline-flex h-7 w-[46px] shrink-0 items-center rounded-full transition-colors duration-200",
-        checked ? "bg-sky-500" : "bg-rose-400",
-      )}
-    >
-      <span
-        className={cn(
-          "absolute flex h-6 w-6 items-center justify-center rounded-full bg-white shadow-sm transition-transform duration-200",
-          checked ? "translate-x-[20px]" : "translate-x-[2px]",
-        )}
-      >
-        {checked ? (
-          <Check className="h-3.5 w-3.5 stroke-[2.5] text-sky-500" />
-        ) : (
-          <X className="h-3.5 w-3.5 stroke-[2.5] text-rose-400" />
-        )}
-      </span>
-    </span>
+    </div>
   )
 }
 
 function PermissionsListSkeleton() {
   return (
-    <div className="space-y-1 px-5 py-3" aria-busy="true">
-      <Skeleton className="mb-2 h-4 w-40" />
-      {Array.from({ length: 8 }).map((_, i) => (
-        <div key={i} className="flex items-center justify-between gap-4 py-3.5">
-          <Skeleton className="h-4 w-48" />
-          <Skeleton className="h-7 w-[46px] rounded-full" />
+    <div className="space-y-5" aria-busy="true">
+      <div className="space-y-2">
+        <Skeleton className="h-2.5 w-20" />
+        <Skeleton className="h-56 w-full rounded-lg" />
+      </div>
+      <div className="space-y-2">
+        <Skeleton className="h-2.5 w-24" />
+        <div className="divide-y divide-border/70 rounded-lg border border-border">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <div key={i} className="flex items-center justify-between gap-3 px-2.5 py-2">
+              <div className="space-y-1.5">
+                <Skeleton className="h-3 w-36" />
+                <Skeleton className="h-2.5 w-48" />
+              </div>
+              <Skeleton className="h-[18px] w-[30px] rounded-full" />
+            </div>
+          ))}
         </div>
-      ))}
-    </div>
-  )
-}
-
-function StatCard({
-  label,
-  value,
-  icon: Icon,
-  accent,
-}: {
-  label: string
-  value: number
-  icon: typeof UserCog
-  accent?: "rose" | "violet"
-}) {
-  return (
-    <div className="rounded-xl border border-slate-200 bg-white px-4 py-3">
-      <div className="flex items-center justify-between gap-2">
-        <div>
-          <p className="text-xs text-slate-500">{label}</p>
-          <p className="text-2xl font-bold tabular-nums text-slate-900">{value}</p>
-        </div>
-        <span
-          className={cn(
-            "flex h-10 w-10 items-center justify-center rounded-xl",
-            accent === "violet" && "bg-violet-50 text-violet-600",
-            accent === "rose" && "bg-rose-50 text-rose-600",
-            !accent && "bg-slate-100 text-slate-600",
-          )}
-        >
-          <Icon className="h-5 w-5" />
-        </span>
       </div>
     </div>
   )
@@ -943,20 +1015,31 @@ function UserFormFields({
   form,
   setForm,
   creatableRoleKeys,
+  orgRoles,
   loginSuggestions,
   loadingSuggestions,
   lockRole,
 }: {
-  form: { name: string; login: string; email: string; roleKey: StaffRoleKey }
+  form: { name: string; login: string; email: string; roleKey: string; teaches: boolean }
   setForm: Dispatch<
-    SetStateAction<{ name: string; login: string; email: string; roleKey: StaffRoleKey }>
+    SetStateAction<{
+      name: string
+      login: string
+      email: string
+      roleKey: string
+      teaches: boolean
+    }>
   >
   creatableRoleKeys: StaffRoleKey[]
+  orgRoles: OrgRole[]
   loginSuggestions: string[]
   loadingSuggestions: boolean
   lockRole?: boolean
 }) {
   const { t } = useI18n()
+  const customRoles = orgRoles.filter((r) => !r.isPreset && r.key !== "owner")
+  const roleHintKey = `users.roleHint.${form.roleKey}`
+  const roleHint = t(roleHintKey)
   return (
     <div className="space-y-3 py-2">
       <div>
@@ -977,7 +1060,7 @@ function UserFormFields({
           className="mt-1 font-mono text-sm"
         />
         {loadingSuggestions && (
-          <p className="mt-1 text-[11px] text-slate-400">{t("users.suggestingLogins")}</p>
+          <p className="mt-1 text-[11px] text-muted-foreground">{t("users.suggestingLogins")}</p>
         )}
         {loginSuggestions.length > 0 && (
           <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -986,7 +1069,7 @@ function UserFormFields({
                 key={suggestion}
                 type="button"
                 onClick={() => setForm((p) => ({ ...p, login: suggestion }))}
-                className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700 hover:bg-slate-200"
+                className="rounded-md bg-muted px-2 py-0.5 font-mono text-[11px] font-medium text-foreground transition-colors hover:bg-muted/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {suggestion}
               </button>
@@ -1009,7 +1092,15 @@ function UserFormFields({
         <Select
           value={form.roleKey}
           disabled={lockRole}
-          onValueChange={(v) => setForm((p) => ({ ...p, roleKey: v as StaffRoleKey }))}
+          onValueChange={(v) => {
+            const matched = orgRoles.find((r) => r.key === v)
+            setForm((p) => ({
+              ...p,
+              roleKey: v,
+              teaches:
+                matched?.teachesDefault === true || v === "teacher" ? true : p.teaches,
+            }))
+          }}
         >
           <SelectTrigger className="mt-1">
             <SelectValue />
@@ -1020,12 +1111,30 @@ function UserFormFields({
                 {t(ROLE_KEY_META[role].labelKey)}
               </SelectItem>
             ))}
+            {customRoles.map((role) => (
+              <SelectItem key={role.id} value={role.key}>
+                {role.name}
+              </SelectItem>
+            ))}
           </SelectContent>
         </Select>
-        <p className="mt-1.5 text-[11px] leading-relaxed text-slate-500">
-          {t(`users.roleHint.${form.roleKey}`)}
-        </p>
+        {roleHint !== roleHintKey ? (
+          <p className="mt-1.5 text-[11px] leading-relaxed text-muted-foreground">{roleHint}</p>
+        ) : null}
       </div>
+      <label className="flex items-start gap-3 rounded-lg border border-border bg-muted/40 px-3 py-2.5">
+        <Checkbox
+          checked={form.teaches}
+          onCheckedChange={(v) => setForm((p) => ({ ...p, teaches: v === true }))}
+          className="mt-0.5"
+        />
+        <span>
+          <span className="block text-sm font-medium text-foreground">{t("staff.teaches")}</span>
+          <span className="mt-0.5 block text-[11px] leading-relaxed text-muted-foreground">
+            {t("staff.teachesHint")}
+          </span>
+        </span>
+      </label>
     </div>
   )
 }

@@ -1,4 +1,10 @@
 import type { LessonSession } from "./admin-storage"
+import {
+  orgCurrentPeriodMonth,
+  orgPeriodMonthFromInstant,
+  orgTodayDateString,
+  shiftPeriodMonth,
+} from "./org-time"
 
 export type CancelFault = "teacher" | "student" | "admin" | "external"
 
@@ -35,8 +41,7 @@ const DEFAULT_THRESHOLDS: Required<ConductedLessonsThresholds> = {
 }
 
 function todayDateString(): string {
-  const now = new Date()
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`
+  return orgTodayDateString()
 }
 
 /** Only explicit teacher-fault cancels reduce the conducted KPI. */
@@ -154,29 +159,35 @@ export function conductedLessonStatusColors(status: ConductedLessonStatus | null
   }
 }
 
-/** YYYY-MM for the current local month. */
-export function currentYearMonth(date = new Date()): string {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`
+/** YYYY-MM for the current org month (UTC+5). */
+export function currentYearMonth(date?: Date | number | string): string {
+  if (date == null) return orgCurrentPeriodMonth()
+  return orgPeriodMonthFromInstant(date) || orgCurrentPeriodMonth()
 }
 
 export type RecentMonthSpan = 1 | 3 | 6 | 12
 
 /** Rolling `count` calendar months ending at `from` (inclusive), newest first. */
-export function recentMonthKeys(count: number, from = new Date()): string[] {
+export function recentMonthKeys(
+  count: number,
+  from: Date | number | string = orgCurrentPeriodMonth(),
+): string[] {
   const n = Math.max(1, Math.floor(count))
+  let cursor =
+    typeof from === "string" && /^\d{4}-\d{2}$/.test(from)
+      ? from
+      : currentYearMonth(from)
   const keys: string[] = []
-  const cursor = new Date(from.getFullYear(), from.getMonth(), 1)
   for (let i = 0; i < n; i += 1) {
-    keys.push(currentYearMonth(cursor))
-    cursor.setMonth(cursor.getMonth() - 1)
+    keys.push(cursor)
+    cursor = shiftPeriodMonth(cursor, -1)
   }
   return keys
 }
 
 function asOfDateString(options?: { asOfDate?: string }): string {
   if (options?.asOfDate) return options.asOfDate
-  const now = new Date()
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`
+  return orgTodayDateString()
 }
 
 /** Keep lessons that fall in `month` (YYYY-MM) and are not in the future. */

@@ -23,6 +23,7 @@ import {
 import { cn } from "@/lib/utils"
 import { useI18n } from "@/lib/i18n/i18n-provider"
 import RoomsSettingsPanel from "@/components/admin/rooms-settings-panel"
+import SubjectsSettingsPanel from "@/components/admin/subjects-settings-panel"
 
 function SettingsGroupLabel({ children }: { children: React.ReactNode }) {
   return (
@@ -290,6 +291,7 @@ export default function OrgSettingsSection() {
         </p>
       ) : null}
 
+      <SubjectsSettingsPanel />
       <RoomsSettingsPanel />
 
       <Card className="gap-0 py-0 shadow-none">

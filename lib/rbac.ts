@@ -58,6 +58,16 @@ export const ADMIN_GATED_SECTIONS = new Set([
   "settings",
 ])
 
+/** English-only product surfaces (LX-34). */
+export const ENGLISH_GATED_SECTIONS = new Set([
+  "exercises",
+  "stats",
+  "entry",
+  "control",
+  "lessons",
+  "tests",
+])
+
 /** Legacy extra grants that unlock admin-gated sections for non-admin staff. */
 const ADMIN_SECTION_LEGACY_GRANTS: Record<string, string[]> = {
   notifications: ["notifications.manage"],
@@ -82,9 +92,14 @@ export function canAccessSection(
     isOrgAdmin: boolean
     permissions?: string[] | null
     legacyPermissions?: string[] | null
+    teachesEnglish?: boolean | null
   },
 ): boolean {
-  const { isOrgAdmin, permissions, legacyPermissions } = opts
+  const { isOrgAdmin, permissions, legacyPermissions, teachesEnglish } = opts
+
+  if (ENGLISH_GATED_SECTIONS.has(sectionId) && teachesEnglish !== true) {
+    return false
+  }
 
   if (ADMIN_GATED_SECTIONS.has(sectionId)) {
     if (isOrgAdmin) {

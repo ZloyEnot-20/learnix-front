@@ -3,17 +3,7 @@
 import { useEffect, useMemo, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from "@/components/ui/command"
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -25,8 +15,6 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import {
-  Check,
-  ChevronsUpDown,
   Copy,
   KeyRound,
   MessageSquare,
@@ -35,7 +23,6 @@ import {
   Ticket,
   Trash2,
   Users,
-  X,
 } from "lucide-react"
 import { useToast } from "@/hooks/use-toast"
 import { cn } from "@/lib/utils"
@@ -47,123 +34,12 @@ import {
   type ParentBotMessage,
   type StudentClaim,
 } from "@/lib/api"
-import type { Student } from "@/lib/admin-storage"
 import { useAdminData } from "@/lib/admin-data-context"
 import { useI18n } from "@/lib/i18n/i18n-provider"
 import { Skeleton } from "@/components/ui/skeleton"
+import { StudentCombobox } from "@/components/admin/student-combobox"
 
 const DEFAULT_TTL_HOURS = 72
-
-function StudentCombobox({
-  id,
-  students,
-  groupNameById,
-  value,
-  onChange,
-}: {
-  id: string
-  students: Student[]
-  groupNameById: Map<string, string>
-  value: string
-  onChange: (id: string) => void
-}) {
-  const { t } = useI18n()
-  const [open, setOpen] = useState(false)
-  const selected = students.find((s) => s.id === value)
-
-  return (
-    <div className="space-y-1.5">
-      <Label htmlFor={id}>{t("bot.student")}</Label>
-      <div className="relative">
-        <Popover open={open} onOpenChange={setOpen}>
-          <PopoverTrigger asChild>
-            <button
-              id={id}
-              type="button"
-              role="combobox"
-              aria-expanded={open}
-              disabled={students.length === 0}
-              className={cn(
-                "relative flex h-11 w-full cursor-pointer items-center gap-2 border bg-white px-3 text-left text-sm transition-colors",
-                "hover:border-slate-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900",
-                "disabled:cursor-not-allowed disabled:opacity-60",
-                selected ? "pr-16" : "pr-9",
-                open ? "border-slate-900" : "border-slate-200",
-              )}
-            >
-              <span className="min-w-0 flex-1 truncate">
-                {selected ? (
-                  <span className="font-medium text-slate-900">{selected.name}</span>
-                ) : (
-                  <span className="text-slate-500">
-                    {students.length === 0 ? t("bot.noStudents") : t("bot.searchStudent")}
-                  </span>
-                )}
-              </span>
-              <ChevronsUpDown
-                className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
-                aria-hidden="true"
-              />
-            </button>
-          </PopoverTrigger>
-          <PopoverContent
-            align="start"
-            className="w-[var(--radix-popover-trigger-width)] p-0"
-            onOpenAutoFocus={(e) => e.preventDefault()}
-          >
-            <Command>
-              <CommandInput placeholder={t("bot.searchStudentPlaceholder")} />
-              <CommandList>
-                <CommandEmpty>{t("bot.studentNotFound")}</CommandEmpty>
-                <CommandGroup>
-                  {students.map((s) => {
-                    const groupName = s.groupId ? groupNameById.get(s.groupId) : null
-                    return (
-                      <CommandItem
-                        key={s.id}
-                        value={`${s.name} ${s.login} ${groupName ?? ""}`}
-                        onSelect={() => {
-                          onChange(s.id === value ? "" : s.id)
-                          setOpen(false)
-                        }}
-                        className="cursor-pointer"
-                      >
-                        <span className="min-w-0 flex-1 truncate">
-                          <span className="font-medium">{s.name}</span>
-                          <span className="ml-2 text-xs text-slate-500">
-                            {s.login}
-                            {groupName ? ` · ${groupName}` : ""}
-                          </span>
-                        </span>
-                        <Check
-                          className={cn(
-                            "h-4 w-4 shrink-0",
-                            value === s.id ? "opacity-100" : "opacity-0",
-                          )}
-                          aria-hidden="true"
-                        />
-                      </CommandItem>
-                    )
-                  })}
-                </CommandGroup>
-              </CommandList>
-            </Command>
-          </PopoverContent>
-        </Popover>
-        {selected ? (
-          <button
-            type="button"
-            aria-label={t("bot.clearStudent")}
-            className="absolute right-9 top-1/2 z-10 -translate-y-1/2 cursor-pointer p-1 text-slate-400 hover:text-slate-700"
-            onClick={() => onChange("")}
-          >
-            <X className="h-4 w-4" />
-          </button>
-        ) : null}
-      </div>
-    </div>
-  )
-}
 
 function CodeRow({
   code,
@@ -497,6 +373,7 @@ export default function TelegramBotSection() {
 
         <StudentCombobox
           id="bot-code-student"
+          label={t("bot.student")}
           students={sortedStudents}
           groupNameById={groupNameById}
           value={codeStudentId}
@@ -614,6 +491,7 @@ export default function TelegramBotSection() {
 
         <StudentCombobox
           id="bot-msg-student"
+          label={t("bot.student")}
           students={sortedStudents}
           groupNameById={groupNameById}
           value={msgStudentId}

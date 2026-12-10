@@ -59,6 +59,8 @@ interface User {
   locale?: "uz" | "ru" | "en"
   role?: AuthUser["role"]
   teaches?: boolean
+  hasEnglishCurriculum?: boolean
+  teachesEnglish?: boolean
   permissions?: string[]
   legacyPermissions?: string[]
   testHistory: TestResult[]
@@ -92,6 +94,8 @@ function toUser(u: AuthUser): User {
     locale: u.locale,
     role: u.role ?? null,
     teaches: u.teaches,
+    hasEnglishCurriculum: u.hasEnglishCurriculum === true,
+    teachesEnglish: u.teachesEnglish === true,
     permissions: u.permissions ?? [],
     legacyPermissions: u.legacyPermissions ?? [],
     testHistory: [],

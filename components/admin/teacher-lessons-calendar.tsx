@@ -134,9 +134,9 @@ export function TeacherLessonsCalendar({ groups, students, onOpenGroups }: Props
   const selectedLessons = lessonsByDate.get(selectedDate) ?? []
 
   const lessonsThisWeek = useMemo(() => {
-    const end = new Date()
-    end.setDate(end.getDate() + 6)
-    const endStr = `${end.getFullYear()}-${String(end.getMonth() + 1).padStart(2, "0")}-${String(end.getDate()).padStart(2, "0")}`
+    const [y, m, d] = today.split("-").map(Number)
+    const endUtc = new Date(Date.UTC(y, m - 1, d + 6))
+    const endStr = `${endUtc.getUTCFullYear()}-${String(endUtc.getUTCMonth() + 1).padStart(2, "0")}-${String(endUtc.getUTCDate()).padStart(2, "0")}`
     return scheduledSlots.filter((s) => s.date >= today && s.date <= endStr).length
   }, [scheduledSlots, today])
 

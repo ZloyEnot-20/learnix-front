@@ -5,6 +5,7 @@ import Link from "next/link"
 import { useParams, useRouter } from "next/navigation"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
+import { AppDatePicker } from "@/components/ui/app-date-picker"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
@@ -532,11 +533,11 @@ function AssignDialog({
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="assign-due">{t("appExercises.dueRequired")}</Label>
-            <Input
+            <AppDatePicker
               id="assign-due"
-              type="date"
               value={dueDate}
-              onChange={(e) => setDueDate(e.target.value)}
+              onChange={setDueDate}
+              aria-label={t("appExercises.dueRequired")}
             />
           </div>
 

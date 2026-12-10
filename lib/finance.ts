@@ -1,9 +1,21 @@
 import type { Group, Payment, Student } from "./admin-storage"
+import type { Locale } from "./i18n/locales"
 import { periodMonthOf } from "./payment-period"
+import {
+  getOrgNowMs,
+  orgCurrentPeriodMonth,
+  orgLocalToUtcMs,
+  orgPeriodMonthFromInstant,
+  orgWallParts,
+  shiftPeriodMonth,
+} from "./org-time"
+
+function localeTag(locale: Locale): string {
+  return locale === "uz" ? "uz-UZ" : locale === "ru" ? "ru-RU" : "en-US"
+}
 
 export function periodMonthFromDate(iso: string): string {
-  const d = new Date(iso)
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`
+  return orgPeriodMonthFromInstant(iso)
 }
 
 export function studentJoinedMonth(student: Student): string | null {
@@ -41,10 +53,17 @@ export function financeRowStatus(
   expected: number,
   paidAmount: number,
   monthPast: boolean,
+  dueDate?: string | Date | null,
+  apiStatus?: Payment["status"] | null,
 ): FinanceRowStatus {
   if (expected > 0 && paidAmount >= expected) return "paid"
+  const duePassed =
+    monthPast ||
+    (dueDate != null && new Date(dueDate).getTime() < getOrgNowMs())
+  if (duePassed && Math.max(0, expected - paidAmount) > 0) return "overdue"
+  if (apiStatus === "overdue") return "overdue"
   if (paidAmount > 0) return "partial"
-  return monthPast ? "overdue" : "pending"
+  return "pending"
 }
 
 export function findPaymentForMonth(
@@ -76,7 +95,10 @@ export function buildFinanceMonthRow(
 ): FinanceMonthRow | null {
   if (!isStudentBillableInMonth(student, periodMonth)) return null
 
-  const expected = groupMonthlyFee(group)
+  const expected =
+    typeof payment?.amount === "number" && payment.amount > 0
+      ? payment.amount
+      : groupMonthlyFee(group)
   const paidAmount = paymentPaidAmount(payment)
   const monthPast = isMonthInPast(periodMonth)
 
@@ -87,7 +109,13 @@ export function buildFinanceMonthRow(
     expected,
     paidAmount,
     remaining: Math.max(0, expected - paidAmount),
-    status: financeRowStatus(expected, paidAmount, monthPast),
+    status: financeRowStatus(
+      expected,
+      paidAmount,
+      monthPast,
+      payment?.dueDate ?? null,
+      payment?.status ?? null,
+    ),
     monthPast,
   }
 }
@@ -95,36 +123,34 @@ export function buildFinanceMonthRow(
 export function isMonthInPast(periodMonth: string): boolean {
   const [year, month] = periodMonth.split("-").map(Number)
   if (!year || !month) return false
-  const now = new Date()
-  const current = now.getFullYear() * 12 + now.getMonth()
+  const { year: cy, month: cm } = orgWallParts()
+  const current = cy * 12 + (cm - 1)
   return year * 12 + (month - 1) < current
 }
 
-export function formatPeriodLabel(periodMonth: string): string {
+export function formatPeriodLabel(periodMonth: string, locale: Locale = "en"): string {
   if (!periodMonth) return "—"
   const [year, month] = periodMonth.split("-").map(Number)
   if (!year || !month) return "—"
-  return new Date(year, month - 1, 1).toLocaleDateString("en-US", {
+  return new Date(Date.UTC(year, month - 1, 1)).toLocaleDateString(localeTag(locale), {
     month: "long",
     year: "numeric",
+    timeZone: "UTC",
   })
 }
 
 export function defaultPeriodMonth(): string {
-  const d = new Date()
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`
+  return orgCurrentPeriodMonth()
 }
 
 export function shiftMonth(periodMonth: string, delta: number): string {
-  const [year, month] = periodMonth.split("-").map(Number)
-  if (!year || !month) return defaultPeriodMonth()
-  const d = new Date(year, month - 1 + delta, 1)
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`
+  if (!/^\d{4}-\d{2}$/.test(periodMonth)) return defaultPeriodMonth()
+  return shiftPeriodMonth(periodMonth, delta)
 }
 
 export function dueDateForPeriodMonth(periodMonth: string): string {
   const [year, month] = periodMonth.split("-").map(Number)
-  return new Date(year, month - 1, 5).toISOString()
+  return new Date(orgLocalToUtcMs({ year, month, day: 5, hour: 12 })).toISOString()
 }
 
 export interface FinanceTotals {
@@ -145,7 +171,7 @@ export function summarizeFinanceRows(rows: FinanceMonthRow[]): FinanceTotals {
     collected += row.paidAmount
     const left = Math.max(0, row.expected - row.paidAmount)
     if (left <= 0) continue
-    if (row.monthPast) overdue += left
+    if (row.status === "overdue") overdue += left
     else pending += left
   }
 

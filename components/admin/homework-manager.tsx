@@ -3,6 +3,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
+import { AppDatePicker } from "@/components/ui/app-date-picker"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -71,6 +72,7 @@ import ExerciseStatsPanel from "./exercise-stats-panel"
 import { selectableGroups } from "@/lib/entry-test-group"
 import { isPodcastHomework, PODCAST_SUBJECT_COLOR } from "@/lib/podcast-data"
 import { useI18n } from "@/lib/i18n/i18n-provider"
+import { getOrgNowMs, orgTodayDateString } from "@/lib/org-time"
 
 const DIFFICULTY_CLS: Record<GrammarExercise["difficulty"], string> = {
   easy: "bg-emerald-100 text-emerald-700",
@@ -122,10 +124,15 @@ interface HwRow {
 
 interface HomeworkManagerProps {
   createdByName: string
+  canCreate?: boolean
   onChanged?: () => void
 }
 
-export default function HomeworkManager({ createdByName, onChanged }: HomeworkManagerProps) {
+export default function HomeworkManager({
+  createdByName,
+  canCreate = true,
+  onChanged,
+}: HomeworkManagerProps) {
   const { t } = useI18n()
   const { toast } = useToast()
   const { students, groups, exercises: grammarExercises } = useAdminData()
@@ -223,7 +230,7 @@ export default function HomeworkManager({ createdByName, onChanged }: HomeworkMa
   }
 
   const hwRows: HwRow[] = useMemo(() => {
-    const now = Date.now()
+    const now = getOrgNowMs()
     return homework.map((hw) => {
       const subs = submissions.filter((s) => s.homeworkId === hw.id)
       const total = subs.length
@@ -457,14 +464,16 @@ export default function HomeworkManager({ createdByName, onChanged }: HomeworkMa
                   </span>
                 )}
               </Button>
-              <Button
-                onClick={() => setShowCreate(true)}
-                disabled={groups.length === 0 || grammarExercises.length === 0}
-                className="gap-1.5 bg-primary hover:bg-primary/90"
-              >
-                <Plus className="h-4 w-4" />
-                {t("homework.manager.assignHomework")}
-              </Button>
+              {canCreate ? (
+                <Button
+                  onClick={() => setShowCreate(true)}
+                  disabled={groups.length === 0 || grammarExercises.length === 0}
+                  className="gap-1.5 bg-primary hover:bg-primary/90"
+                >
+                  <Plus className="h-4 w-4" />
+                  {t("homework.manager.assignHomework")}
+                </Button>
+              ) : null}
             </div>
           </div>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -758,11 +767,11 @@ export default function HomeworkManager({ createdByName, onChanged }: HomeworkMa
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="hw-due">{t("homework.assign.dueDateRequired")}</Label>
-                <Input
+                <AppDatePicker
                   id="hw-due"
-                  type="date"
                   value={assignForm.dueDate}
-                  onChange={(e) => setAssignForm((p) => ({ ...p, dueDate: e.target.value }))}
+                  onChange={(dueDate) => setAssignForm((p) => ({ ...p, dueDate }))}
+                  aria-label={t("homework.assign.dueDateRequired")}
                 />
               </div>
             </div>
@@ -1081,7 +1090,7 @@ function HomeworkTable({
             const SubjectIcon = subjectMeta.icon
             const overdueActive =
               mode === "active" &&
-              endOfDueDay(row.homework.dueAt) < Date.now() &&
+              endOfDueDay(row.homework.dueAt) < getOrgNowMs() &&
               row.done < row.total
             const dueLabel = formatDue(row.homework.dueAt, mode, t)
             const isExpanded = !!expandedIds[row.homework.id]
@@ -1352,7 +1361,7 @@ function formatDue(
   mode: "active" | "history",
   t: (key: string, vars?: Record<string, string | number>) => string,
 ) {
-  const now = Date.now()
+  const now = getOrgNowMs()
   const dueEnd = endOfDueDay(dueAt)
   const diff = dueEnd - now
   const day = 24 * 60 * 60 * 1000
@@ -1373,7 +1382,10 @@ function formatDue(
 }
 
 function defaultDueDate(): string {
-  return new Date(Date.now() + 1000 * 60 * 60 * 24 * 3).toISOString().slice(0, 10)
+  const today = orgTodayDateString()
+  const [y, m, d] = today.split("-").map(Number)
+  const endUtc = new Date(Date.UTC(y, m - 1, d + 3))
+  return `${endUtc.getUTCFullYear()}-${String(endUtc.getUTCMonth() + 1).padStart(2, "0")}-${String(endUtc.getUTCDate()).padStart(2, "0")}`
 }
 
 function formatShortDateTime(iso: string): string {

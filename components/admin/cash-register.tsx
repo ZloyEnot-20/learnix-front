@@ -8,10 +8,17 @@ import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useToast } from "@/hooks/use-toast"
 import { useI18n } from "@/lib/i18n/i18n-provider"
-import { formatMoney } from "@/lib/utils"
 import { currentPeriodMonth } from "@/lib/payment-period"
 
-function Delta({ current, previous }: { current: number; previous: number }) {
+function Delta({
+  current,
+  previous,
+  formatMoney,
+}: {
+  current: number
+  previous: number
+  formatMoney: (amount: number) => string
+}) {
   const diff = current - previous
   if (diff === 0) return <span className="text-xs text-slate-400">=</span>
   const positive = diff > 0
@@ -37,7 +44,7 @@ function CashSkeleton() {
 }
 
 export default function CashRegister() {
-  const { t } = useI18n()
+  const { t, formatMoney } = useI18n()
   const { toast } = useToast()
   const [month, setMonth] = useState(currentPeriodMonth())
   const [current, setCurrent] = useState<CashMonthSummary | null>(null)
@@ -126,7 +133,7 @@ export default function CashRegister() {
             <CardHeader className="pb-2">
               <CardDescription className="flex items-center justify-between gap-2">
                 <span>{card.label}</span>
-                <Delta current={card.value} previous={card.prev} />
+                <Delta current={card.value} previous={card.prev} formatMoney={formatMoney} />
               </CardDescription>
               <CardTitle className="text-2xl tabular-nums">{formatMoney(card.value)}</CardTitle>
               <p className="text-xs text-slate-400">

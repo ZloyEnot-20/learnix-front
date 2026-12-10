@@ -35,9 +35,11 @@ import {
 } from "@/lib/admin-data-context"
 import { AdminAlertsPoller } from "@/components/admin/admin-alerts-poller"
 import LeadsBoard from "@/components/admin/leads-board"
+import AdminTeachersSection from "@/components/admin/admin-teachers-section"
 import { LeadOpenProvider } from "@/lib/lead-open-context"
 import { StatusScreen } from "@/components/status-screen"
 import { selectableGroups } from "@/lib/entry-test-group"
+import { syncOrgClockFromHealth } from "@/lib/org-time"
 
 /** Section ids for routing; display titles/subtitles come from `section.*` i18n keys. */
 export const SECTION_TITLES: Record<string, { title: string; subtitle: string }> = {
@@ -81,6 +83,7 @@ export const NAV_HIDDEN_SECTIONS = new Set([
   "control",
   "lessons",
   "subjects",
+  "cash",
 ])
 
 export function sectionFromPath(
@@ -97,16 +100,8 @@ export function sectionFromPath(
   if (!segment || !SECTION_IDS.includes(segment)) return "dashboard"
   if (segment === "manage") return "dashboard"
   if (NAV_HIDDEN_SECTIONS.has(segment)) return "dashboard"
-  if (
-    access &&
-    !canAccessSection(segment, {
-      isOrgAdmin: access.isOrgAdmin,
-      permissions: access.permissions,
-      legacyPermissions: access.legacyPermissions,
-    })
-  ) {
-    return "dashboard"
-  }
+  // Keep the URL segment even without access — the page shows «access denied».
+  void access
   return segment
 }
 
@@ -123,6 +118,7 @@ function AdminChromeInner({ children }: { children: ReactNode }) {
     isOrgAdmin: orgAdmin,
     permissions: user?.permissions,
     legacyPermissions: user?.legacyPermissions,
+    teachesEnglish: user?.teachesEnglish === true,
   }
   const canPollAlerts =
     orgAdmin || canAccessSection("alerts", sectionAccess) || canAccessSection("leads", sectionAccess)
@@ -137,6 +133,14 @@ function AdminChromeInner({ children }: { children: ReactNode }) {
     if (canPollAlerts) keys.push("alertsUnread")
     void ensureLists(keys)
   }, [ensureLists, canPollAlerts])
+
+  useEffect(() => {
+    void syncOrgClockFromHealth().catch(() => {})
+    const id = window.setInterval(() => {
+      void syncOrgClockFromHealth().catch(() => {})
+    }, 60_000)
+    return () => window.clearInterval(id)
+  }, [])
 
   useEffect(() => {
     if (!user) return
@@ -154,17 +158,6 @@ function AdminChromeInner({ children }: { children: ReactNode }) {
       return
     }
     if (segment && NAV_HIDDEN_SECTIONS.has(segment)) {
-      router.replace(localizePath("/admin"))
-      return
-    }
-    if (
-      segment &&
-      !canAccessSection(segment, {
-        isOrgAdmin: isAdminRole(user.type),
-        permissions: user.permissions,
-        legacyPermissions: user.legacyPermissions,
-      })
-    ) {
       router.replace(localizePath("/admin"))
     }
   }, [appPath, localizePath, user, router])
@@ -186,7 +179,7 @@ function AdminChromeInner({ children }: { children: ReactNode }) {
   const allowSection = (id: string) => canAccessSection(id, sectionAccess)
 
   const filterItems = <T extends { id: string }>(items: T[]) =>
-    items.filter((item) => allowSection(item.id))
+    items.filter((item) => !NAV_HIDDEN_SECTIONS.has(item.id) && allowSection(item.id))
 
   const sections: NavSection[] = (
     orgAdmin
@@ -210,13 +203,19 @@ function AdminChromeInner({ children }: { children: ReactNode }) {
             ]),
           },
           {
+            id: "crm",
+            label: t("nav.crm"),
+            items: filterItems([
+              { id: "leads", label: navLabel("leads", "leads"), icon: Contact },
+            ]),
+          },
+          {
             id: "people",
             label: t("nav.people"),
             items: filterItems([
               { id: "teachers", label: navLabel("teachers", "teachers"), icon: GraduationCap },
               { id: "groups", label: navLabel("groups", "groups"), icon: Users },
               { id: "students", label: navLabel("students", "students"), icon: UserSquare, badge: students.length },
-              { id: "leads", label: navLabel("leads", "leads"), icon: Contact },
             ]),
           },
           {
@@ -285,6 +284,13 @@ function AdminChromeInner({ children }: { children: ReactNode }) {
             ]),
           },
           {
+            id: "crm",
+            label: t("nav.crm"),
+            items: filterItems([
+              { id: "leads", label: navLabel("leads", "leads"), icon: Contact },
+            ]),
+          },
+          {
             id: "people",
             label: t("nav.people"),
             items: filterItems([
@@ -295,7 +301,6 @@ function AdminChromeInner({ children }: { children: ReactNode }) {
                 icon: UserSquare,
                 badge: students.length,
               },
-              { id: "leads", label: navLabel("leads", "leads"), icon: Contact },
             ]),
           },
           {
@@ -377,13 +382,17 @@ function AdminChromeInner({ children }: { children: ReactNode }) {
         </Badge>
       }
       showOrgNewsBanner
-      flushBottom={activeTab === "leads" || activeTab === "alerts"}
+      flushBottom={
+        activeTab === "leads" || activeTab === "alerts" || activeTab === "expenses"
+      }
       onLogout={logout}
     >
       <AdminAlertsPoller enabled={canPollAlerts} />
-      {/* Keep LeadsBoard in layout chrome so /admin/leads ↔ /admin/leads/:id does not remount it. */}
+      {/* Keep entity boards in layout chrome so /admin/:section ↔ /admin/:section/:id does not remount them. */}
       {activeTab === "leads" && canAccessSection("leads", sectionAccess) ? (
         <LeadsBoard />
+      ) : activeTab === "teachers" ? (
+        <AdminTeachersSection />
       ) : (
         children
       )}

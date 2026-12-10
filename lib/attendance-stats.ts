@@ -1,10 +1,10 @@
 import type { AttendanceStatus, LessonSession } from "./admin-storage"
+import { orgDateKeyFromInstant, orgTodayDateString } from "./org-time"
 
 const ATTENDED: AttendanceStatus[] = ["present", "late", "excused"]
 
 function todayDateString(): string {
-  const now = new Date()
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`
+  return orgTodayDateString()
 }
 
 export interface StudentAttendanceStat {
@@ -21,8 +21,7 @@ export interface StudentAttendanceInput {
 }
 
 function toLocalDateString(iso: string): string {
-  const d = new Date(iso)
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
+  return orgDateKeyFromInstant(iso)
 }
 
 export function computeStudentAttendanceRates(

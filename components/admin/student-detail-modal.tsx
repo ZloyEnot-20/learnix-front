@@ -44,10 +44,21 @@ import {
   type LessonSchedule,
   type StudentContextResponse,
 } from "@/lib/lesson-schedule"
-import { cn, formatMoney } from "@/lib/utils"
+import { cn } from "@/lib/utils"
 import { useI18n } from "@/lib/i18n/i18n-provider"
 import { StudentDetailModalSkeleton } from "./skeletons"
 import { SendStudentNotificationDialog } from "./send-student-notification-dialog"
+import {
+  RecordPaymentDialog,
+  type RecordPaymentTarget,
+} from "./record-payment-dialog"
+import {
+  defaultPeriodMonth,
+  findPaymentForMonth,
+  formatPeriodLabel,
+  groupMonthlyFee,
+} from "@/lib/finance"
+import { periodMonthOf } from "@/lib/payment-period"
 
 const STATUS_CLS: Record<string, string> = {
   pending: "bg-slate-100 text-slate-700 ring-slate-200",
@@ -188,10 +199,11 @@ interface DetailData {
 }
 
 export function StudentDetailModal({ student, open, onOpenChange }: StudentDetailModalProps) {
-  const { t, locale } = useI18n()
+  const { t, locale, formatMoney, formatDate } = useI18n()
   const [data, setData] = useState<DetailData | null>(null)
   const [loading, setLoading] = useState(false)
   const [showNotify, setShowNotify] = useState(false)
+  const [paymentTarget, setPaymentTarget] = useState<RecordPaymentTarget | null>(null)
 
   useEffect(() => {
     if (!student || !open) {
@@ -367,7 +379,7 @@ export function StudentDetailModal({ student, open, onOpenChange }: StudentDetai
                 <span className="inline-flex items-center gap-1">
                   <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
                   {t("students.joined", {
-                    date: new Date(student.joinedAt).toLocaleDateString(),
+                    date: formatDate(student.joinedAt),
                   })}
                 </span>
                 {student.deletedAt ? (
@@ -480,14 +492,70 @@ export function StudentDetailModal({ student, open, onOpenChange }: StudentDetai
                   </div>
 
                   {data.progress.unpaidTotal > 0 ? (
-                    <div className="mt-3 flex items-center gap-2 rounded-xl border border-rose-100 bg-rose-50 px-3 py-2.5 text-sm text-rose-800">
+                    <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-rose-100 bg-rose-50 px-3 py-2.5 text-sm text-rose-800">
                       <Wallet className="h-4 w-4 shrink-0" aria-hidden="true" />
-                      <span>
+                      <span className="flex-1">
                         {t("students.unpaid")}:{" "}
                         <span className="font-semibold tabular-nums">
                           {formatMoney(data.progress.unpaidTotal)}
                         </span>
                       </span>
+                      {student.groupId ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="h-8 bg-emerald-600 hover:bg-emerald-700"
+                          onClick={() => {
+                            const periodMonth = defaultPeriodMonth()
+                            const payment = findPaymentForMonth(
+                              data.payments,
+                              student.id,
+                              periodMonth,
+                            )
+                            const expected =
+                              payment?.amount ??
+                              groupMonthlyFee(data.group) ??
+                              0
+                            setPaymentTarget({
+                              student,
+                              groupId: student.groupId!,
+                              expected,
+                              periodMonth,
+                              payment: payment ?? null,
+                            })
+                          }}
+                        >
+                          {t("finance.action.recordPayment")}
+                        </Button>
+                      ) : null}
+                    </div>
+                  ) : student.groupId ? (
+                    <div className="mt-3">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-8"
+                        onClick={() => {
+                          const periodMonth = defaultPeriodMonth()
+                          const payment = findPaymentForMonth(
+                            data.payments,
+                            student.id,
+                            periodMonth,
+                          )
+                          const expected =
+                            payment?.amount ?? groupMonthlyFee(data.group) ?? 0
+                          setPaymentTarget({
+                            student,
+                            groupId: student.groupId!,
+                            expected,
+                            periodMonth,
+                            payment: payment ?? null,
+                          })
+                        }}
+                      >
+                        {t("finance.action.recordPayment")}
+                      </Button>
                     </div>
                   ) : null}
                 </div>
@@ -569,7 +637,7 @@ export function StudentDetailModal({ student, open, onOpenChange }: StudentDetai
                                 <span className="inline-flex items-center gap-1">
                                   <Calendar className="h-3 w-3" aria-hidden="true" />
                                   {t("students.due", {
-                                    date: new Date(hw.dueAt).toLocaleDateString(),
+                                    date: formatDate(hw.dueAt),
                                   })}
                                 </span>
                                 {accuracy != null && sub.attempt ? (
@@ -628,15 +696,15 @@ export function StudentDetailModal({ student, open, onOpenChange }: StudentDetai
                           >
                             <div className="min-w-0">
                               <p className="truncate text-sm font-semibold text-slate-900">
-                                {p.periodLabel}
+                                {formatPeriodLabel(periodMonthOf(p), locale)}
                               </p>
                               <p className="mt-1 text-[11px] text-slate-500">
                                 {t("students.due", {
-                                  date: new Date(p.dueDate).toLocaleDateString(),
+                                  date: formatDate(p.dueDate),
                                 })}
                                 {p.paidDate
                                   ? ` · ${t("students.paidOn", {
-                                      date: new Date(p.paidDate).toLocaleDateString(),
+                                      date: formatDate(p.paidDate),
                                     })}`
                                   : ""}
                               </p>
@@ -698,6 +766,24 @@ export function StudentDetailModal({ student, open, onOpenChange }: StudentDetai
         student={student}
         open={showNotify}
         onOpenChange={setShowNotify}
+      />
+      <RecordPaymentDialog
+        target={paymentTarget}
+        open={!!paymentTarget}
+        onOpenChange={(next) => {
+          if (!next) setPaymentTarget(null)
+        }}
+        onSaved={(saved) => {
+          setData((prev) => {
+            if (!prev) return prev
+            const idx = prev.payments.findIndex((p) => p.id === saved.id)
+            const payments =
+              idx >= 0
+                ? prev.payments.map((p, i) => (i === idx ? saved : p))
+                : [saved, ...prev.payments]
+            return { ...prev, payments }
+          })
+        }}
       />
     </Dialog>
   )

@@ -3,17 +3,7 @@
 import { useEffect, useMemo, useState } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { MonthPicker } from "@/components/ui/month-picker"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
 import {
   Select,
   SelectContent,
@@ -22,10 +12,12 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import {
+  RecordPaymentDialog,
+  type RecordPaymentTarget,
+} from "./record-payment-dialog"
+import {
   Banknote,
   CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
   Clock,
   Filter,
   TrendingUp,
@@ -37,18 +29,17 @@ import type { FinanceMonthRow } from "@/lib/finance"
 import {
   buildFinanceMonthRow,
   defaultPeriodMonth,
-  dueDateForPeriodMonth,
   findPaymentForMonth,
   formatPeriodLabel,
-  shiftMonth,
   summarizeFinanceRows,
 } from "@/lib/finance"
 import { useAdminData } from "@/lib/admin-data-context"
 import { selectableGroups } from "@/lib/entry-test-group"
 import { CardGridSkeleton, StatCardsSkeleton, TableCardSkeleton } from "./skeletons"
+import { AdminStatCard } from "./admin-stat-card"
 import { paymentsApi } from "@/lib/api"
 import { useToast } from "@/hooks/use-toast"
-import { cn, formatThousands, parseDigits } from "@/lib/utils"
+import { cn } from "@/lib/utils"
 import { useI18n } from "@/lib/i18n/i18n-provider"
 
 const STATUS_STYLE = {
@@ -63,7 +54,7 @@ interface FinanceManagerProps {
 }
 
 export default function FinanceManager({ onChanged }: FinanceManagerProps) {
-  const { t, formatMoney } = useI18n()
+  const { t, locale, formatMoney } = useI18n()
   const { toast } = useToast()
   const { students, groups } = useAdminData()
   const assignableGroups = useMemo(() => selectableGroups(groups), [groups])
@@ -78,11 +69,9 @@ export default function FinanceManager({ onChanged }: FinanceManagerProps) {
   const [selectedMonth, setSelectedMonth] = useState<string>(defaultPeriodMonth())
   const [togglingIds, setTogglingIds] = useState<Set<string>>(() => new Set())
   const [loading, setLoading] = useState(true)
-  const [paymentRow, setPaymentRow] = useState<FinanceMonthRow | null>(null)
-  const [paymentInput, setPaymentInput] = useState(0)
-  const [recording, setRecording] = useState(false)
+  const [paymentTarget, setPaymentTarget] = useState<RecordPaymentTarget | null>(null)
 
-  const periodLabel = formatPeriodLabel(selectedMonth)
+  const periodLabel = formatPeriodLabel(selectedMonth, locale)
 
   const refresh = async () => {
     try {
@@ -150,64 +139,14 @@ export default function FinanceManager({ onChanged }: FinanceManagerProps) {
   }, [assignableGroups, billableRowsForMonth])
 
   const openPaymentDialog = (row: FinanceMonthRow) => {
-    setPaymentRow(row)
-    setPaymentInput(row.remaining > 0 ? row.remaining : row.expected)
-  }
-
-  const recordPayment = async () => {
-    if (!paymentRow?.student.groupId) return
-    const amount = Math.max(0, paymentInput)
-    if (amount <= 0) {
-      toast({ title: t("finance.toast.enterAmount"), variant: "destructive" })
-      return
-    }
-    if (amount > paymentRow.remaining && paymentRow.remaining > 0) {
-      toast({
-        title: t("finance.toast.exceedsBalance"),
-        description: t("finance.toast.remainingDesc", { amount: formatMoney(paymentRow.remaining) }),
-        variant: "destructive",
-      })
-      return
-    }
-
-    const id = paymentRow.student.id
-    setRecording(true)
-    setTogglingIds((prev) => new Set(prev).add(id))
-    try {
-      if (paymentRow.payment) {
-        const updated = await paymentsApi.markPaid(paymentRow.payment.id, amount)
-        setPayments((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
-      } else {
-        const created = await paymentsApi.create({
-          studentId: paymentRow.student.id,
-          groupId: paymentRow.student.groupId,
-          amount: paymentRow.expected,
-          paidAmount: amount,
-          periodMonth: selectedMonth,
-          periodLabel: periodLabel,
-          dueDate: dueDateForPeriodMonth(selectedMonth),
-          method: "cash",
-          discountAmount: paymentRow.payment?.discountAmount,
-        })
-        setPayments((prev) => [...prev, created])
-      }
-      setPaymentRow(null)
-      onChanged?.()
-      toast({ title: t("finance.toast.recorded") })
-    } catch (err) {
-      toast({
-        title: t("finance.toast.recordFailed"),
-        description: err instanceof Error ? err.message : t("homework.common.pleaseTryAgain"),
-        variant: "destructive",
-      })
-    } finally {
-      setRecording(false)
-      setTogglingIds((prev) => {
-        const next = new Set(prev)
-        next.delete(id)
-        return next
-      })
-    }
+    if (!row.student.groupId) return
+    setPaymentTarget({
+      student: row.student,
+      groupId: row.student.groupId,
+      expected: row.expected,
+      periodMonth: selectedMonth,
+      payment: row.payment ?? null,
+    })
   }
 
   const unmarkStudent = async (row: FinanceMonthRow) => {
@@ -254,33 +193,37 @@ export default function FinanceManager({ onChanged }: FinanceManagerProps) {
             </p>
           </div>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            <Stat
+            <AdminStatCard
               icon={Banknote}
               label={t("finance.stat.expected")}
               value={formatMoney(totals.expected)}
-              accent="bg-slate-100 text-slate-700"
+              badge={periodLabel}
+              iconClassName="text-[#3B82F6]"
+              gradient="blue"
             />
-            <Stat
+            <AdminStatCard
               icon={CheckCircle2}
               label={t("finance.stat.collected")}
               value={formatMoney(totals.collected)}
-              accent="bg-emerald-50 text-emerald-700"
+              badge={periodLabel}
+              iconClassName="text-[#10B981]"
+              gradient="green"
             />
-            <Stat
+            <AdminStatCard
               icon={Clock}
               label={t("finance.stat.pending")}
               value={formatMoney(totals.pending)}
-              accent="bg-amber-50 text-amber-700"
+              badge={periodLabel}
+              iconClassName="text-[#3B82F6]"
+              gradient="amber"
             />
-            <Stat
+            <AdminStatCard
               icon={TrendingUp}
               label={t("finance.stat.overdue")}
               value={formatMoney(totals.overdue)}
-              accent={
-                totals.overdue > 0
-                  ? "bg-rose-50 text-rose-700"
-                  : "bg-slate-100 text-slate-700"
-              }
+              badge={periodLabel}
+              iconClassName="text-[#3B82F6]"
+              gradient={totals.overdue > 0 ? "rose" : "slate"}
             />
           </div>
         </div>
@@ -408,30 +351,13 @@ export default function FinanceManager({ onChanged }: FinanceManagerProps) {
                 </CardDescription>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <div className="flex items-center gap-1">
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    aria-label={t("finance.aria.prevMonth")}
-                    onClick={() => setSelectedMonth((m) => shiftMonth(m, -1))}
-                  >
-                    <ChevronLeft className="h-4 w-4" />
-                  </Button>
-                  <MonthPicker
-                    aria-label={t("finance.aria.paymentMonth")}
-                    value={selectedMonth}
-                    onChange={(v) => setSelectedMonth(v || defaultPeriodMonth())}
-                    className="w-44"
-                  />
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    aria-label={t("finance.aria.nextMonth")}
-                    onClick={() => setSelectedMonth((m) => shiftMonth(m, 1))}
-                  >
-                    <ChevronRight className="h-4 w-4" />
-                  </Button>
-                </div>
+                <MonthPicker
+                  aria-label={t("finance.aria.paymentMonth")}
+                  value={selectedMonth}
+                  onChange={(v) => setSelectedMonth(v || defaultPeriodMonth())}
+                  showArrows
+                  className="w-[13.75rem] shrink-0"
+                />
                 <Select value={groupFilter} onValueChange={setGroupFilter}>
                   <SelectTrigger className="w-48">
                     <SelectValue />
@@ -564,76 +490,26 @@ export default function FinanceManager({ onChanged }: FinanceManagerProps) {
         </Card>
       </div>
 
-      <Dialog open={!!paymentRow} onOpenChange={(open) => !open && setPaymentRow(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{t("finance.dialog.title")}</DialogTitle>
-            <DialogDescription>
-              {paymentRow &&
-                (paymentRow.paidAmount > 0
-                  ? t("finance.dialog.descPaid", {
-                      name: paymentRow.student.name,
-                      period: periodLabel,
-                      amount: formatMoney(paymentRow.expected),
-                      paid: formatMoney(paymentRow.paidAmount),
-                    })
-                  : t("finance.dialog.desc", {
-                      name: paymentRow.student.name,
-                      period: periodLabel,
-                      amount: formatMoney(paymentRow.expected),
-                    }))}
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-2 py-2">
-            <Label htmlFor="pay-amount">{t("finance.dialog.amountLabel")}</Label>
-            <Input
-              id="pay-amount"
-              type="text"
-              inputMode="numeric"
-              autoComplete="off"
-              value={formatThousands(paymentInput)}
-              onChange={(e) => setPaymentInput(parseDigits(e.target.value))}
-              className="tabular-nums"
-            />
-            {paymentRow && paymentRow.remaining > 0 && (
-              <p className="text-xs text-slate-500">
-                {t("finance.dialog.remaining", { amount: formatMoney(paymentRow.remaining) })}
-              </p>
-            )}
-          </div>
-          <DialogFooter className="gap-2 sm:gap-0">
-            <Button variant="outline" onClick={() => setPaymentRow(null)}>
-              {t("common.cancel")}
-            </Button>
-            <Button onClick={recordPayment} loading={recording} className="bg-emerald-600 hover:bg-emerald-700">
-              {t("finance.dialog.save")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <RecordPaymentDialog
+        target={paymentTarget}
+        open={!!paymentTarget}
+        onOpenChange={(open) => {
+          if (!open) setPaymentTarget(null)
+        }}
+        onSaved={(saved) => {
+          setPayments((prev) => {
+            const idx = prev.findIndex((p) => p.id === saved.id)
+            if (idx >= 0) {
+              const next = [...prev]
+              next[idx] = saved
+              return next
+            }
+            return [...prev, saved]
+          })
+          onChanged?.()
+        }}
+      />
     </>
-  )
-}
-
-function Stat({
-  icon: Icon,
-  label,
-  value,
-  accent,
-}: {
-  icon: typeof Wallet
-  label: string
-  value: string
-  accent: string
-}) {
-  return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4">
-      <div className={cn("inline-flex h-9 w-9 items-center justify-center rounded-lg", accent)}>
-        <Icon className="h-4 w-4" />
-      </div>
-      <p className="mt-3 text-2xl font-bold tabular-nums text-slate-900">{value}</p>
-      <p className="text-xs uppercase tracking-wider text-slate-500">{label}</p>
-    </div>
   )
 }
 

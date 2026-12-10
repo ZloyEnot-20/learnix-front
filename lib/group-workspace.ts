@@ -4,6 +4,7 @@
  */
 import { groupsApi } from "./api"
 import type { LessonSession, Payment } from "./admin-storage"
+import { orgCurrentPeriodMonth, shiftPeriodMonth } from "./org-time"
 
 export interface GroupWorkspace {
   groupId: string
@@ -21,14 +22,11 @@ type CacheEntry = {
 const cache = new Map<string, CacheEntry>()
 
 function currentMonth(): string {
-  const now = new Date()
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`
+  return orgCurrentPeriodMonth()
 }
 
 export function shiftMonth(month: string, delta: number): string {
-  const [y, m] = month.split("-").map(Number)
-  const d = new Date(y, m - 1 + delta, 1)
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`
+  return shiftPeriodMonth(month, delta)
 }
 
 function monthInRange(month: string, from: string, to: string): boolean {

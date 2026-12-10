@@ -335,17 +335,20 @@ function SideNav({
       </div>
 
       <div className="border-t border-slate-200 px-3 py-3">
+        {/* Rail stack stays in the visible clip strip (nav is w-64, aside clips). */}
         <div
           className={cn(
-            "flex items-center",
-            rail ? "flex-col justify-center gap-2" : "gap-3",
+            "flex",
+            hideLabels
+              ? "w-11 flex-col items-center gap-2"
+              : "w-full items-center gap-3",
           )}
         >
-          <NavTooltip label={user.name} enabled={rail}>
+          <NavTooltip label={user.name} enabled={hideLabels}>
             <div
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-primary to-blue-600 text-xs font-bold text-white"
-              aria-hidden={rail ? undefined : true}
-              title={rail ? user.name : undefined}
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-primary to-blue-600 text-[10px] font-bold text-white"
+              aria-hidden={hideLabels ? undefined : true}
+              title={hideLabels ? user.name : undefined}
             >
               {initials(user.name)}
             </div>
@@ -353,7 +356,7 @@ function SideNav({
           <div
             className={cn(
               "min-w-0 flex-1 overflow-hidden whitespace-nowrap",
-              hideLabels && "pointer-events-none select-none opacity-0",
+              hideLabels && "hidden",
             )}
             aria-hidden={hideLabels}
           >
@@ -362,13 +365,13 @@ function SideNav({
             </p>
             <p className="truncate text-xs leading-tight text-slate-500">{user.email}</p>
           </div>
-          <NavTooltip label={t("common.logOut")} enabled={rail}>
+          <NavTooltip label={t("common.logOut")} enabled={hideLabels}>
             <Button
               variant="ghost"
-              size="icon"
+              size="icon-sm"
               aria-label={t("common.logOut")}
               onClick={onLogout}
-              className="h-8 w-8 shrink-0 text-slate-400 hover:bg-slate-100 hover:text-slate-900"
+              className="shrink-0 text-slate-400 hover:bg-slate-100 hover:text-slate-900"
             >
               <LogOut className="h-4 w-4" />
             </Button>
@@ -612,7 +615,8 @@ export function AdminShell({
         <main
           className={cn(
             "w-full flex-1 bg-white p-4 lg:p-8",
-            flushBottom && "flex min-h-0 flex-col overflow-hidden pb-0 lg:pb-0",
+            flushBottom &&
+              "flex min-h-0 flex-col overflow-hidden bg-[#f7f8fa] p-3 pb-3 lg:p-4 lg:pb-4",
           )}
         >
           {children}

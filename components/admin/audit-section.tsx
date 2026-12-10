@@ -36,6 +36,7 @@ import {
   X,
 } from "lucide-react"
 import { auditApi, type AuditLogEntry } from "@/lib/api"
+import { orgStartOfTodayMs } from "@/lib/org-time"
 import { TableSkeleton } from "./skeletons"
 import { useToast } from "@/hooks/use-toast"
 import { cn } from "@/lib/utils"
@@ -271,9 +272,8 @@ export default function AuditSection() {
   }
 
   const stats = useMemo(() => {
-    const today = new Date()
-    today.setHours(0, 0, 0, 0)
-    const todayCount = logs.filter((l) => new Date(l.createdAt) >= today).length
+    const todayStart = orgStartOfTodayMs()
+    const todayCount = logs.filter((l) => new Date(l.createdAt).getTime() >= todayStart).length
     const uniqueActors = new Set(logs.map((l) => l.actorId).filter(Boolean)).size
     return { todayCount, uniqueActors }
   }, [logs])

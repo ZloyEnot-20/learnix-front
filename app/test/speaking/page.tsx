@@ -8,8 +8,8 @@ import { IELTSLogo } from "@/components/ielts-logo"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
-import { Calendar } from "@/components/ui/calendar"
-import { ArrowLeft, Clock, User, CheckCircle2, AlertCircle } from "lucide-react"
+import { Calendar as DateCalendar } from "@/components/ui/calendar"
+import { ArrowLeft, Calendar, Clock, User, CheckCircle2, AlertCircle } from "lucide-react"
 import Link from "next/link"
 
 interface TimeSlot {
@@ -181,11 +181,14 @@ export default function SpeakingBookingPage() {
               <CardDescription>{t("testApp.selectDateHint")}</CardDescription>
             </CardHeader>
             <CardContent className="flex justify-center">
-              <Calendar
+              <DateCalendar
                 mode="single"
                 selected={selectedDate}
                 onSelect={setSelectedDate}
-                disabled={(date) => date < new Date() || date > new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)}
+                disabled={(date) =>
+                  date < new Date(new Date().setHours(0, 0, 0, 0)) ||
+                  date > new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)
+                }
                 className="rounded-md border"
               />
             </CardContent>

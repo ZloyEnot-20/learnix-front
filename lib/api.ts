@@ -53,6 +53,10 @@ export interface AuthUser {
   roleId?: string | null
   role?: AuthRole | null
   teaches?: boolean
+  /** Org has at least one group with an English-flagged subject. */
+  hasEnglishCurriculum?: boolean
+  /** Staff sees English modules (org admin: any English group; teacher: own English groups). */
+  teachesEnglish?: boolean
   /** RBAC permission strings from /auth/me */
   permissions?: string[]
   legacyPermissions?: string[]
@@ -143,6 +147,16 @@ export interface OrgRole {
 
 export const rolesApi = {
   list: () => api.get<OrgRole[]>("/roles"),
+  create: (input: {
+    name: string
+    copyFromKey?: string
+    permissions?: string[]
+    teachesDefault?: boolean
+  }) => api.post<OrgRole>("/roles", input),
+  update: (
+    id: string,
+    patch: { name?: string; permissions?: string[]; teachesDefault?: boolean },
+  ) => api.patch<OrgRole>(`/roles/${id}`, patch),
 }
 
 // ---------- Groups ----------
@@ -150,6 +164,12 @@ export type ScheduleConflict = {
   type: "room" | "teacher"
   groupId: string
   groupName: string
+}
+
+export type GroupAttendanceSummary = {
+  rate: number | null
+  attended: number
+  total: number
 }
 
 export const groupsApi = {
@@ -167,6 +187,15 @@ export const groupsApi = {
       from: string
       to: string
     }>(`/groups/${id}/workspace${q ? `?${q}` : ""}`)
+  },
+  /** One request for many group attendance cards — prefer over N× workspace. */
+  attendanceSummaries: (groupIds: string[]) => {
+    const ids = [...new Set(groupIds.map(String).filter(Boolean))]
+    if (ids.length === 0) {
+      return Promise.resolve({} as Record<string, GroupAttendanceSummary>)
+    }
+    const qs = new URLSearchParams({ ids: ids.join(",") }).toString()
+    return api.get<Record<string, GroupAttendanceSummary>>(`/groups/attendance-summaries?${qs}`)
   },
   create: (input: Partial<Group> & { confirmConflicts?: boolean }) =>
     api.post<Group>("/groups", input),
@@ -511,7 +540,9 @@ export const usersApi = {
     login: string
     email?: string
     roleKey?: string
+    roleId?: string
     type?: StaffType
+    teaches?: boolean
   }) => api.post<{ user: StaffUser; temporaryPassword: string }>("/users", input),
   update: (id: string, patch: Partial<Pick<StaffUser, "name" | "login" | "email" | "type">>) =>
     api.patch<StaffUser>(`/users/${id}`, patch),
@@ -763,16 +794,26 @@ export const paymentsApi = {
     const qs = new URLSearchParams(params as Record<string, string>).toString()
     return api.get<Payment[]>(`/payments${qs ? `?${qs}` : ""}`)
   },
-  create: (input: Partial<Payment> & { periodMonth?: string; method?: PaymentMethod; discountAmount?: number }) =>
-    api.post<Payment>("/payments", input),
+  create: (
+    input: Partial<Payment> & {
+      periodMonth?: string
+      method?: PaymentMethod
+      discountAmount?: number
+      paidDate?: string
+    },
+  ) => api.post<Payment>("/payments", input),
   update: (id: string, patch: Partial<Payment>) =>
     api.patch<Payment>(`/payments/${id}`, patch),
   remove: (id: string) => api.del(`/payments/${id}`),
-  markPaid: (id: string, paidAmount?: number, method?: PaymentMethod) =>
+  markPaid: (id: string, paidAmount?: number, method?: PaymentMethod, paidDate?: string) =>
     api.post<Payment>(
       `/payments/${id}/paid`,
-      paidAmount != null || method
-        ? { ...(paidAmount != null ? { paidAmount } : {}), ...(method ? { method } : {}) }
+      paidAmount != null || method || paidDate
+        ? {
+            ...(paidAmount != null ? { paidAmount } : {}),
+            ...(method ? { method } : {}),
+            ...(paidDate ? { paidDate } : {}),
+          }
         : undefined,
     ),
   markUnpaid: (id: string) => api.post<Payment>(`/payments/${id}/unpaid`),
@@ -878,6 +919,7 @@ export interface ExpenseCategory {
 export interface Expense {
   id: string
   amount: number
+  kind?: "expense" | "income"
   categoryId: string
   categoryName?: string | null
   date: string
@@ -885,6 +927,8 @@ export interface Expense {
   comment?: string | null
   createdBy: string
   createdByName?: string | null
+  createdAt?: string
+  updatedAt?: string
 }
 
 export interface ExpenseListResponse {
@@ -911,6 +955,10 @@ export const expensesApi = {
   categories: () => api.get<ExpenseCategory[]>("/expenses/categories"),
   createCategory: (name: string) =>
     api.post<ExpenseCategory>("/expenses/categories", { name }),
+  updateCategory: (id: string, name: string) =>
+    api.patch<ExpenseCategory>(`/expenses/categories/${id}`, { name }),
+  removeCategory: (id: string) =>
+    api.del<{ ok: boolean }>(`/expenses/categories/${id}`),
   list: (month: string, categoryId?: string) => {
     const qs = new URLSearchParams({ month })
     if (categoryId) qs.set("categoryId", categoryId)
@@ -922,7 +970,20 @@ export const expensesApi = {
     date?: string
     method: PaymentMethod
     comment?: string
+    kind?: "expense" | "income"
   }) => api.post<Expense>("/expenses", input),
+  update: (
+    id: string,
+    input: {
+      amount?: number
+      categoryId?: string
+      date?: string
+      method?: PaymentMethod
+      comment?: string | null
+      kind?: "expense" | "income"
+    },
+  ) => api.patch<Expense>(`/expenses/${id}`, input),
+  remove: (id: string) => api.del<{ ok: boolean }>(`/expenses/${id}`),
   cash: (month: string) =>
     api.get<CashSummaryResponse>(`/expenses/cash?month=${encodeURIComponent(month)}`),
 }
@@ -1530,6 +1591,43 @@ export const speechApi = {
 }
 
 // ---------- Admin panel ----------
+export interface AdminDashboardCardStats {
+  students?: number
+  studentsGrowthMonth?: number
+  revenueMonth?: number
+  debtAmount?: number
+  debtorCount?: number
+  newLeadsMonth?: number
+}
+
+export type AttentionSeverity = "critical" | "warning" | "info"
+
+export interface AdminDashboardListItem {
+  id: string
+  type: string
+  count: number
+  href?: string
+  /** How urgently this item should be highlighted. */
+  severity?: AttentionSeverity
+  /** Optional human-readable context (e.g. teacher names). */
+  detail?: string
+  /** Optional money amount for debt-style attention items. */
+  amount?: number
+  /** Structured context for localized item descriptions. */
+  meta?: Record<string, unknown>
+}
+
+export interface AdminOrgClock {
+  tz: string
+  utcOffsetMinutes: number
+  nowMs: number
+  today: string
+  periodMonth: string
+  monthStartMs: number
+  todayStartMs: number
+  todayEndMs: number
+}
+
 export interface AdminDashboardStats {
   totalStudents: number
   totalTeachers: number
@@ -1537,6 +1635,12 @@ export interface AdminDashboardStats {
   usersOnlineNow: number
   pendingHomeworkReview: number
   newRegistrationsToday: number
+  homeworkCompletedToday?: number
+  cards?: AdminDashboardCardStats
+  attention?: AdminDashboardListItem[]
+  today?: AdminDashboardListItem[]
+  /** Org calendar clock (UTC+5). Prefer over device time for periods. */
+  clock?: AdminOrgClock
 }
 
 export interface AdminTeacherOverview {

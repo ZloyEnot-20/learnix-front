@@ -20,6 +20,7 @@ import {
 import { CSS } from "@dnd-kit/utilities"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
+import { AppDatePicker } from "@/components/ui/app-date-picker"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -76,6 +77,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog"
 import { ControlWorkStudentModal } from "@/components/admin/control-work-student-modal"
 import { cn } from "@/lib/utils"
 import { useI18n } from "@/lib/i18n/i18n-provider"
+import { orgTodayDateString } from "@/lib/org-time"
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string
 
@@ -232,9 +234,10 @@ function defaultSectionConfig(): SectionConfig {
 }
 
 function defaultDueDate() {
-  const d = new Date()
-  d.setDate(d.getDate() + 7)
-  return d.toISOString().slice(0, 10)
+  const today = orgTodayDateString()
+  const [y, m, d] = today.split("-").map(Number)
+  const endUtc = new Date(Date.UTC(y, m - 1, d + 7))
+  return `${endUtc.getUTCFullYear()}-${String(endUtc.getUTCMonth() + 1).padStart(2, "0")}-${String(endUtc.getUTCDate()).padStart(2, "0")}`
 }
 
 function formatShortDateTime(iso: string) {
@@ -1128,10 +1131,10 @@ export default function ControlWorkManager({
               </div>
               <div>
                 <Label>{t("control.create.dueDate")}</Label>
-                <Input
-                  type="date"
+                <AppDatePicker
                   value={form.dueDate}
-                  onChange={(e) => setForm((p) => ({ ...p, dueDate: e.target.value }))}
+                  onChange={(dueDate) => setForm((p) => ({ ...p, dueDate }))}
+                  aria-label={t("control.create.dueDate")}
                   className="mt-1"
                 />
               </div>

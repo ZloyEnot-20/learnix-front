@@ -296,6 +296,7 @@ export function TeacherDetailModal({
           conductedRate: conducted.rate,
           conductedHeld: conducted.conducted,
           conductedPlanned: conducted.planned,
+          conductedCanceled: conducted.teacherFaultCancels,
           conductedStatus: conductedLessonStatus(conducted.rate, TEACHER_CONDUCTED_THRESHOLDS),
           attendanceRate,
           attendanceStatus: attendanceKpiStatus(attendanceRate),
@@ -516,6 +517,12 @@ export function TeacherDetailModal({
                       label={t("teachers.kpi.conducted")}
                       value={teacherKpis.conducted.rate}
                       {...conductedLessonStatusColors(teacherKpis.conductedStatus)}
+                      displayValue={
+                        teacherKpis.conducted.teacherFaultCancels > 0 &&
+                        teacherKpis.conducted.planned > 0
+                          ? `${teacherKpis.conducted.conducted}/${teacherKpis.conducted.planned}`
+                          : undefined
+                      }
                       statusLabel={
                         teacherKpis.conductedStatus
                           ? t(`groups.metric.conducted.status.${teacherKpis.conductedStatus}`)
@@ -775,9 +782,14 @@ export function TeacherDetailModal({
                       const expanded = expandedGroupId === g.id
                       const SubjectIcon = subjectIcon(g.subject)
                       const conductedLabel =
-                        g.conductedRate != null
-                          ? t("teachers.groupConducted", { pct: g.conductedRate })
-                          : "—"
+                        g.conductedRate == null
+                          ? "—"
+                          : g.conductedCanceled > 0
+                            ? t("teachers.conductedLessonsTitle", {
+                                conducted: g.conductedHeld,
+                                planned: g.conductedPlanned,
+                              })
+                            : t("teachers.groupConducted", { pct: g.conductedRate })
                       const meta = [
                         t("teachers.groupStudentCount", { n: g.studentCount }),
                         g.subjectName,
@@ -912,15 +924,16 @@ export function TeacherDetailModal({
                                   >
                                     {kpiLoading
                                       ? "…"
-                                      : g.conductedRate != null
-                                        ? t("teachers.conductedLessonsTitle", {
-                                            conducted: g.conductedHeld,
-                                            planned: g.conductedPlanned,
-                                          })
-                                        : "—"}
-                                    {g.conductedRate != null && !kpiLoading
-                                      ? ` · ${t("teachers.groupConducted", { pct: g.conductedRate })}`
-                                      : null}
+                                      : g.conductedRate == null
+                                        ? "—"
+                                        : g.conductedCanceled > 0
+                                          ? t("teachers.conductedLessonsTitle", {
+                                              conducted: g.conductedHeld,
+                                              planned: g.conductedPlanned,
+                                            })
+                                          : t("teachers.groupConducted", {
+                                              pct: g.conductedRate,
+                                            })}
                                   </span>
                                 </MetaRow>
                                 <MetaRow

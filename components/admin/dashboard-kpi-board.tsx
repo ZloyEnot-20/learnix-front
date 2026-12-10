@@ -13,11 +13,13 @@ import {
 } from "lucide-react"
 import { useI18n } from "@/lib/i18n/i18n-provider"
 import { cn } from "@/lib/utils"
+import { AdminStatCard, type StatGradient } from "./admin-stat-card"
 
 export type DashboardMetricId =
-  | "revenue30d"
+  | "revenueMonth"
   | "newStudentsMonth"
   | "newStudentsToday"
+  | "newLeadsMonth"
   | "overdue"
   | "students"
   | "groups"
@@ -27,24 +29,32 @@ export type DashboardMetricId =
   | "completionRate"
   | "expectedTotal"
 
-export type MetricSnapshot = Record<
-  DashboardMetricId,
-  { value: string | number; sub?: string; tab?: string }
+export type MetricTone = "emerald" | "sky" | "amber" | "rose" | "slate"
+
+export type MetricSnapshot = Partial<
+  Record<
+    DashboardMetricId,
+    {
+      value: string | number
+      sub?: string
+      tab?: string
+      /** Use emerald only for positive dynamics footer. */
+      subTone?: MetricTone
+      badge?: string
+      iconClassName?: string
+      gradient?: StatGradient
+    }
+  >
 >
 
 type RoleVariant = "admin" | "teacher"
 
 const ADMIN_CARDS: DashboardMetricId[] = [
-  "revenue30d",
+  "revenueMonth",
   "expectedTotal",
   "overdue",
+  "newLeadsMonth",
   "newStudentsMonth",
-  "newStudentsToday",
-  "students",
-  "groups",
-  "unassigned",
-  "toGrade",
-  "completionRate",
 ]
 
 const TEACHER_CARDS: DashboardMetricId[] = [
@@ -56,120 +66,150 @@ const TEACHER_CARDS: DashboardMetricId[] = [
   "newStudentsMonth",
 ]
 
+/** Green only for positive; everything else stays muted gray. */
+const TONE_FOOTER: Record<MetricTone, string | undefined> = {
+  emerald: "text-[#16A34A]",
+  sky: undefined,
+  amber: undefined,
+  rose: undefined,
+  slate: undefined,
+}
+
+/** Collection rate → green only when strong (≥80%). */
+export function collectionRateTone(rate: number): MetricTone {
+  if (rate >= 80) return "emerald"
+  return "slate"
+}
+
 const META: Record<
   DashboardMetricId,
-  { labelKey: string; icon: LucideIcon; accent: string }
+  {
+    labelKey: string
+    icon: LucideIcon
+    iconClassName: string
+    gradient: StatGradient
+  }
 > = {
-  revenue30d: {
-    labelKey: "dash.revenue30d",
+  revenueMonth: {
+    labelKey: "dash.revenueMonth",
     icon: Wallet,
-    accent: "bg-emerald-50 text-emerald-700",
-  },
-  newStudentsMonth: {
-    labelKey: "dash.newStudentsMonth",
-    icon: UserPlus,
-    accent: "bg-sky-50 text-sky-700",
-  },
-  newStudentsToday: {
-    labelKey: "dash.newStudentsToday",
-    icon: TrendingUp,
-    accent: "bg-indigo-50 text-indigo-700",
-  },
-  overdue: {
-    labelKey: "dash.overdue",
-    icon: AlertTriangle,
-    accent: "bg-rose-50 text-rose-700",
-  },
-  students: {
-    labelKey: "dash.students",
-    icon: Users,
-    accent: "bg-blue-50 text-blue-700",
-  },
-  groups: {
-    labelKey: "dash.groups",
-    icon: Layers,
-    accent: "bg-violet-50 text-violet-700",
-  },
-  toGrade: {
-    labelKey: "dash.toGrade",
-    icon: ClipboardCheck,
-    accent: "bg-amber-50 text-amber-700",
-  },
-  lessonsWeek: {
-    labelKey: "dash.lessonsWeek",
-    icon: CalendarDays,
-    accent: "bg-sky-50 text-sky-700",
-  },
-  unassigned: {
-    labelKey: "dash.unassigned",
-    icon: Users,
-    accent: "bg-slate-100 text-slate-700",
-  },
-  completionRate: {
-    labelKey: "dash.completionRate",
-    icon: ClipboardCheck,
-    accent: "bg-teal-50 text-teal-700",
+    iconClassName: "text-[#10B981]",
+    gradient: "green",
   },
   expectedTotal: {
     labelKey: "dash.expectedTotal",
     icon: Wallet,
-    accent: "bg-emerald-50 text-emerald-700",
+    iconClassName: "text-[#3B82F6]",
+    gradient: "blue",
+  },
+  overdue: {
+    labelKey: "dash.overdue",
+    icon: AlertTriangle,
+    iconClassName: "text-[#3B82F6]",
+    gradient: "rose",
+  },
+  newLeadsMonth: {
+    labelKey: "dash.newLeadsMonth",
+    icon: TrendingUp,
+    iconClassName: "text-[#3B82F6]",
+    gradient: "violet",
+  },
+  newStudentsMonth: {
+    labelKey: "dash.newStudentsMonth",
+    icon: UserPlus,
+    iconClassName: "text-[#10B981]",
+    gradient: "blue",
+  },
+  newStudentsToday: {
+    labelKey: "dash.newStudentsToday",
+    icon: TrendingUp,
+    iconClassName: "text-[#3B82F6]",
+    gradient: "violet",
+  },
+  students: {
+    labelKey: "dash.students",
+    icon: Users,
+    iconClassName: "text-[#3B82F6]",
+    gradient: "blue",
+  },
+  groups: {
+    labelKey: "dash.groups",
+    icon: Layers,
+    iconClassName: "text-[#3B82F6]",
+    gradient: "violet",
+  },
+  toGrade: {
+    labelKey: "dash.toGrade",
+    icon: ClipboardCheck,
+    iconClassName: "text-[#3B82F6]",
+    gradient: "amber",
+  },
+  lessonsWeek: {
+    labelKey: "dash.lessonsWeek",
+    icon: CalendarDays,
+    iconClassName: "text-[#3B82F6]",
+    gradient: "blue",
+  },
+  unassigned: {
+    labelKey: "dash.unassigned",
+    icon: Users,
+    iconClassName: "text-[#3B82F6]",
+    gradient: "slate",
+  },
+  completionRate: {
+    labelKey: "dash.completionRate",
+    icon: ClipboardCheck,
+    iconClassName: "text-[#10B981]",
+    gradient: "green",
   },
 }
 
 interface Props {
   variant: RoleVariant
   metrics: MetricSnapshot
-  onSelectTab?: (id: string) => void
 }
 
-export function DashboardKpiBoard({ variant, metrics, onSelectTab }: Props) {
-  const { t } = useI18n()
+function adminSectionHref(tab: string, localizePath: (path: string) => string) {
+  return localizePath(tab === "dashboard" ? "/admin" : `/admin/${tab}`)
+}
+
+export function DashboardKpiBoard({ variant, metrics }: Props) {
+  const { t, localizePath } = useI18n()
   const cardIds = variant === "teacher" ? TEACHER_CARDS : ADMIN_CARDS
 
   return (
-    <div className="space-y-3">
-      <div>
+    <div>
+      <div className="mb-3">
         <h2 className="text-sm font-semibold text-slate-900">{t("dash.kpiTitle")}</h2>
         <p className="text-xs text-slate-500">{t("dash.kpiHint")}</p>
       </div>
-
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+      <div
+        className={cn(
+          "grid gap-3",
+          variant === "teacher"
+            ? "grid-cols-2 md:grid-cols-3 xl:grid-cols-6"
+            : "grid-cols-2 md:grid-cols-5",
+        )}
+      >
         {cardIds.map((id) => {
           const meta = META[id]
           const snap = metrics[id]
           if (!meta || !snap) return null
-          const Icon = meta.icon
+          const href = snap.tab ? adminSectionHref(snap.tab, localizePath) : undefined
           return (
-            <button
+            <AdminStatCard
               key={id}
-              type="button"
-              onClick={() => snap.tab && onSelectTab?.(snap.tab)}
-              className={cn(
-                "w-full rounded-2xl border border-slate-200 bg-white p-4 text-left transition-all",
-                snap.tab && "hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md",
-              )}
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
-                    {t(meta.labelKey)}
-                  </p>
-                  <p className="mt-1 text-2xl font-bold tabular-nums text-slate-900">{snap.value}</p>
-                  {snap.sub ? (
-                    <p className="mt-1 line-clamp-1 text-[11px] text-slate-500">{snap.sub}</p>
-                  ) : null}
-                </div>
-                <span
-                  className={cn(
-                    "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl",
-                    meta.accent,
-                  )}
-                >
-                  <Icon className="h-4 w-4" />
-                </span>
-              </div>
-            </button>
+              icon={meta.icon}
+              label={t(meta.labelKey)}
+              value={snap.value}
+              badge={snap.badge}
+              iconClassName={snap.iconClassName ?? meta.iconClassName}
+              gradient={snap.gradient ?? meta.gradient}
+              footer={snap.sub}
+              footerClassName={snap.subTone ? TONE_FOOTER[snap.subTone] : undefined}
+              href={href}
+              openInNewLabel={t("dash.openInNew")}
+            />
           )
         })}
       </div>

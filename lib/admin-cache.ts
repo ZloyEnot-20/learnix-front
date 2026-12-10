@@ -7,6 +7,7 @@
  * - Call invalidate*() after writes; AdminDataProvider listens and refetches.
  */
 import { adminApi, groupsApi, homeworkApi, paymentsApi, studentsApi } from "./api"
+import type { GroupAttendanceSummary } from "./api"
 import type { Group, Student } from "./admin-storage"
 
 /**
@@ -223,4 +224,60 @@ export function invalidateGroupSummaries(): void {
   summariesCache.data = undefined
   summariesCache.fetchedAt = undefined
   summariesCache.inflight = undefined
+  invalidateGroupAttendanceSummaries()
+}
+
+const attendanceSummariesCache: CacheEntry<Record<string, GroupAttendanceSummary>> = {}
+
+const EMPTY_ATTENDANCE_SUMMARY: GroupAttendanceSummary = {
+  rate: null,
+  attended: 0,
+  total: 0,
+}
+
+export async function getGroupAttendanceSummaries(
+  groupIds: string[],
+  force = false,
+): Promise<Record<string, GroupAttendanceSummary>> {
+  if (groupIds.length === 0) return {}
+
+  const ids = [...new Set(groupIds.map(String))]
+  const key = summariesKey(ids)
+  const cachedKey = attendanceSummariesCache.data
+    ? summariesKey(Object.keys(attendanceSummariesCache.data))
+    : ""
+  if (!force && isFresh(attendanceSummariesCache) && cachedKey === key) {
+    return attendanceSummariesCache.data as Record<string, GroupAttendanceSummary>
+  }
+  if (attendanceSummariesCache.inflight) return attendanceSummariesCache.inflight
+
+  const generation = attendanceSummariesCache.generation ?? 0
+  const promise = groupsApi
+    .attendanceSummaries(ids)
+    .then((data) => {
+      const normalized: Record<string, GroupAttendanceSummary> = {}
+      for (const id of ids) {
+        normalized[id] = data[id] ?? EMPTY_ATTENDANCE_SUMMARY
+      }
+      if ((attendanceSummariesCache.generation ?? 0) === generation) {
+        attendanceSummariesCache.data = normalized
+        attendanceSummariesCache.fetchedAt = Date.now()
+      }
+      return normalized
+    })
+    .finally(() => {
+      if (attendanceSummariesCache.inflight === promise) {
+        attendanceSummariesCache.inflight = undefined
+      }
+    })
+
+  attendanceSummariesCache.inflight = promise
+  return promise
+}
+
+export function invalidateGroupAttendanceSummaries(): void {
+  bumpCacheGeneration(attendanceSummariesCache)
+  attendanceSummariesCache.data = undefined
+  attendanceSummariesCache.fetchedAt = undefined
+  attendanceSummariesCache.inflight = undefined
 }

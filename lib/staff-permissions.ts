@@ -173,3 +173,94 @@ export function staffPermissionsByCategory() {
 export function permissionLabel(key: string): string {
   return STAFF_PERMISSION_CATALOG.find((p) => p.key === key)?.label ?? key
 }
+
+/** Simple yes/no extras that are not expressed as module CRUD cells. */
+export const BINARY_STAFF_PERMISSIONS = [
+  STAFF_PERMISSIONS.LEADS_REASSIGN,
+  STAFF_PERMISSIONS.CONTROL_WORKS_VIEW_ALL,
+  STAFF_PERMISSIONS.ENTRY_TESTS_VIEW_ALL,
+  STAFF_PERMISSIONS.NOTIFICATIONS_SEND,
+  STAFF_PERMISSIONS.BOT_MANAGE,
+  STAFF_PERMISSIONS.AUDIT_VIEW,
+] as const satisfies readonly StaffPermissionKey[]
+
+const VIEW_ALL_TO_MODULE: Record<string, string> = {
+  "students.view_all": "students",
+  "groups.view_all": "groups",
+  "homework.view_all": "homework",
+  "payments.view_all": "payments",
+  "leads.view_all": "leads",
+  "attendance.view_all": "attendance",
+  "expenses.view_all": "expenses",
+  "payroll.view_all": "payroll",
+  "settings.view_all": "settings",
+  "staff.view_all": "staff",
+}
+
+const MANAGE_TO_MODULE: Record<string, string> = {
+  "leads.manage": "leads",
+  "payments.manage": "payments",
+  "expenses.manage": "expenses",
+}
+
+const RBAC_ACTIONS = ["view", "create", "update", "delete"] as const
+
+function isRbacStoredKey(key: string): boolean {
+  const [base, scope] = key.split(":")
+  if (scope && scope !== "own" && scope !== "all") return false
+  const [module, action] = (base ?? "").split(".")
+  if (!module || !action) return false
+  return (RBAC_ACTIONS as readonly string[]).includes(action)
+}
+
+function permKey(module: string, action: string, scope: "own" | "all" = "all"): string {
+  return scope === "all" ? `${module}.${action}` : `${module}.${action}:own`
+}
+
+/**
+ * Split stored user extras into RBAC matrix keys + binary toggles.
+ * Legacy view_all / manage keys are expanded into RBAC cells for editing.
+ */
+export function legacyExtrasToEditorState(stored: string[] | undefined | null): {
+  rbac: string[]
+  binary: Partial<Record<StaffPermissionKey, boolean>>
+} {
+  const rbac = new Set<string>()
+  const binary: Partial<Record<StaffPermissionKey, boolean>> = {}
+  for (const key of BINARY_STAFF_PERMISSIONS) binary[key] = false
+
+  for (const raw of stored ?? []) {
+    if (!raw) continue
+    if ((BINARY_STAFF_PERMISSIONS as readonly string[]).includes(raw)) {
+      binary[raw as StaffPermissionKey] = true
+      continue
+    }
+    const viewModule = VIEW_ALL_TO_MODULE[raw]
+    if (viewModule) {
+      rbac.add(permKey(viewModule, "view", "all"))
+      continue
+    }
+    const manageModule = MANAGE_TO_MODULE[raw]
+    if (manageModule) {
+      for (const action of RBAC_ACTIONS) rbac.add(permKey(manageModule, action, "all"))
+      continue
+    }
+    if (isRbacStoredKey(raw)) {
+      rbac.add(raw)
+    }
+  }
+
+  return { rbac: [...rbac], binary }
+}
+
+/** Flatten editor state back into API-stored permission strings. */
+export function editorStateToStoredPermissions(
+  rbac: string[],
+  binary: Partial<Record<StaffPermissionKey, boolean>>,
+): string[] {
+  const out = new Set<string>(rbac.filter(Boolean))
+  for (const key of BINARY_STAFF_PERMISSIONS) {
+    if (binary[key]) out.add(key)
+  }
+  return [...out]
+}

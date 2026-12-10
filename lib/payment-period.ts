@@ -1,16 +1,15 @@
 import type { Payment } from "./admin-storage"
+import { orgCurrentPeriodMonth, orgPeriodMonthFromInstant } from "./org-time"
 
 export function currentPeriodMonth(): string {
-  const d = new Date()
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`
+  return orgCurrentPeriodMonth()
 }
 
 export function periodMonthOf(payment: Payment): string {
   if (payment.periodMonth && /^\d{4}-\d{2}$/.test(payment.periodMonth)) {
     return payment.periodMonth
   }
-  const d = new Date(payment.dueDate)
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`
+  return orgPeriodMonthFromInstant(payment.dueDate)
 }
 
 export const PAYMENT_STATUS_META: Record<

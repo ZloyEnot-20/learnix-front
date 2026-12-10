@@ -65,10 +65,11 @@ function buildFullName(firstName: string, lastName: string) {
 }
 
 interface StudentsManagerProps {
+  canCreate?: boolean
   onChanged?: () => void
 }
 
-export default function StudentsManager({ onChanged }: StudentsManagerProps) {
+export default function StudentsManager({ canCreate = true, onChanged }: StudentsManagerProps) {
   const { toast } = useToast()
   const { t } = useI18n()
   const { students, groups, ready, refreshAll, refreshStudents } = useAdminData()
@@ -481,13 +482,15 @@ export default function StudentsManager({ onChanged }: StudentsManagerProps) {
                   <RefreshCw className={cn("h-4 w-4", !refreshing && "mr-1.5")} />
                   {!refreshing && t("common.refresh")}
                 </Button>
-                <Button
-                  onClick={() => setShowCreate(true)}
-                  className="bg-primary hover:bg-primary/90"
-                >
-                  <Plus className="h-4 w-4 mr-1.5" />
-                  {t("students.add")}
-                </Button>
+                {canCreate ? (
+                  <Button
+                    onClick={() => setShowCreate(true)}
+                    className="bg-primary hover:bg-primary/90"
+                  >
+                    <Plus className="h-4 w-4 mr-1.5" />
+                    {t("students.add")}
+                  </Button>
+                ) : null}
               </div>
             </div>
           </CardHeader>

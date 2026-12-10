@@ -1,6 +1,7 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -22,6 +23,8 @@ import { TeacherDetailModal } from "./teacher-detail-modal"
 import { cn } from "@/lib/utils"
 import { useToast } from "@/hooks/use-toast"
 import { useI18n } from "@/lib/i18n/i18n-provider"
+import { stripLocaleFromPath } from "@/lib/i18n/path-locale"
+import { buildTeachersHref, parseTeacherIdFromLocation } from "@/lib/teachers-url"
 
 function initials(name: string): string {
   return name
@@ -35,15 +38,32 @@ function initials(name: string): string {
 
 export default function AdminTeachersSection() {
   const { toast } = useToast()
-  const { t, formatRelativeTime } = useI18n()
+  const { t, formatRelativeTime, locale } = useI18n()
+  const router = useRouter()
+  const pathname = usePathname()
+  const searchParams = useSearchParams()
+  const appPath = stripLocaleFromPath(pathname)
   const { groups, ensureLists } = useAdminData()
   const [teachers, setTeachers] = useState<AdminTeacherOverview[]>([])
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [search, setSearch] = useState("")
   const [selected, setSelected] = useState<AdminTeacherOverview | null>(null)
+  const openedTeacherFromUrlRef = useRef<string | null>(null)
 
   const groupsById = useMemo(() => new Map(groups.map((g) => [g.id, g])), [groups])
+
+  const syncTeachersUrl = useCallback(
+    (teacherId: string | null) => {
+      const next = buildTeachersHref(teacherId, locale)
+      const currentTeacher = parseTeacherIdFromLocation(pathname, searchParams)
+      const currentPath = stripLocaleFromPath(pathname).replace(/\/$/, "")
+      const nextPath = stripLocaleFromPath(next).replace(/\/$/, "")
+      if (currentPath === nextPath && currentTeacher === teacherId && !searchParams.toString()) return
+      router.replace(next, { scroll: false })
+    },
+    [locale, pathname, router, searchParams],
+  )
 
   const load = async () => {
     try {
@@ -65,6 +85,56 @@ export default function AdminTeachersSection() {
     void load()
   }, [])
 
+  useEffect(() => {
+    if (loading) return
+    if (!appPath.startsWith("/admin/teachers")) return
+    const teacherId = parseTeacherIdFromLocation(pathname, searchParams)
+    if (!teacherId) {
+      if (selected) {
+        openedTeacherFromUrlRef.current = null
+        setSelected(null)
+      } else if (openedTeacherFromUrlRef.current) {
+        openedTeacherFromUrlRef.current = null
+      }
+      return
+    }
+    if (selected?.id === teacherId) {
+      openedTeacherFromUrlRef.current = teacherId
+      return
+    }
+
+    const found = teachers.find((row) => row.id === teacherId) ?? null
+    if (found) {
+      openedTeacherFromUrlRef.current = teacherId
+      setSelected(found)
+      // Normalize legacy `?teacherId=` links to `/{locale}/admin/teachers/:id`.
+      syncTeachersUrl(found.id)
+      return
+    }
+
+    // List still empty / not matching — wait for next teachers update; don't toast yet.
+    if (teachers.length === 0) return
+
+    if (openedTeacherFromUrlRef.current === teacherId) return
+    openedTeacherFromUrlRef.current = teacherId
+    toast({
+      title: t("teachers.loadError"),
+      description: t("common.retry"),
+      variant: "destructive",
+    })
+    syncTeachersUrl(null)
+  }, [
+    appPath,
+    loading,
+    teachers,
+    pathname,
+    searchParams,
+    selected?.id,
+    syncTeachersUrl,
+    t,
+    toast,
+  ])
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
     const rows = !q
@@ -78,7 +148,15 @@ export default function AdminTeachersSection() {
   }, [teachers, search])
 
   const openTeacher = (teacher: AdminTeacherOverview) => {
+    openedTeacherFromUrlRef.current = teacher.id
     setSelected(teacher)
+    syncTeachersUrl(teacher.id)
+  }
+
+  const closeTeacher = () => {
+    openedTeacherFromUrlRef.current = null
+    setSelected(null)
+    syncTeachersUrl(null)
   }
 
   if (loading) return <TableSkeleton rows={8} columns={6} />
@@ -242,7 +320,7 @@ export default function AdminTeachersSection() {
         teacher={selected}
         open={!!selected}
         onOpenChange={(open) => {
-          if (!open) setSelected(null)
+          if (!open) closeTeacher()
         }}
       />
     </div>

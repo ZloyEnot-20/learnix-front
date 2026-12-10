@@ -5,6 +5,7 @@
 
 :root {
   /* Learnix brand — sky blue (mobile app & speaking) */
+  /* Direction: Precision & Density — see .interface-design/system.md */
   --background: oklch(0.99 0 0);
   --foreground: oklch(0.15 0 0);
   --card: oklch(1 0 0);
@@ -38,6 +39,30 @@
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
+
+  /* Density scale (4px base) */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+
+  /* Borders-first elevation */
+  --elevation-border: 0 0 0 1px color-mix(in oklch, var(--border) 100%, transparent);
+  --elevation-raised: 0 0 0 1px color-mix(in oklch, var(--foreground) 6%, transparent),
+    0 1px 2px -1px color-mix(in oklch, var(--foreground) 6%, transparent),
+    0 2px 4px color-mix(in oklch, var(--foreground) 4%, transparent);
+  --elevation-overlay: 0 0 0 1px color-mix(in oklch, var(--foreground) 8%, transparent),
+    0 8px 24px -8px color-mix(in oklch, var(--foreground) 18%, transparent);
+
+  /* Motion */
+  --ease-out-craft: cubic-bezier(0.23, 1, 0.32, 1);
+  --duration-press: 120ms;
+  --duration-tooltip: 150ms;
+  --duration-popover: 180ms;
+  --duration-modal: 220ms;
 }
 
 .dark {
@@ -114,14 +139,35 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
+  --spacing-density-1: var(--space-1);
+  --spacing-density-2: var(--space-2);
+  --spacing-density-3: var(--space-3);
+  --spacing-density-4: var(--space-4);
+  --spacing-density-5: var(--space-5);
+  --spacing-density-6: var(--space-6);
+  --spacing-density-8: var(--space-8);
+  --ease-craft: var(--ease-out-craft);
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground text-sm;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  .tabular-nums,
+  [data-tabular="true"] {
+    font-variant-numeric: tabular-nums;
   }
 
   button:not(:disabled):not([disabled]),
@@ -145,6 +191,12 @@
   [role="checkbox"]:not([aria-disabled="true"]),
   [role="radio"]:not([aria-disabled="true"]) {
     cursor: pointer;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
   }
 }
 

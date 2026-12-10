@@ -22,7 +22,6 @@ import OrgSettingsSection from "@/components/admin/org-settings-section"
 import OverviewDashboard from "@/components/admin/overview-dashboard"
 import { useI18n } from "@/lib/i18n/i18n-provider"
 import AdminUsersSection from "@/components/admin/admin-users-section"
-import AdminTeachersSection from "@/components/admin/admin-teachers-section"
 import AdminHomeworkReviewSection from "@/components/admin/admin-homework-review-section"
 import AdminPushNotificationsSection from "@/components/admin/admin-push-notifications-section"
 import AdminAlertsSection from "@/components/admin/admin-alerts-section"
@@ -30,7 +29,7 @@ import ExerciseStatsSection from "@/components/admin/exercise-stats-section"
 import { invalidateHomeworkCount } from "@/lib/admin-cache"
 import { useAdminData, type AdminListKey } from "@/lib/admin-data-context"
 import { Card, CardContent } from "@/components/ui/card"
-import { canAccessSection } from "@/lib/rbac"
+import { can, canAccessSection } from "@/lib/rbac"
 import { sectionFromPath } from "@/components/admin/admin-chrome"
 
 const SECTION_LIST_NEEDS: Record<string, AdminListKey[]> = {
@@ -142,6 +141,7 @@ export default function AdminSectionPage() {
     isOrgAdmin: orgAdmin,
     permissions: user?.permissions,
     legacyPermissions: user?.legacyPermissions,
+    teachesEnglish: user?.teachesEnglish === true,
   }
   const activeTab = sectionFromPath(pathname, sectionAccess)
   const [refreshKey, setRefreshKey] = useState(0)
@@ -168,6 +168,26 @@ export default function AdminSectionPage() {
   if (!user) return null
 
   const allowSection = (id: string) => canAccessSection(id, sectionAccess)
+  const perms = user.permissions
+  const canGroupsCreate = can(perms, "groups", "create", "own") || can(perms, "groups", "create")
+  const canGroupsUpdate = can(perms, "groups", "update", "own") || can(perms, "groups", "update")
+  const canGroupsDelete = can(perms, "groups", "delete", "own") || can(perms, "groups", "delete")
+  const canStudentsCreate =
+    can(perms, "students", "create", "own") || can(perms, "students", "create")
+  const canHomeworkCreate =
+    can(perms, "homework", "create", "own") || can(perms, "homework", "create")
+  const canExpensesCreate =
+    can(perms, "expenses", "create", "own") || can(perms, "expenses", "create")
+  const canExpensesUpdate =
+    can(perms, "expenses", "update", "own") || can(perms, "expenses", "update")
+  const canExpensesDelete =
+    can(perms, "expenses", "delete", "own") || can(perms, "expenses", "delete")
+  const canPaymentsCreate =
+    can(perms, "payments", "create", "own") || can(perms, "payments", "create")
+  const canPaymentsUpdate =
+    can(perms, "payments", "update", "own") || can(perms, "payments", "update")
+  const canPaymentsDelete =
+    can(perms, "payments", "delete", "own") || can(perms, "payments", "delete")
 
   if (!allowSection(activeTab)) {
     return (
@@ -191,21 +211,36 @@ export default function AdminSectionPage() {
         />
       )}
 
-      {activeTab === "users" && orgAdmin && <AdminUsersSection onChanged={bump} />}
-      {activeTab === "teachers" && <AdminTeachersSection />}
+      {activeTab === "users" && allowSection("users") && <AdminUsersSection onChanged={bump} />}
+      {/* Teachers section is mounted in AdminChrome so /admin/teachers/:id does not remount it. */}
       {activeTab === "homework-review" && <AdminHomeworkReviewSection onChanged={bump} />}
-      {activeTab === "notifications" && orgAdmin && <AdminPushNotificationsSection />}
-      {activeTab === "alerts" && orgAdmin && <AdminAlertsSection />}
+      {activeTab === "notifications" && allowSection("notifications") && (
+        <AdminPushNotificationsSection />
+      )}
+      {activeTab === "alerts" && allowSection("alerts") && <AdminAlertsSection />}
 
-      {activeTab === "groups" && <GroupsManager canCreate onChanged={bump} />}
-      {activeTab === "students" && <StudentsManager onChanged={bump} />}
-      {activeTab === "staff" && orgAdmin && (
+      {activeTab === "groups" && (
+        <GroupsManager
+          canCreate={canGroupsCreate}
+          canUpdate={canGroupsUpdate}
+          canDelete={canGroupsDelete}
+          onChanged={bump}
+        />
+      )}
+      {activeTab === "students" && (
+        <StudentsManager canCreate={canStudentsCreate} onChanged={bump} />
+      )}
+      {activeTab === "staff" && allowSection("staff") && (
         <UsersManager actorType={user.type} actorId={user.id} onChanged={bump} />
       )}
-      {activeTab === "audit" && orgAdmin && <AuditSection />}
+      {activeTab === "audit" && allowSection("audit") && <AuditSection />}
       {activeTab === "tests" && <TestsList />}
       {activeTab === "homework" && (
-        <HomeworkManager createdByName={user.name} onChanged={bump} />
+        <HomeworkManager
+          createdByName={user.name}
+          canCreate={canHomeworkCreate}
+          onChanged={bump}
+        />
       )}
       {activeTab === "stats" && <ExerciseStatsSection />}
       {activeTab === "control" && <ProgressTestSoon />}
@@ -216,10 +251,21 @@ export default function AdminSectionPage() {
       {activeTab === "lessons" && <LiveLessonsSoon />}
       {activeTab === "bot" && <TelegramBotSection />}
       {activeTab === "finance" && <FinanceManager onChanged={bump} />}
-      {activeTab === "expenses" && <ExpensesManager />}
+      {activeTab === "expenses" && (
+        <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
+          <ExpensesManager
+            canCreate={canExpensesCreate}
+            canUpdate={canExpensesUpdate}
+            canDelete={canExpensesDelete}
+            canRecordIncome={canPaymentsCreate}
+            canUpdateIncome={canPaymentsUpdate}
+            canDeleteIncome={canPaymentsUpdate || canPaymentsDelete}
+          />
+        </div>
+      )}
       {activeTab === "cash" && <CashRegister />}
-      {activeTab === "billing" && orgAdmin && <OrgBillingSection />}
-      {activeTab === "settings" && orgAdmin && <OrgSettingsSection />}
+      {activeTab === "billing" && allowSection("billing") && <OrgBillingSection />}
+      {activeTab === "settings" && allowSection("settings") && <OrgSettingsSection />}
     </>
   )
 }

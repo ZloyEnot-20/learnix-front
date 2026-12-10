@@ -5,6 +5,7 @@ import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { cn } from "@/lib/utils"
 import { useI18n } from "@/lib/i18n/i18n-provider"
+import { orgCurrentPeriodMonth, orgWallParts, shiftPeriodMonth } from "@/lib/org-time"
 
 /** i18n keys — avoid Intl `uz-UZ` which falls back to "M11"/"M12". */
 export const MONTH_KEYS = [
@@ -43,19 +44,21 @@ function toValue(year: number, month: number): string {
 }
 
 export function shiftMonth(value: string, delta: number): string {
-  const parsed = parseValue(value)
-  if (!parsed) return value
-  const next = new Date(parsed.year, parsed.month + delta, 1)
-  return toValue(next.getFullYear(), next.getMonth())
+  if (!/^\d{4}-\d{2}$/.test(value)) return value
+  return shiftPeriodMonth(value, delta)
 }
 
-/** Branded month selector: a trigger button + popover with a year stepper and month grid. */
+/**
+ * Branded month selector: trigger + popover (year stepper + month grid).
+ * With `showArrows`, renders as one segmented control: ‹ | month | ›
+ */
 export function MonthPicker({ value, onChange, className, showArrows = false, ...rest }: MonthPickerProps) {
   const { t } = useI18n()
   const [open, setOpen] = useState(false)
   const parsed = parseValue(value)
-  const now = new Date()
-  const [viewYear, setViewYear] = useState(parsed?.year ?? now.getFullYear())
+  const orgNow = orgWallParts()
+  const currentPeriod = orgCurrentPeriodMonth()
+  const [viewYear, setViewYear] = useState(parsed?.year ?? orgNow.year)
 
   const label = useMemo(() => {
     if (!parsed) return t("common.selectMonth")
@@ -67,8 +70,16 @@ export function MonthPicker({ value, onChange, className, showArrows = false, ..
     setOpen(false)
   }
 
-  const stepperBtn =
-    "inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-input bg-background text-slate-500 shadow-sm transition-colors hover:bg-slate-50 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+  const triggerClass = cn(
+    "inline-flex items-center gap-2 bg-background px-3 text-sm font-medium text-foreground",
+    "transition-[background-color,color,box-shadow] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]",
+    "hover:bg-accent/60 focus:outline-none focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-ring",
+    "active:scale-[0.99]",
+    showArrows
+      ? "h-full min-w-0 flex-1 justify-center rounded-none border-0 shadow-none"
+      : "h-9 rounded-md border border-input shadow-xs",
+    !showArrows && className,
+  )
 
   const picker = (
     <Popover
@@ -82,51 +93,52 @@ export function MonthPicker({ value, onChange, className, showArrows = false, ..
         <button
           type="button"
           aria-label={rest["aria-label"] ?? t("common.selectMonth")}
-          className={cn(
-            "inline-flex h-10 items-center gap-2 rounded-md border border-input bg-background px-3 text-sm font-medium text-slate-900 shadow-sm transition-colors hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            showArrows && "min-w-0 flex-1 justify-center",
-            !showArrows && className,
-          )}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          className={triggerClass}
         >
-          <CalendarDays className="h-4 w-4 shrink-0 text-slate-400" />
-          <span className="truncate tabular-nums">{label}</span>
+          <CalendarDays className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+          <span className="truncate tabular-nums tracking-tight">{label}</span>
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-64 p-3">
-        <div className="mb-3 flex items-center justify-between">
+      <PopoverContent align={showArrows ? "center" : "end"} className="w-[17.5rem] p-0">
+        <div className="flex items-center justify-between border-b border-border px-2.5 py-2">
           <button
             type="button"
             aria-label={t("common.prevYear")}
             onClick={() => setViewYear((y) => y - 1)}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
+            className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97]"
           >
             <ChevronLeft className="h-4 w-4" />
           </button>
-          <span className="text-sm font-semibold tabular-nums text-slate-900">{viewYear}</span>
+          <span className="text-sm font-semibold tabular-nums tracking-tight text-foreground">
+            {viewYear}
+          </span>
           <button
             type="button"
             aria-label={t("common.nextYear")}
             onClick={() => setViewYear((y) => y + 1)}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
+            className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97]"
           >
             <ChevronRight className="h-4 w-4" />
           </button>
         </div>
-        <div className="grid grid-cols-3 gap-1.5">
+        <div className="grid grid-cols-3 gap-1 p-2.5">
           {MONTH_KEYS.map((key, idx) => {
             const isSelected = parsed?.year === viewYear && parsed?.month === idx
-            const isCurrent = now.getFullYear() === viewYear && now.getMonth() === idx
+            const isCurrent = currentPeriod === toValue(viewYear, idx)
             return (
               <button
                 key={key}
                 type="button"
                 onClick={() => select(idx)}
                 className={cn(
-                  "rounded-md py-2 text-xs font-medium transition-colors",
+                  "rounded-md px-1 py-2 text-xs font-medium transition-[background-color,color,transform,box-shadow] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]",
+                  "focus:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97]",
                   isSelected
-                    ? "bg-primary text-primary-foreground shadow-sm"
-                    : "text-slate-700 hover:bg-slate-100",
-                  !isSelected && isCurrent && "ring-1 ring-inset ring-slate-300",
+                    ? "bg-primary text-primary-foreground shadow-xs"
+                    : "text-foreground/80 hover:bg-accent hover:text-foreground",
+                  !isSelected && isCurrent && "ring-1 ring-inset ring-border",
                 )}
               >
                 {t(key)}
@@ -140,13 +152,23 @@ export function MonthPicker({ value, onChange, className, showArrows = false, ..
 
   if (!showArrows) return picker
 
+  const stepBtn =
+    "inline-flex h-full w-9 shrink-0 items-center justify-center text-muted-foreground transition-[background-color,color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-accent/60 hover:text-foreground focus:outline-none focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97]"
+
   return (
-    <div className={cn("flex w-full items-center gap-1", className)}>
+    <div
+      role="group"
+      aria-label={rest["aria-label"] ?? t("common.selectMonth")}
+      className={cn(
+        "inline-flex h-9 items-stretch overflow-hidden rounded-md border border-input bg-background shadow-xs",
+        className,
+      )}
+    >
       <button
         type="button"
         aria-label={t("common.prevMonth")}
         onClick={() => onChange(shiftMonth(value, -1))}
-        className={stepperBtn}
+        className={cn(stepBtn, "border-r border-border")}
       >
         <ChevronLeft className="h-4 w-4" />
       </button>
@@ -155,7 +177,7 @@ export function MonthPicker({ value, onChange, className, showArrows = false, ..
         type="button"
         aria-label={t("common.nextMonth")}
         onClick={() => onChange(shiftMonth(value, 1))}
-        className={stepperBtn}
+        className={cn(stepBtn, "border-l border-border")}
       >
         <ChevronRight className="h-4 w-4" />
       </button>
