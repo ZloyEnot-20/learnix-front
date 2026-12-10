@@ -1,9 +1,6 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
-import { CalendarClock } from "lucide-react"
 import type {
   HomeworkAssignment,
   HomeworkSubmission,
@@ -369,35 +366,6 @@ export default function OverviewDashboard({
             onRefresh={refreshAttention}
           />
         </div>
-      ) : null}
-
-      {!isTeacher && (platformStats?.today?.length ?? 0) > 0 ? (
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="flex items-center gap-2 text-base">
-              <CalendarClock className="h-4 w-4 text-sky-600" />
-              {t("dash.todayTitle")}
-            </CardTitle>
-            <CardDescription>{t("dash.todayHint")}</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            {platformStats!.today!.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => item.href && onSelectTab?.(item.href)}
-                className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left text-sm transition hover:border-slate-300 hover:bg-slate-50"
-              >
-                <span className="text-slate-700">
-                  {t(`dash.today.${item.type}`)}
-                </span>
-                <Badge variant="secondary" className="tabular-nums">
-                  {item.count}
-                </Badge>
-              </button>
-            ))}
-          </CardContent>
-        </Card>
       ) : null}
 
       {isTeacher && (
