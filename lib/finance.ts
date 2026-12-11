@@ -14,6 +14,22 @@ function localeTag(locale: Locale): string {
   return locale === "uz" ? "uz-UZ" : locale === "ru" ? "ru-RU" : "en-US"
 }
 
+/** Chromium often lacks ICU data for `uz-UZ` and falls back to "2026 M12". */
+const UZ_MONTHS_LONG = [
+  "Yanvar",
+  "Fevral",
+  "Mart",
+  "Aprel",
+  "May",
+  "Iyun",
+  "Iyul",
+  "Avgust",
+  "Sentabr",
+  "Oktabr",
+  "Noyabr",
+  "Dekabr",
+] as const
+
 export function periodMonthFromDate(iso: string): string {
   return orgPeriodMonthFromInstant(iso)
 }
@@ -131,7 +147,10 @@ export function isMonthInPast(periodMonth: string): boolean {
 export function formatPeriodLabel(periodMonth: string, locale: Locale = "en"): string {
   if (!periodMonth) return "—"
   const [year, month] = periodMonth.split("-").map(Number)
-  if (!year || !month) return "—"
+  if (!year || !month || month < 1 || month > 12) return "—"
+  if (locale === "uz") {
+    return `${UZ_MONTHS_LONG[month - 1]} ${year}`
+  }
   return new Date(Date.UTC(year, month - 1, 1)).toLocaleDateString(localeTag(locale), {
     month: "long",
     year: "numeric",

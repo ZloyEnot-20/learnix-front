@@ -75,9 +75,10 @@ export default function FinanceManager({ onChanged }: FinanceManagerProps) {
 
   const refresh = async () => {
     try {
+      // Backend already scopes by payments.view / assigned groups — don't re-filter
+      // against the local groups cache (that used to hide "all" payment access).
       const p = await paymentsApi.list()
-      const allowed = new Set(groups.map((g) => g.id))
-      setPayments(p.filter((row) => row.groupId && allowed.has(row.groupId)))
+      setPayments(p)
     } catch {
       toast({
         title: t("finance.toast.loadFailed"),
